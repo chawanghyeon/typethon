@@ -103,16 +103,26 @@ impl Moves<'_> {
             return;
         }
         let name = &held.name;
+        let is_iterator = name.starts_with('$');
         let is_whole = place.path.iter().all(|step| matches!(step, Inside::Deref | Inside::Lent));
         let kept = if is_whole { self.kept_param(local, (place, span)) } else { None };
-        let text = if !is_whole || name.is_empty() {
+        let text = if is_iterator {
+            "an iterator kept in a variable owns the items it gives, and these stay in their container"
+                .to_owned()
+        } else if !is_whole || name.is_empty() {
             "cannot move out of a field or a list element".to_owned()
         } else if self.is_loop_variable(held.span) {
             format!("cannot move out of loop variable `{name}`")
         } else {
             format!("cannot move out of `{name}`; it borrows a field or a list element")
         };
-        let error = kept.unwrap_or_else(|| self.copied(Code::MoveOutOfBorrow, (place, span), text));
+        let error = kept.unwrap_or_else(|| {
+            if is_iterator {
+                let help = "loop over the container itself, or copy each item, as in `(copy.deepcopy(x) for x in xs)`";
+                return Diagnostic::new(Code::MoveOutOfBorrow, span, text).with(Fix::help(help));
+            }
+            self.copied(Code::MoveOutOfBorrow, (place, span), text)
+        });
         self.found.push(error);
     }
 

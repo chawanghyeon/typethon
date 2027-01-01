@@ -365,6 +365,8 @@ def wait_on(link: Link) -> None:
     global LOOP
     current = LOOP.current
     if current is not None:
+        if raw_at(link.core, 0).number == raw_at(current.core, 0).number:
+            raise RuntimeError("Task cannot await on itself")
         listen(link, current)
         raw_at(current.core, 0).waits_on = link
 
@@ -435,7 +437,11 @@ def told(outer: Link, part: Link) -> None:
             return fail(outer, CancelledError())
         job, whole.job = whole.job, None
         if job is not None:
-            job.step()
+            try:
+                job.step()
+            except RuntimeError as error:
+                whole.job = job
+                return fail(outer, error)
         whole.job = job
         settle(outer, DONE)
 

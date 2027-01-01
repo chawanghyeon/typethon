@@ -90,7 +90,7 @@ async def add(found: inout[list[int]], n: int) -> None:
 async def made_in_a_try(fail: bool) -> None:
     global results
     try:
-        results = []
+        results.clear()
         if fail:
             raise ValueError("failed")
         await asyncio.gather(add(results, 1), add(results, 2))
@@ -103,7 +103,8 @@ async def made_in_a_try(fail: bool) -> None:
 async def made_in_a_loop() -> None:
     global looped
     for i in range(3):
-        looped = Pool(f"loop{i}")
+        looped.name = f"loop{i}"
+        looped.done.clear()
         await asyncio.gather(looped.one(i), looped.one(i + 10))
         print(looped.name, looped.done)
 

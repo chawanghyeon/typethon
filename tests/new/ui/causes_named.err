@@ -1,0 +1,49 @@
+error[invalid-assignment]: `count` is assigned through the first parameter of a class method, which in CPython gives the subclass it was called on a value of its own
+  --> causes_named.py:10:9
+   |
+10 |         cls.count += 1
+   |         ^^^^^^^^^
+   = help: name the class whose value changes: `Counter.count`
+
+error[missing-annotation]: `hooks` needs a type annotation
+  --> causes_named.py:27:1
+   |
+27 | hooks = []
+   | ^^^^^
+   = help: write the type it holds: `: list[Callable[[float], float]]` (safe fix)
+
+error[move-out-of-borrow]: an iterator kept in a variable owns the items it gives, and these stay in their container
+  --> causes_named.py:41:10
+   |
+41 |     it = iter(held)
+   |          ^^^^^^^^^^
+   = help: loop over the container itself, or copy each item, as in `(copy.deepcopy(x) for x in xs)`
+
+error[unresolved-reference]: `iter(...)` is looped over, or kept in a variable of its own, and nowhere else
+  --> causes_named.py:43:13
+   |
+43 |     rows = [iter([1, 2])]
+   |             ^^^^
+   = help: make a list of its items first: `list(...)`
+
+error[unresolved-reference]: typethon does not have the builtin `open` here
+  --> causes_named.py:44:12
+   |
+44 |     text = open("a.txt")
+   |            ^^^^
+
+error[invalid-call]: `dict(name=value, **other)` stops in CPython where a name stands in both
+  --> causes_named.py:46:11
+   |
+46 |     print(dict(b=2, **more))
+   |           ^^^^^^^^^^^^^^^^^
+   = help: write the display `{"name": value, **other}`, where the later one wins
+
+error[invalid-call]: nothing here tells what `K` of `maketrans` is
+  --> causes_named.py:48:25
+   |
+48 |     print("a".translate(str.maketrans("a")), taken[0].name, copy.copy([1]))
+   |                         ^^^^^^^^^^^^^^^^^^
+   = help: give the variable that takes the result its type
+
+7 errors

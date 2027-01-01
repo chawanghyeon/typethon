@@ -22,6 +22,12 @@ pub(crate) struct Binding<'v> {
     pub(crate) found: Vec<Option<Type>>,
 }
 
+pub(crate) fn plain_name(name: &str, is_function: bool) -> &str {
+    let own = name.split_once('_').filter(|_| is_function);
+    let name = own.map_or(name, |(_, name)| name.strip_prefix("of_").unwrap_or(name));
+    name.rsplit_once("__").map_or(name, |(name, _)| name)
+}
+
 impl Binding<'_> {
     fn set(&mut self, world: &World, name: &Name, got: &Type) -> bool {
         let Some(at) = self.vars.iter().position(|var| var == name) else {
@@ -157,7 +163,7 @@ impl FnCx<'_, '_> {
             binding.bind(self.world, annotation, &of);
             return Ok(list);
         }
-        self.iterates = unit > 0;
+        self.iterates = (unit > 0).then_some(id);
         let is_open = self.world.takes_items(unit, annotation);
         let mut value = if is_open { self.items_for(id, None)? } else { self.expr(id)? };
         if let Some(wraps) = wraps {
@@ -212,7 +218,8 @@ impl FnCx<'_, '_> {
         let mut args = Vec::new();
         for (name, found) in vars.iter().zip(binding.found) {
             let Some(found) = found else {
-                let text = format!("nothing here tells what `{name}` of `{}` is", decl.name);
+                let shown = if unit > 0 { plain_name(&decl.name, true) } else { &decl.name };
+                let text = format!("nothing here tells what `{name}` of `{shown}` is");
                 let fix = Fix::help("give the variable that takes the result its type");
                 return self.fail_with(Code::InvalidCall, span, text, fix);
             };

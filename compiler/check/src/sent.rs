@@ -5,6 +5,7 @@ use types::{ClassId, ExprId, FuncId, StmtKind, Type};
 
 use crate::args::Sent;
 use crate::context::FnCx;
+use crate::unknown::TEXTS;
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
@@ -55,8 +56,7 @@ impl FnCx<'_, '_> {
                 None => self.no_member(home, name, span),
             };
         }
-        if matches!(self.world.bound(self.scope.unit, home), Some((_, Bound::Module(module))) if &*module == "dataclasses")
-            && !self.is_variable(home)
+        if self.is_dataclasses(home)
             && let Some(made) = self.data_call(name, call, span)?
         {
             return Ok(Some(made));
@@ -70,11 +70,20 @@ impl FnCx<'_, '_> {
         if let Some(decl) = self.class_value(home) {
             return self.sent_to_generic(decl, name, (call, wanted), span).map(Some);
         }
+        if TEXTS.contains(&&**home) && !self.is_variable(home) {
+            return self.no_plain_method(home, name, (call, span));
+        }
         Ok(None)
     }
 
+    fn is_dataclasses(&self, home: &Name) -> bool {
+        let bound = self.world.bound(self.scope.unit, home);
+        matches!(bound, Some((_, Bound::Module(module))) if &*module == "dataclasses")
+            && !self.is_variable(home)
+    }
+
     fn made_by_type(&self, home: &Name, name: &Name, count: usize) -> Option<(usize, usize)> {
-        let is_plain = matches!(&**home, "str" | "int" | "float") && !self.is_variable(home);
+        let is_plain = TEXTS.contains(&&**home) && !self.is_variable(home);
         if !is_plain || self.world.bound(self.scope.unit, home).is_some() {
             return None;
         }
@@ -115,6 +124,9 @@ impl FnCx<'_, '_> {
     fn sent_known(&mut self, made: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
         let kind = self.of(made);
         if let Some(done) = self.mapping_sent(made, name, call, span)? {
+            return Ok(done);
+        }
+        if let Some(done) = self.added_each(made, (name, call), span)? {
             return Ok(done);
         }
         if let Some(class) = kind.class()

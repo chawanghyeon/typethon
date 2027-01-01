@@ -118,7 +118,10 @@ impl<'a> FnCx<'_, 'a> {
         let (test, known) = self.tested(test)?;
         let outer = self.narrowed.clone();
         self.narrow(&known.1);
-        let text = message.map(|id| self.expr(id)).transpose()?;
+        let text = message.map(|id| self.expr(id)).transpose();
+        self.narrowed = outer;
+        self.narrow(&known.0);
+        let text = text?;
         if let Some(text) = text.filter(|text| self.of(*text) != Type::Str) {
             let span = self.tree[text].span;
             return self.fail(Code::InvalidArgumentType, span, "an assert message must be a str");
@@ -127,8 +130,6 @@ impl<'a> FnCx<'_, 'a> {
         let decl = self.world.library_class("AssertionError").ok_or(Failed)?;
         let class = self.world.class(decl, Vec::new());
         let made = self.made_error(class, args, span)?;
-        self.narrowed = outer;
-        self.narrow(&known.0);
         let raise = Stmt { kind: StmtKind::Raise(made), span };
         Ok(vec![StmtKind::If(test, Vec::new(), vec![raise])])
     }

@@ -132,6 +132,7 @@ impl<'a> Summaries<'a> {
             }
             if let End::Call { callee, args, .. } = &block.end {
                 found.calls.extend(self.called(*callee));
+                found.calls.extend(self.emptied(*callee));
                 found.resumes.extend(self.resumed(*callee, &["raw_step", "raw_throw"]));
                 found.ends.extend(self.resumed(*callee, &["raw_end"]));
                 args.iter().for_each(|arg| lent.lent(arg));
@@ -180,6 +181,13 @@ impl<'a> Summaries<'a> {
             }
             _ => Vec::new(),
         }
+    }
+
+    fn emptied(&self, callee: Callee) -> Vec<FuncId> {
+        let (Callee::Direct(func) | Callee::Virtual(func)) = callee;
+        let signature = &self.program.signatures[large(func.0)];
+        let given = signature.params.first().filter(|_| &*signature.name == "raw_drop");
+        given.map_or_else(Vec::new, |param| self.enders(&param.kind))
     }
 
     pub(crate) fn closes(&self, called: &[FuncId]) -> bool {

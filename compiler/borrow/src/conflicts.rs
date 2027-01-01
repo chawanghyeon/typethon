@@ -19,7 +19,9 @@ impl Loans<'_> {
         let how = if how == "end" { "change" } else { how };
         let owner = self.base(place, now).places.into_iter().next();
         let name = [Some(place), owner.as_ref()].into_iter().flatten();
-        let name = name.map(|one| shown(self.body, self.program, one)).find(|name| !name.is_empty());
+        let name = name
+            .map(|one| shown(self.body, self.program, one))
+            .find(|name| !name.is_empty() && !name.starts_with('$'));
         let name = name.unwrap_or_default();
         let named = self.conflict_with_name(&name, how, holder);
         let (text, help) = named.unwrap_or_else(|| self.conflict_with_hidden(&name, how, holder));
@@ -56,6 +58,10 @@ impl Loans<'_> {
     fn conflict_with_hidden(&self, name: &str, how: &str, holder: LocalId) -> (String, String) {
         let of = &self.body.locals[large(holder.0)].kind;
         if self.body.hold(holder) != Hold::Ref && !self.program.classes.is_iterator(of) {
+            if name.is_empty() {
+                let text = "this takes a part out of a value that ends with this statement";
+                return (text.to_owned(), "keep the value in a variable first".to_owned());
+            }
             return (format!("`{name}` is borrowed by another argument of this call"), TWO_FIRST.to_owned());
         }
         let help = "gather the changes in a list and make them after the loop, or loop over a copy";

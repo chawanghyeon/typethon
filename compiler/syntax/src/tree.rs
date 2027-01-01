@@ -60,6 +60,7 @@ pub enum Compare {
 
 #[derive(Debug, Clone)]
 pub struct Keyword {
+    pub word: Option<ExprId>,
     pub name: Option<Name>,
     pub value: ExprId,
     pub span: Span,

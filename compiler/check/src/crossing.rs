@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
-use types::syntax::StmtKind;
 use types::syntax::diagnostics::{Code, Fix, Span, large, small};
-use types::{ClassId, FuncId, Mode, ParamType, Start, Type};
+use types::syntax::{self as ast, StmtKind};
+use types::{ClassId, FuncId, Mode, Offered, ParamType, Start, Type};
 
 use crate::funcs::Func;
 use crate::funcs::{Key, has};
@@ -289,6 +289,17 @@ impl World<'_> {
             let told = self.exported_class(at, &mut entered);
             self.told_crossing(told);
         }
+    }
+
+    pub(crate) fn offered(&self) -> Offered {
+        let found = &self.units[0].found;
+        let function = |(at, (decl, _)): (usize, &(&ast::Function, _))| {
+            let key = Key::Function { unit: 0, at, args: Vec::new() };
+            self.made.get(&key).copied().filter(|_| self.is_offered(&decl.name) && !self.is_generic(0, decl))
+        };
+        let functions = found.functions.iter().enumerate().filter_map(function).collect();
+        let classes = found.classes.iter().map(|(decl, _)| decl.name.clone());
+        Offered { functions, classes: classes.filter(|name| self.is_offered(name)).collect() }
     }
 
     fn exported_function(&self, at: usize, entered: &mut BTreeSet<ClassId>) -> Crosses {

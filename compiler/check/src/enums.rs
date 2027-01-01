@@ -253,16 +253,24 @@ impl<'a> FnCx<'_, 'a> {
         if let Some(made) = self.class_constant(id, name) {
             return Ok(Some(made));
         }
-        let of = self.world.own_type(id);
-        if &**name == "_fields"
-            && let Some(names) = self.field_names(&of, span)
-        {
-            return Ok(Some(names));
+        if self.has_constant(id, name) {
+            return Err(Failed);
         }
-        if &**name == "__dataclass_fields__" && self.world.data_home(&of).is_some() {
-            return self.field_table(&of, span).map(Some);
+        match self.listed_fields(id, name, span)? {
+            Some(made) => Ok(Some(made)),
+            None => self.no_attribute((class, id), name, span),
         }
-        self.no_attribute((class, id), name, span)
+    }
+
+    fn listed_fields(&mut self, class: ClassId, name: &Name, span: Span) -> Checked<Option<ExprId>> {
+        let of = self.world.own_type(class);
+        match &**name {
+            "_fields" => Ok(self.field_names(&of, span)),
+            "__dataclass_fields__" if self.world.data_home(&of).is_some() => {
+                self.field_table(&of, span).map(Some)
+            }
+            _ => Ok(None),
+        }
     }
 
     fn no_attribute<T>(&mut self, (class, id): (&Name, ClassId), name: &Name, span: Span) -> Checked<T> {
@@ -465,7 +473,12 @@ impl<'a> FnCx<'_, 'a> {
     pub(crate) fn missing_member(&mut self, left: &str, span: Span, raises: bool) -> Checked<()> {
         let does = if raises { "raises" } else { "does nothing" };
         let help = || Fix::help(format!("add `case {left}:` that {does}"));
+        let text = if left == "_" {
+            "the cases do not cover every value".to_owned()
+        } else {
+            format!("the cases do not cover `{left}`")
+        };
         let fix = self.world.case_added(left, span).unwrap_or_else(help);
-        self.fail_with(Code::NonExhaustiveMatch, span, format!("the cases do not cover `{left}`"), fix)
+        self.fail_with(Code::NonExhaustiveMatch, span, text, fix)
     }
 }

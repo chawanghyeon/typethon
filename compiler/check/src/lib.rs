@@ -1,5 +1,6 @@
 mod absent;
 mod adapters;
+mod added;
 mod ahead;
 mod aims;
 mod aliases;

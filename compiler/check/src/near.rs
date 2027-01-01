@@ -7,7 +7,8 @@ use crate::world::World;
 
 const STRICT: &str = "write the type the value has: `Any` for a JSON value, a union such as `int | str`, a class, or a type variable \
 of a generic function";
-const ABSENT: [&str; 14] = [
+const LOOPS: [&str; 7] = ["iter", "map", "filter", "zip", "enumerate", "reversed", "range"];
+const ABSENT: [&str; 24] = [
     "NotImplemented",
     "Ellipsis",
     "eval",
@@ -22,6 +23,16 @@ const ABSENT: [&str; 14] = [
     "memoryview",
     "breakpoint",
     "id",
+    "open",
+    "input",
+    "bytearray",
+    "object",
+    "type",
+    "slice",
+    "setattr",
+    "super",
+    "aiter",
+    "anext",
 ];
 const SCALARS: [&str; 3] = ["str", "int", "float"];
 const TYPES: [&str; 6] = ["int", "float", "bool", "str", "bytes", "None"];
@@ -160,10 +171,19 @@ impl FnCx<'_, '_> {
         is_part.then(|| self.world.last_word_as(span, name, &new, format!("write `{new}`")))
     }
 
-    pub(crate) fn near_name(&self, name: &Name, span: Span) -> Option<Fix> {
-        if ABSENT.contains(&&**name) {
-            return None;
+    pub(crate) fn told_unknown(&self, name: &Name, span: Span) -> (String, Option<Fix>) {
+        if LOOPS.contains(&&**name) {
+            let text =
+                format!("`{name}(...)` is looped over, or kept in a variable of its own, and nowhere else");
+            return (text, Some(Fix::help("make a list of its items first: `list(...)`")));
         }
+        if ABSENT.contains(&&**name) {
+            return (format!("typethon does not have the builtin `{name}` here"), None);
+        }
+        (format!("`{name}` is not defined"), self.near_name(name, span))
+    }
+
+    fn near_name(&self, name: &Name, span: Span) -> Option<Fix> {
         let locals = self.locals.iter().map(|local| &local.name).chain(&self.stored);
         let found = &self.world.units[self.scope.unit].found;
         let shared = self.world.library.keys().filter(|known| !known.contains('_'));

@@ -98,6 +98,18 @@ impl World<'_> {
         }
     }
 
+    pub(crate) fn type_imports(&self, unit: usize, written: &str) -> Vec<Edit> {
+        let words: Vec<&str> = written.split(|c: char| !c.is_alphanumeric() && c != '_').collect();
+        let is_missing = |name: &&&str| {
+            words.contains(name) && self.units[unit].found.bound(&Name::from(**name)).is_none()
+        };
+        let line = |home: &str, name: &str| self.import_edit(unit, &format!("from {home} import {name}"));
+        let named = |(home, names): &(&str, &[&str])| -> Vec<Edit> {
+            names.iter().filter(is_missing).filter_map(|name| line(home, name)).collect()
+        };
+        HOMES.iter().flat_map(named).collect()
+    }
+
     pub(crate) fn absent_name(&mut self, id: ast::ExprId) -> bool {
         match &self.units[0].module.exprs[id].kind {
             Ast::Name(name) => self.absent(name, self.units[0].module.exprs[id].span),

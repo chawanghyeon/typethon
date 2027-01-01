@@ -1,5 +1,5 @@
 use check::Input;
-use diagnostics::{Code, Diagnostic, Fix, Sources, Span};
+use diagnostics::{Code, Diagnostic, Fix, Sources, Span, large};
 use mir::Body;
 use syntax::Module;
 use types::{FuncId, Function, Program, Type};
@@ -70,6 +70,10 @@ pub(crate) fn stages(
     let bodies: Vec<Body> = program.functions.iter().map(|function| mir::build(&program, function)).collect();
     let (order, wrong) = borrow::check(&bodies, &program, sources);
     errors.extend(wrong);
+    let is_own = |error: &Diagnostic| !(1..=home.library.len()).contains(&large(error.span.file));
+    if errors.iter().any(is_own) {
+        errors.retain(is_own);
+    }
     if errors.is_empty() {
         program.ends = order;
         let (classes, values) = (&program.classes, program.values.as_slice());

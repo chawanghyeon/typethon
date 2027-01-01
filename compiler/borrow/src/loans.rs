@@ -1,8 +1,8 @@
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large, small};
 use mir::types::{FuncId, Hold, LocalId, Mode, Program, Type};
 use mir::{
-    Block, BlockId, Body, Callee, Effect, End, Inside, Operand, Place, Root, StepKind, Value, of_end,
-    of_step, operands,
+    Block, Body, Callee, Effect, End, Inside, Operand, Place, Root, StepKind, Turns, Value, of_end, of_step,
+    operands,
 };
 
 use crate::conflicts::TWO_FIRST;
@@ -38,8 +38,8 @@ pub(crate) fn check(
     let lives = Lives::new(body, &program.classes);
     let mut starts: Vec<Option<State>> = vec![None; body.blocks.len()];
     starts[0] = Some(State::new());
-    let mut waiting = vec![BlockId(0)];
-    while let Some(at) = waiting.pop().map(|at| large(at.0)) {
+    let mut waiting = Turns::start(body);
+    while let Some(at) = waiting.first().map(|at| large(at.0)) {
         let mut now = starts[at].clone().unwrap_or_default();
         let block = &body.blocks[at];
         if has_loans {
@@ -267,6 +267,9 @@ impl Loans<'_> {
                 held.copied.extend(more.copied.iter().cloned());
                 held.closes |= more.closes;
             }
+            if let Root::Local(local) = place.root {
+                held.is_part |= now.get(&local).is_some_and(|more| more.is_part);
+            }
             let of = self.body.kind(place, &self.program.classes, &self.program.values);
             let is_shared = self.program.classes.is_shared(&of);
             let is_moved = matches!(arg, Operand::Move(_));
@@ -310,6 +313,7 @@ impl Loans<'_> {
         }
         if let End::Call { callee, args, .. } = &block.end {
             self.told_call(*callee, args, now, (&after, block.span));
+            self.told_started(block, now);
         }
         if let End::Yield { .. } = &block.end {
             self.told_waiting(now, (&after, block.span));

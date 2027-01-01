@@ -3,12 +3,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
 use mir::types::{ClassId, FuncId, LocalId, Mode, Program, Type};
 use mir::{
-    Block, BlockId, Body, Callee, Effect, End, Inside, Operand, Place, Root, StepKind, Value, of_end, of_step,
+    Block, Body, Callee, Effect, End, Inside, Operand, Place, Root, StepKind, Turns, Value, of_end, of_step,
 };
 
 use crate::names::shown;
 use crate::replaced::{Slot, is_same_class};
 use crate::summary::Summaries;
+use crate::tasks::Tasks;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Spot {
@@ -26,7 +27,7 @@ struct Tested<'a> {
     program: &'a Program,
     known: &'a Summaries<'a>,
     spots: BTreeMap<Spot, Told>,
-    all: BTreeSet<usize>,
+    tasks: &'a Tasks,
     found: Vec<Diagnostic>,
 }
 
@@ -50,17 +51,16 @@ fn joined(into: &mut Option<Doubts>, from: &Doubts) -> bool {
     *known != before
 }
 
-pub(crate) fn check(body: &Body, program: &Program, known: &Summaries) -> Vec<Diagnostic> {
-    let mut tested =
-        Tested { body, program, known, spots: BTreeMap::new(), all: known.all_changes(), found: Vec::new() };
+pub(crate) fn check(body: &Body, program: &Program, (known, tasks): (&Summaries, &Tasks)) -> Vec<Diagnostic> {
+    let mut tested = Tested { body, program, known, spots: BTreeMap::new(), tasks, found: Vec::new() };
     tested.look();
     if tested.spots.is_empty() {
         return Vec::new();
     }
     let mut starts: Vec<Option<Doubts>> = vec![None; body.blocks.len()];
     starts[0] = Some(Doubts::new());
-    let mut waiting = vec![BlockId(0)];
-    while let Some(at) = waiting.pop().map(|at| large(at.0)) {
+    let mut waiting = Turns::start(body);
+    while let Some(at) = waiting.first().map(|at| large(at.0)) {
         let mut now = starts[at].clone().unwrap_or_default();
         let test = tested.block(&body.blocks[at], &mut now, false);
         for (number, next) in body.blocks[at].next().into_iter().enumerate() {
@@ -193,9 +193,12 @@ impl Tested<'_> {
     fn end(&mut self, end: &End, now: &mut Doubts, tells: Option<Span>) {
         match end {
             End::Yield { .. } => {
-                let all = std::mem::take(&mut self.all);
-                self.doubt(now, |spot| matches!(spot.root, Root::Global(at) if all.contains(&at)));
-                self.all = all;
+                let (given, changes) = (self.known.all_given(), self.tasks.changed_meanwhile(self.body));
+                self.doubt(now, |spot| {
+                    let root = Place { root: spot.root, path: Vec::new() };
+                    let is_given = matches!(spot.root, Root::Global(_)) || self.is_through(spot, &given);
+                    is_given && self.tasks.may_reach((self.body, self.program), &root, changes)
+                });
             }
             End::Call { callee, args, into, .. } => {
                 if !self.after_exchange(*callee, args, now) {

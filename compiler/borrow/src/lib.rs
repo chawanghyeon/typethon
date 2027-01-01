@@ -34,7 +34,7 @@ pub fn check(bodies: &[Body], program: &Program, sources: &Sources) -> (Ends, Ve
         }
         found.extend(wrong);
         found.extend(kept::check(body, program));
-        found.extend(tested::check(body, program, &known));
+        found.extend(tested::check(body, program, (&known, &tasks)));
         found.extend(again::check(body, program, &known));
     }
     found.extend(early::check(bodies, program, &known));

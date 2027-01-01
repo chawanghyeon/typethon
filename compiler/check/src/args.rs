@@ -116,7 +116,8 @@ impl FnCx<'_, '_> {
             all.words.push(word.and_then(|word| word.name.clone()));
             return Ok(());
         }
-        self.lends_value = param.is_some_and(|param| param.mode == Mode::Read) && !self.shares(all.id);
+        let lends = param.is_some_and(|param| param.mode == Mode::Read) && !self.shares(all.id);
+        self.lends_value = lends.then_some(given);
         let value = ready.map_or_else(|| self.argument(all.id, given, param), Ok)?;
         let got = self.of(value);
         self.world.passed(all.id, at + all.skipped, got);
@@ -186,7 +187,7 @@ impl FnCx<'_, '_> {
             Some("set") => ast::Many::Set,
             Some("dict") => ast::Many::Dict,
             _ => {
-                self.iterates = of.is_some_and(|of| self.world.waits(&of));
+                self.iterates = of.filter(|of| self.world.waits(of)).map(|_| given);
                 return self.expected(given, wanted);
             }
         };
@@ -195,7 +196,7 @@ impl FnCx<'_, '_> {
         if self.reads_here(given) && (!stops_early || self.view(given).is_some() || self.is_pure(given)) {
             return self.collected(how, given, of.as_ref(), self.exprs[given].span);
         }
-        self.iterates = stops_early;
+        self.iterates = stops_early.then_some(given);
         self.looped_for(given, wanted, how)
     }
 
@@ -222,8 +223,8 @@ impl FnCx<'_, '_> {
         if let Some(ones) = self.parts_listed(given, wanted, how) {
             return self.listed(how, &ones, wanted, span);
         }
-        let stops_early = std::mem::take(&mut self.iterates);
-        self.iterates = matches!(self.exprs[given].kind, ast::ExprKind::Call(_));
+        let stops_early = self.iterates.take_if(|of| *of == given).is_some();
+        self.iterates = matches!(self.exprs[given].kind, ast::ExprKind::Call(_)).then_some(given);
         let made = self.expected(given, wanted)?;
         let got = self.of(made);
         let is_same = got.class().is_some_and(|class| *self.world.classes[class].name == *name);
@@ -280,13 +281,9 @@ impl FnCx<'_, '_> {
 
     fn shown_name(&self, id: FuncId) -> Name {
         let func = self.world.func(id);
-        match func.home.filter(|_| func.makes()) {
+        match func.home.filter(|_| func.makes() || &*func.name == "__init__") {
             Some(home) => self.world.class_decls[home].decl.name.clone(),
-            None if func.scope.unit > 0 => {
-                let own = func.name.split_once('_').filter(|_| func.home.is_none());
-                let name = own.map_or(&*func.name, |(_, name)| name);
-                name.rsplit_once("__").map_or(name, |(name, _)| name).into()
-            }
+            None if func.scope.unit > 0 => crate::infer::plain_name(&func.name, func.home.is_none()).into(),
             None => func.name.clone(),
         }
     }
@@ -358,8 +355,8 @@ impl FnCx<'_, '_> {
                 return self.may_be_none(&format!("give it to `{name}`"), value, self.exprs[at.1].span);
             }
         }
-        let is_untold = param.kind.is_unknown() || self.is_open_type(&param.kind);
-        if is_untold && !self.world.errors.is_empty() {
+        let is_untold = self.is_open_type(&param.kind) && !self.world.errors.is_empty();
+        if is_untold || param.kind.is_unknown() {
             return Err(Failed);
         }
         let told = self.told_of(value);

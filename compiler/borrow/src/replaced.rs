@@ -175,7 +175,7 @@ impl Loans<'_> {
             let place = Place { root: Root::Global(changed), path: Vec::new() };
             let is_it = |held: &Held| held.places.iter().any(|one| overlap(one, &place));
             let is_lent = args.iter().any(|arg| match arg {
-                Operand::Refer(one, Mode::Read) => is_it(&self.base(one, now)),
+                Operand::Refer(one, _) => is_it(&self.base(one, now)),
                 _ => false,
             });
             let live = at.0.iter().filter(|one| !self.is_waiting(**one));

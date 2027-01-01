@@ -361,7 +361,11 @@ impl<'a> FnCx<'_, 'a> {
             let is_made = self.world.made.keys().any(
                 |key| matches!(key, Key::Nested { owner, at, .. } if *owner == self.id && *at == nested.span.start),
             );
-            if !is_made && let Ok(id) = self.nested_function(&nested, None) {
+            let is_told = nested.decl.name.starts_with(GENEXPR);
+            if !is_made
+                && !is_told
+                && let Ok(id) = self.nested_function(&nested, None)
+            {
                 self.world.function(id);
             }
         }

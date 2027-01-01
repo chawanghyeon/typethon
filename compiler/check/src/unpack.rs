@@ -114,7 +114,8 @@ impl FnCx<'_, '_> {
         out: &mut Vec<StmtKind>,
         span: Span,
     ) -> Checked<Vec<ExprId>> {
-        let is_fixed = star.is_some() && self.world.many_of(&self.of(made)).is_some();
+        let is_fixed = star.is_some()
+            && (self.world.many_of(&self.of(made)).is_some() || self.method_of(made, "__slice__").is_none());
         let list = match self.method_of(made, "at_spot") {
             Some(_) if !is_fixed => made,
             _ => {

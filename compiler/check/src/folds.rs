@@ -87,7 +87,9 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<Option<ExprId>> {
         match fold {
-            _ if self.scope.unit > 0 || !call.keywords.is_empty() => Ok(None),
+            _ if self.scope.unit > 0 => Ok(None),
+            Fold::Made(Many::Dict) => self.dict_by_words(call, wanted, span).map(Some),
+            _ if !call.keywords.is_empty() => Ok(None),
             Fold::Made(how) => self.listed(*how, &[], wanted, span).map(Some),
             Fold::Fixed => Ok(Some(self.tuple_made(Vec::new(), span))),
             Fold::Frozen => {
@@ -101,6 +103,16 @@ impl FnCx<'_, '_> {
             }
             _ => Ok(None),
         }
+    }
+
+    fn dict_by_words(&mut self, call: &ast::Call, wanted: Option<&Type>, span: Span) -> Checked<ExprId> {
+        let row = |one: &ast::Keyword| one.word.map(|word| vec![word, one.value]);
+        let Some(rows) = call.keywords.iter().map(row).collect::<Option<Vec<_>>>() else {
+            let text = "`dict(name=value, **other)` stops in CPython where a name stands in both";
+            let help = Fix::help("write the display `{\"name\": value, **other}`, where the later one wins");
+            return self.fail_with(Code::InvalidCall, span, text, help);
+        };
+        self.listed(Many::Dict, &rows, wanted, span)
     }
 
     fn made_frozen(&mut self, set: ExprId, span: Span) -> Checked<ExprId> {

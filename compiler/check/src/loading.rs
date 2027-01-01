@@ -170,8 +170,7 @@ impl Loading<'_, '_> {
                 }).next()
             }
             Written::Class(class) => {
-                let mut held = coming.clone();
-                held.retain(|name| !self.coming(&class.body).contains(name));
+                let held: BTreeSet<Name> = coming.difference(&self.coming(&class.body)).cloned().collect();
                 class.body.iter().find_map(|item| match &item.kind {
                     Written::Function(_) => self.unready_default(item, &held),
                     Written::Annotated { value: Some(value), .. } => {

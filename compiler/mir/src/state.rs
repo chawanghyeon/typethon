@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use types::syntax::diagnostics::{large, small};
 use types::{Classes, Hold, LocalId, Type, Value as Global};
 
-use crate::{Block, BlockId, Body, End, Inside, Operand, Place, Root, StepKind, Value};
+use crate::{Block, BlockId, Body, End, Inside, Operand, Place, Root, StepKind, Turns, Value};
 
 pub const HELD: u8 = 1;
 pub const GONE: u8 = 2;
@@ -232,9 +232,9 @@ pub fn assigned(body: &Body, classes: &Classes, globals: &[Global]) -> Assigned 
     if let Some(first) = starts.first_mut() {
         *first = paths.all.iter().map(|path| if given(path) { HELD } else { GONE }).collect();
     }
-    let mut waiting = vec![BlockId(0)];
+    let mut waiting = Turns::start(body);
     let mut reached: BTreeSet<BlockId> = BTreeSet::from([BlockId(0)]);
-    while let Some(at) = waiting.pop() {
+    while let Some(at) = waiting.first() {
         let block = &body.blocks[large(at.0)];
         let mut now = starts[large(at.0)].clone();
         after(&paths, block, &mut now, &mut |_, _| {});

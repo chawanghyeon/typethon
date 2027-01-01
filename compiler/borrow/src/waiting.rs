@@ -1,8 +1,7 @@
 use std::collections::BTreeSet;
 
-use mir::types::Hold;
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
-use mir::{Place, Root};
+use mir::{Block, End, Operand, Place, Root};
 
 use crate::held::State;
 use crate::live::Live;
@@ -24,17 +23,10 @@ impl Loans<'_> {
         let mut shared = BTreeSet::new();
         for (local, held) in live.iter().filter_map(|local| Some((local, now.get(local)?))) {
             let of = &self.body.locals[large(local.0)].kind;
-            let is_iterator = self.program.classes.is_iterator(of);
-            let has_field = |place: &&Place| !is_iterator || self.is_given(&given, place);
-            if held.is_part || is_iterator {
-                shared.extend(
-                    held.places
-                        .iter()
-                        .filter(has_field)
-                        .filter(|place| self.is_changed(place, changes))
-                        .map(|place| place.root),
-                );
-            }
+            let is_closure = self.program.classes.is_closure(of);
+            let in_danger = |place: &&Place| (held.is_part && !is_closure) || self.is_given(&given, place);
+            let places = held.places.iter().filter(in_danger);
+            shared.extend(places.filter(|place| self.is_changed(place, changes)).map(|place| place.root));
         }
         for root in shared {
             let name = shown(self.body, self.program, &Place { root, path: Vec::new() });
@@ -46,17 +38,36 @@ impl Loans<'_> {
         }
     }
 
-    fn is_changed(&self, place: &Place, changes: &BTreeSet<usize>) -> bool {
-        match place.root {
-            Root::Global(at) => changes.contains(&at),
-            Root::Local(local) => {
-                let of = &self.body.locals[large(local.0)].kind;
-                let is_lent = large(local.0) < self.body.params.len() && self.body.hold(local) == Hold::Ref;
-                is_lent
-                    && changes
-                        .iter()
-                        .any(|at| self.program.classes.may_hold(&self.program.values[*at].kind, of))
+    pub(crate) fn told_started(&mut self, block: &Block, now: &State) {
+        let End::Call { args, into: Some(into), .. } = &block.end else { return };
+        if !into.whole_local().is_some_and(|local| self.tasks.is_started(self.body, local)) {
+            return;
+        }
+        let given = self.known.all_given();
+        let classes = &self.program.classes;
+        for arg in args {
+            let Operand::Refer(place, _) = arg else { continue };
+            let of = self.body.kind(place, classes, &self.program.values);
+            if classes.is_shared(&of) && !classes.is_closure(&of) {
+                continue;
+            }
+            let base = self.base(place, now);
+            let is_it =
+                |place: &&Place| matches!(place.root, Root::Global(_)) && self.is_given(&given, place);
+            if let Some(place) = base.places.iter().find(is_it) {
+                let name = shown(self.body, self.program, place);
+                let text =
+                    format!("a task borrows `{name}`, which gets another value while the task may run");
+                let help = format!(
+                    "change what `{name}` holds in place, as with `.clear()`, or hand the task a value of its own with `own[...]`"
+                );
+                let told = Diagnostic::new(Code::BorrowConflict, block.span, text);
+                self.found.push(told.with(Fix::help(help)));
             }
         }
+    }
+
+    fn is_changed(&self, place: &Place, changes: &BTreeSet<usize>) -> bool {
+        self.tasks.may_reach((self.body, self.program), place, changes)
     }
 }

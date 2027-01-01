@@ -1,8 +1,8 @@
 use std::fmt::Write;
 
-use mir::types::syntax::diagnostics::small;
-use mir::types::syntax::{Literal, Passing};
-use mir::types::{FuncId, ParamType, Start, Type};
+use mir::types::syntax::diagnostics::large;
+use mir::types::syntax::{Literal, Name, Passing};
+use mir::types::{FuncId, ParamType, Program, Signature, Start, Type};
 
 use crate::emit::Out;
 use crate::glue::Glue;
@@ -143,18 +143,19 @@ fn shim(out: &Out, id: FuncId) -> String {
     code
 }
 
-fn exported(out: &Out) -> Vec<FuncId> {
-    let ids = (0..out.unit.program.own).map(|at| FuncId(small(at)));
-    let is_seen = |id: &FuncId| {
-        let signature = out.signature(*id);
-        let mut kinds = signature.params.iter().map(|param| &param.kind).chain([&signature.result]);
-        let is_plain = |param: &ParamType| !matches!(param.passing, Passing::Rest | Passing::Named);
-        !signature.name.starts_with('_')
-            && signature.params.iter().all(is_plain)
-            && out.has_body(*id)
-            && kinds.all(|kind| number(kind).is_some())
+fn is_carried(signature: &Signature) -> bool {
+    let is_plain = |param: &ParamType| {
+        let is_default = !matches!(param.default, Some(Start::Value(_)));
+        is_default && !matches!(param.passing, Passing::Rest | Passing::Named)
     };
-    ids.filter(is_seen).collect()
+    let mut kinds = signature.params.iter().map(|param| &param.kind).chain([&signature.result]);
+    signature.params.iter().all(is_plain) && kinds.all(|kind| number(kind).is_some())
+}
+
+pub fn left_out(program: &Program) -> Vec<Name> {
+    let signatures = program.offered.functions.iter().map(|id| &program.signatures[large(id.0)]);
+    let functions = signatures.filter(|one| !is_carried(one)).map(|one| one.name.clone());
+    functions.chain(program.offered.classes.iter().cloned()).collect()
 }
 
 fn table(out: &mut Out, name: &str, of: &str, rows: &[String]) {
@@ -165,7 +166,7 @@ fn table(out: &mut Out, name: &str, of: &str, rows: &[String]) {
 pub(crate) fn module(out: &mut Out, name: &str) -> String {
     let mut code = String::new();
     let mut functions = Vec::new();
-    for id in exported(out) {
+    for id in out.unit.program.offered.functions.clone() {
         code.push_str(&shim(out, id));
         let signature = out.signature(id);
         let rows: Vec<String> = signature.params.iter().map(|p| param(out, p)).collect();

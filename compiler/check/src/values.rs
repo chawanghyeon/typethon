@@ -140,10 +140,17 @@ impl<'a> FnCx<'_, 'a> {
         let value = &self.world.values[at];
         let written = &self.world.units[value.unit].found.values[value.at];
         let (id, name, kind) = (written.written, written.name.clone(), value.kind.clone());
+        if kind.as_ref().is_some_and(Type::is_unknown) {
+            return Err(Failed);
+        }
         let is_open = self.world.takes_items(value.unit, written.annotation);
         let made =
             if is_open { self.items_for(id, kind.as_ref()) } else { self.expected(id, kind.as_ref()) }?;
         let got = self.slot(made);
+        if kind.is_none() && self.is_open_type(&got) && self.scope.unit == 0 {
+            self.world.open_value(at, Vec::new());
+            return Err(Failed);
+        }
         let kind = kind.unwrap_or(got.clone());
         self.world.values[at].kind = Some(kind.clone());
         let span: Span = self.exprs[id].span;

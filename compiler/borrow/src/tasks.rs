@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use mir::types::{FuncId, LocalId, Type};
-use mir::{Body, End, Operand, StepKind, Value, operands};
+use mir::types::syntax::diagnostics::large;
+use mir::types::{FuncId, Hold, LocalId, Program, Type};
+use mir::{Body, End, Operand, Place, Root, StepKind, Value, operands};
 
 use crate::summary::Summaries;
 
@@ -9,6 +10,7 @@ pub(crate) struct Tasks {
     beside: BTreeSet<FuncId>,
     in_tasks: BTreeSet<usize>,
     anywhere: BTreeSet<usize>,
+    started: BTreeSet<(FuncId, LocalId)>,
 }
 
 fn waits(body: &Body) -> bool {
@@ -46,8 +48,7 @@ fn passes_on(body: &Body, made: &mut BTreeMap<LocalId, Vec<FuncId>>) -> bool {
     grew
 }
 
-fn handed_on(body: &Body, known: &Summaries) -> BTreeSet<FuncId> {
-    let made = made_in(body, known);
+fn handed_on(body: &Body, made: &BTreeMap<LocalId, Vec<FuncId>>) -> BTreeSet<LocalId> {
     let kept = body.blocks.iter().flat_map(|block| &block.steps).flat_map(|step| match &step.kind {
         StepKind::Set(_, Value::Use(_)) => Vec::new(),
         StepKind::Set(_, value) => operands(value),
@@ -58,24 +59,66 @@ fn handed_on(body: &Body, known: &Summaries) -> BTreeSet<FuncId> {
         _ => Vec::new(),
     });
     let moved = kept.chain(given).filter_map(|operand| match operand {
-        Operand::Move(place) => made.get(&place.whole_local()?),
+        Operand::Move(place) => place.whole_local().filter(|local| made.contains_key(local)),
         _ => None,
     });
-    moved.flatten().copied().collect()
+    let mut handed: BTreeSet<LocalId> = moved.collect();
+    while came_from(body, &mut handed) {}
+    handed
+}
+
+fn came_from(body: &Body, handed: &mut BTreeSet<LocalId>) -> bool {
+    let before = handed.len();
+    for step in body.blocks.iter().flat_map(|block| &block.steps) {
+        if let StepKind::Set(into, Value::Use(Operand::Move(from))) = &step.kind
+            && into.whole_local().is_some_and(|into| handed.contains(&into))
+        {
+            handed.extend(from.whole_local());
+        }
+    }
+    handed.len() > before
 }
 
 impl Tasks {
     pub(crate) fn new(bodies: &[Body], known: &Summaries) -> Self {
         let waiting: Vec<FuncId> = bodies.iter().filter(|body| waits(body)).map(|body| body.id).collect();
+        let coroutines: BTreeSet<FuncId> = waiting.iter().copied().collect();
         let inside = known.reached(waiting);
-        let started: Vec<FuncId> = bodies
-            .iter()
-            .filter(|body| inside.contains(&body.id))
-            .flat_map(|body| handed_on(body, known))
-            .collect();
+        let started_in = |body: &Body| {
+            let made = made_in(body, known);
+            let handed = handed_on(body, &made).into_iter();
+            handed.filter_map(|local| Some((body.id, local, made.get(&local)?.clone()))).collect::<Vec<_>>()
+        };
+        let handed: Vec<(FuncId, LocalId, Vec<FuncId>)> =
+            bodies.iter().filter(|body| inside.contains(&body.id)).flat_map(started_in).collect();
+        let started: Vec<FuncId> = handed.iter().flat_map(|(.., made)| made).copied().collect();
+        let is_coroutine = |made: &[FuncId]| made.iter().any(|func| coroutines.contains(func));
+        let locals = handed.iter().filter(|(.., made)| is_coroutine(made));
+        let locals = locals.map(|(body, local, _)| (*body, *local)).collect();
         let in_tasks = known.changes(&started);
         let anywhere = if started.is_empty() { BTreeSet::new() } else { known.all_changes() };
-        Self { beside: known.reached(started), in_tasks, anywhere }
+        Self { beside: known.reached(started), in_tasks, anywhere, started: locals }
+    }
+
+    pub(crate) fn is_started(&self, body: &Body, local: LocalId) -> bool {
+        self.started.contains(&(body.id, local))
+    }
+
+    pub(crate) fn may_reach(
+        &self,
+        (body, program): (&Body, &Program),
+        place: &Place,
+        changes: &BTreeSet<usize>,
+    ) -> bool {
+        match place.root {
+            Root::Global(at) => changes.contains(&at),
+            Root::Local(local) => {
+                let of = &body.locals[large(local.0)].kind;
+                let is_lent = large(local.0) < body.params.len() && body.hold(local) == Hold::Ref;
+                let may_hold = |at: &usize| program.classes.may_hold(&program.values[*at].kind, of);
+                is_lent && changes.iter().any(may_hold)
+            }
+        }
     }
 
     pub(crate) fn changed_meanwhile(&self, body: &Body) -> &BTreeSet<usize> {

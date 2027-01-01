@@ -1,11 +1,11 @@
 use types::Type;
-use types::syntax::Name;
-use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span};
+use types::syntax::{self as ast, Name};
 
 use crate::Checked;
 use crate::context::FnCx;
 
-const TEXTS: [&str; 3] = ["str", "int", "float"];
+pub(crate) const TEXTS: [&str; 3] = ["str", "int", "float"];
 const HOLDERS: [&str; 4] = ["list", "dict", "set", "tuple"];
 
 impl FnCx<'_, '_> {
@@ -19,6 +19,37 @@ impl FnCx<'_, '_> {
         found.extend(TEXTS.iter().filter(|of| self.world.has_library(&format!("{of}_{name}"))));
         found.extend(HOLDERS[1..3].iter().filter(|class| holds(class)));
         found
+    }
+
+    pub(crate) fn no_plain_method<T>(
+        &mut self,
+        home: &Name,
+        name: &Name,
+        (call, span): (&ast::Call, Span),
+    ) -> Checked<T> {
+        let text = format!("`{home}` has no function `{name}`");
+        if !self.owners(name).contains(&&**home) {
+            return self.fail(Code::UnresolvedAttribute, span, text);
+        }
+        let is_whole = |id: &ast::ExprId| {
+            use ast::ExprKind as Ast;
+            matches!(
+                &self.exprs[*id].kind,
+                Ast::Name(_) | Ast::Attribute(..) | Ast::Subscript(..) | Ast::Call(_) | Ast::Text(_)
+            ) || matches!(&self.exprs[*id].kind, Ast::Literal(ast::Literal::Str(_)))
+        };
+        let given = call.args.split_first().filter(|(own, rest)| {
+            is_whole(own) && call.keywords.is_empty() && !rest.iter().any(|id| !is_whole(id))
+        });
+        let how = "it is a method, so call it on the value";
+        let Some((own, rest)) = given else {
+            return self.fail_with(Code::UnresolvedAttribute, span, text, Fix::help(how));
+        };
+        let shown = |id: &ast::ExprId| self.world.text(self.scope.unit, *id).to_owned();
+        let rest: Vec<String> = rest.iter().map(shown).collect();
+        let text_now = format!("{}.{name}({})", shown(own), rest.join(", "));
+        let fix = Fix::safe(format!("{how}: `{text_now}`"), vec![Edit { span, text: text_now }]);
+        self.fail_with(Code::UnresolvedAttribute, span, text, fix)
     }
 
     pub(crate) fn no_method<T>(&mut self, of: &Type, name: &Name, span: Span) -> Checked<T> {

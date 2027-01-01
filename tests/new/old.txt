@@ -1011,6 +1011,7 @@ ui/classes/dataclass_frozen_below.py
 ui/classes/dataclass_frozen_init.py
 ui/classes/dataclass_frozen_mismatch.py
 ui/classes/dataclass_frozen_mutable_field.py
+ui/classes/dataclass_initvar.py
 ui/classes/dataclass_order_defined.py
 ui/classes/dataclass_order_greater_defined.py
 ui/classes/dataclass_post_init_misuse.py
@@ -1019,6 +1020,7 @@ ui/classes/dataclass_unsupported_options.py
 ui/classes/docstring_of_dataclass.py
 ui/classes/dyn_inout_replaced.py
 ui/classes/dyn_override_signature.py
+ui/classes/empty_class_table.py
 ui/classes/enter_without_exit.py
 ui/classes/enum_base_unimported.py
 ui/classes/enum_duplicate_data.py
@@ -1142,6 +1144,7 @@ ui/collections/generator_outside_call.py
 ui/collections/half_as_an_index.py
 ui/collections/key_edit_inside_a_text.py
 ui/collections/key_gives_object.py
+ui/collections/late_table_never_filled.py
 ui/collections/min_max_keyword.py
 ui/collections/reversed_set_of_tuples.py
 ui/collections/set_compare_list.py

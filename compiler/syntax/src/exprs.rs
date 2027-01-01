@@ -182,7 +182,12 @@ impl Reader<'_> {
     pub(crate) fn keywords(&mut self, keywords: &[py::Keyword]) -> Vec<Keyword> {
         let mut found = Vec::new();
         for k in keywords {
+            let word = k.arg.as_ref().map(|name| {
+                let (text, span) = (Literal::Str(self.name(name.as_str())), self.span(k));
+                self.exprs.add(ExprKind::Literal(text), span)
+            });
             found.push(Keyword {
+                word,
                 name: k.arg.as_ref().map(|name| self.name(name.as_str())),
                 value: self.expr(&k.value),
                 span: self.span(k),

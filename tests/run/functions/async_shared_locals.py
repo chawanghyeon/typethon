@@ -33,7 +33,7 @@ TOTALS: list[int] = []
 async def queue_and_list() -> None:
     global DOUBLED
     q: asyncio.Queue[int] = asyncio.Queue()
-    DOUBLED = []
+    DOUBLED.clear()
     task = asyncio.create_task(worker(q, DOUBLED))
     for i in range(5):
         await q.put(i)

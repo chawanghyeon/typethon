@@ -162,7 +162,7 @@ impl<'a> FnCx<'_, 'a> {
         if let Some(name) = self.exprs[id].name().filter(|_| self.enum_named(id).is_some()) {
             return self.members_listed(name, self.exprs[id].span);
         }
-        self.iterates = true;
+        self.iterates = Some(id);
         self.expr(id)
     }
 

@@ -10,12 +10,20 @@ use crate::kinds;
 use crate::signatures::literal_type;
 use crate::world::World;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Owner {
+    Class(ClassId),
+    Module(usize),
+}
+
 pub(crate) struct OpenField {
-    class: ClassId,
+    owner: Owner,
     name: Name,
     target: Span,
     param: Option<usize>,
     written: Option<ast::ExprId>,
+    is_alone: bool,
+    shape: &'static str,
     seen: Vec<Type>,
 }
 
@@ -40,10 +48,12 @@ impl<'a> World<'a> {
         };
         let is_none = shown == Some(Type::None);
         let open = OpenField {
-            class: id,
+            owner: Owner::Class(id),
             name: name.clone(),
             target: exprs[target].span,
             written,
+            is_alone: true,
+            shape: "TYPE",
             param: param.filter(|_| shown.is_none()),
             seen: shown.iter().cloned().collect(),
         };
@@ -56,16 +66,38 @@ impl<'a> World<'a> {
         let mut done: Vec<Span> = Vec::new();
         let told = self.errors.len();
         for open in std::mem::take(&mut self.open_fields) {
-            let decl = self.infos[large(open.class.0)].decl;
-            let is_wrong = open.seen.is_empty() && self.starts_wrong(decl, told);
-            if done.contains(&open.target) || self.refused.contains(&decl) || is_wrong {
+            if done.contains(&open.target) || self.is_told_before(&open, told) {
                 continue;
             }
             done.push(open.target);
             let fix = self.field_fix(&open);
-            let text = format!("field `self.{}` needs a type annotation", open.name);
+            let text = match open.owner {
+                Owner::Class(_) => format!("field `self.{}` needs a type annotation", open.name),
+                Owner::Module(_) => format!("`{}` needs a type annotation", open.name),
+            };
             self.error_with(Code::MissingAnnotation, open.target, text, fix);
         }
+    }
+
+    pub(crate) fn open_value(&mut self, at: usize, seen: Vec<Type>) {
+        let value = &self.values[at];
+        let unit = &self.units[value.unit];
+        let written = &unit.found.values[value.at];
+        let (target, given) =
+            (unit.module.exprs[written.target].span, unit.module.exprs[written.written].span);
+        let sources = self.input.sources;
+        let between = sources.text(Span { start: target.end, end: given.start.max(target.end), ..target });
+        let is_alone = sources.indent(target).is_some() && between.trim() == "=";
+        let (owner, name) = (Owner::Module(at), written.name.clone());
+        let shape = match sources.text(given) {
+            "{}" | "dict()" => "dict[KEY, VALUE]",
+            "[]" | "list()" => "list[ITEM]",
+            "set()" => "set[ITEM]",
+            _ => "TYPE",
+        };
+        let open = OpenField { owner, name, target, param: None, written: None, is_alone, shape, seen };
+        self.open_fields.push(open);
+        self.values[at].kind = Some(Type::Unknown);
     }
 
     fn starts_wrong(&self, decl: usize, told: usize) -> bool {
@@ -81,8 +113,11 @@ impl<'a> World<'a> {
     }
 
     fn field_fix(&self, open: &OpenField) -> Fix {
-        let decl = self.infos[large(open.class.0)].decl;
-        let unit = self.class_decls[decl].unit;
+        let owner = match open.owner {
+            Owner::Class(class) => Some(self.infos[large(class.0)].decl),
+            Owner::Module(_) => None,
+        };
+        let unit = owner.map_or(0, |decl| self.class_decls[decl].unit);
         let written = open.written.map(|id| match &self.units[unit].module.exprs[id].kind {
             ExprKind::Subscript(of, inside) if matches!(self.text(unit, *of), "own" | "inout") => {
                 self.text(unit, *inside).to_owned()
@@ -91,7 +126,7 @@ impl<'a> World<'a> {
         });
         let init = open.param.and_then(|at| {
             let func = self.funcs.iter().position(|func| {
-                func.home == Some(decl) && func.decl.is_some_and(|decl| &*decl.name == "__init__")
+                func.home == owner && func.decl.is_some_and(|decl| &*decl.name == "__init__")
             });
             passed(self, func?, at)
         });
@@ -107,20 +142,33 @@ impl<'a> World<'a> {
             }
         });
         match kind {
+            Some(kind) if !open.is_alone => {
+                Fix::help(format!("give it a line of its own, as `{}: {kind} = ...`", open.name))
+            }
             Some(kind) => {
                 let edit = Edit { span: open.target.at_end(), text: format!(": {kind}") };
-                Fix::safe(format!("write the type it holds: `: {kind}`"), vec![edit])
+                let edits = [edit].into_iter().chain(self.type_imports(unit, &kind)).collect();
+                Fix::safe(format!("write the type it holds: `: {kind}`"), edits)
             }
             None => {
                 let none = if is_none { " | None" } else { "" };
-                Fix::help(format!("write its type after the name, as `self.{}: TYPE{none}`", open.name))
+                let (own, shape) = (self.input.sources.text(open.target), open.shape);
+                Fix::help(format!("write its type after the name, as `{own}: {shape}{none}`"))
             }
         }
     }
 
-    fn field_shows(&mut self, class: ClassId, name: &Name, kind: Type) {
+    fn is_told_before(&self, open: &OpenField, told: usize) -> bool {
+        let Owner::Class(class) = open.owner else {
+            return false;
+        };
+        let decl = self.infos[large(class.0)].decl;
+        self.refused.contains(&decl) || open.seen.is_empty() && self.starts_wrong(decl, told)
+    }
+
+    fn field_shows(&mut self, owner: Owner, name: &Name, kind: Type) {
         let is_open = kind.is_unknown() || self.is_open_type(&kind);
-        for open in self.open_fields.iter_mut().filter(|open| open.class == class && open.name == *name) {
+        for open in self.open_fields.iter_mut().filter(|open| open.owner == owner && open.name == *name) {
             if !is_open && !open.seen.contains(&kind) {
                 open.seen.push(kind.clone());
             }
@@ -129,16 +177,20 @@ impl<'a> World<'a> {
 }
 
 impl FnCx<'_, '_> {
-    fn open_field_at(&mut self, id: ast::ExprId) -> Option<(ClassId, Name)> {
-        let ExprKind::Attribute(of, name) = &self.exprs[id].kind else {
-            return None;
+    fn open_field_at(&mut self, id: ast::ExprId) -> Option<(Owner, Name)> {
+        let (of, name) = match &self.exprs[id].kind {
+            ExprKind::Attribute(of, name) => (of, name),
+            ExprKind::Name(name) if !self.names.contains_key(name) => {
+                return self.module_value(name).map(|at| (Owner::Module(at), name.clone()));
+            }
+            _ => return None,
         };
         let errors = self.world.errors.len();
         let made = self.expr(*of);
         self.world.errors.truncate(errors);
-        let class = self.of(made.ok()?).class()?;
-        let is_it = |open: &OpenField| open.class == class && open.name == *name;
-        self.world.open_fields.iter().any(is_it).then(|| (class, name.clone()))
+        let owner = Owner::Class(self.of(made.ok()?).class()?);
+        let is_it = |open: &OpenField| open.owner == owner && open.name == *name;
+        self.world.open_fields.iter().any(is_it).then(|| (owner, name.clone()))
     }
 
     fn quiet_type(&mut self, id: ast::ExprId) -> Type {
@@ -186,7 +238,8 @@ impl FnCx<'_, '_> {
             return;
         };
         let kinds: Vec<Type> = parts.iter().map(|part| self.quiet_type(*part).plain().clone()).collect();
-        if kinds.iter().any(Type::is_unknown) {
+        let is_open = |kind: &Type| kind.is_unknown() || !class.is_empty() && self.world.is_any(kind);
+        if kinds.iter().any(is_open) {
             return;
         }
         let kind = match self.world.library_class(class) {

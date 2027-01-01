@@ -50,7 +50,7 @@ impl FnCx<'_, '_> {
         name: &Name,
     ) -> Checked<Option<ExprId>> {
         let Some(mut whole) = self.class_constant(class, name) else {
-            return Ok(None);
+            return if self.has_constant(class, name) { Err(Failed) } else { Ok(None) };
         };
         let below = if self.exact_class(of).is_some() { Vec::new() } else { self.homes_below(class, name) };
         if below.is_empty() {

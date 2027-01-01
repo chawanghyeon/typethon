@@ -64,7 +64,7 @@ impl<'a> FnCx<'_, 'a> {
 
     fn assign(&mut self, targets: &[ast::ExprId], value: ast::ExprId, span: Span) -> Checked<Vec<StmtKind>> {
         let wanted = targets.first().and_then(|target| self.wanted_in(*target, value));
-        self.iterates = matches!(self.exprs[value].kind, AstKind::Call(_));
+        self.iterates = matches!(self.exprs[value].kind, AstKind::Call(_)).then_some(value);
         if let Some(done) = self.exchanged(targets, value, span)? {
             return Ok(done);
         }
@@ -76,14 +76,12 @@ impl<'a> FnCx<'_, 'a> {
         {
             return Ok(done);
         }
-        self.unpacks = matches!(targets, [target] if self.is_parts(*target))
-            && matches!(self.exprs[value].kind, AstKind::Await(of) if matches!(self.exprs[of].kind, AstKind::Call(_)));
+        self.unpacks = self.awaited_parts(targets, value);
         let made = self.made_for(targets, (value, wanted.as_ref()));
         if made.is_err() {
             self.told_by_side(targets, value);
         }
         let made = self.given_value(targets, value, made?)?;
-        self.unpacks = false;
         if let [target] = targets {
             return self.set(*target, &Given { made, written: value, at: None });
         }
@@ -100,6 +98,13 @@ impl<'a> FnCx<'_, 'a> {
             out.extend(self.set(*target, &Given { made, written: value, at: None })?);
         }
         Ok(out)
+    }
+
+    fn awaited_parts(&self, targets: &[ast::ExprId], value: ast::ExprId) -> Option<Span> {
+        let AstKind::Await(of) = self.exprs[value].kind else {
+            return None;
+        };
+        matches!(targets, [target] if self.is_parts(*target)).then(|| self.exprs[of].span)
     }
 
     fn wanted_in(&mut self, target: ast::ExprId, value: ast::ExprId) -> Option<Type> {
@@ -148,6 +153,9 @@ impl<'a> FnCx<'_, 'a> {
         match &exprs[target].kind {
             AstKind::Name(name) => self.named(name, span),
             AstKind::Attribute(of, name) => {
+                if let Some(class) = exprs[*of].name().and_then(|own| self.own_class(own)) {
+                    return self.set_through_class(class, name, span);
+                }
                 let made = self.expr(*of)?;
                 match self.field(made, name, span)? {
                     Some(place) => self.not_record(place, made),

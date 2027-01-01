@@ -1,0 +1,8 @@
+error[missing-annotation]: `items` needs a type annotation
+ --> late_table_never_filled.py:1:1
+  |
+1 | items = {}
+  | ^^^^^
+  = help: write its type after the name, as `items: dict[KEY, VALUE]`
+
+1 error

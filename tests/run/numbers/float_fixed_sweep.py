@@ -40,7 +40,7 @@ def edges() -> None:
         shown(1.0 / k)
         shown(0.05 * k)
         rounded(0.005 * k)
-        shown(10.0**k - 0.5)
+        shown(float(f"1e{k}") - 0.5)
     print(f"{628741117149505.0:.14g} {56988915463705.0:.13g} {56988915463705.0:.13G} {1e100:g} {1e-7:.3G} {0.00001:#g}")
     print(f"{float('inf'):g} {float('-inf'):G} {float('nan'):.2g} {1234567.0:,g} {1e16:.0g} {-0.0:g} {100000.0:.6g}")
 

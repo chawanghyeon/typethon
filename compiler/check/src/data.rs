@@ -161,6 +161,9 @@ impl FnCx<'_, '_> {
             let made = known.map_or_else(|| self.expected(*id, Some(wanted)), Ok)?;
             let Some(fitted) = self.fitted(made, wanted) else {
                 let got = self.of(made);
+                if wanted.is_unknown() {
+                    return Err(Failed);
+                }
                 let text = format!("argument {} of `{name}` must be {wanted}, got {got}", number + 1);
                 return self.fail(Code::InvalidArgumentType, self.exprs[*id].span, text);
             };

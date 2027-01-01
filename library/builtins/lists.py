@@ -341,13 +341,17 @@ class list[T]:
     def rank_run(self, order: inout[list[int]], run: tuple[int, int], word: int, reverse: bool) -> None:
         first, last = run
         count = last - first
-        ranks: Raw[int] = raw_new(max(count, 1) * 2)
+        kept: list[int] = list()
+        kept.reserve(max(count, 1) * 2)
+        ranks = kept.items
         for at in range(count):
             item = raw_at(order.items, first + at)
             raw_put(ranks, at * 2, raw_rank(self.items, item, word))
             raw_put(ranks, at * 2 + 1, item)
         how = raw_ranked(self.items)
-        nexts: Raw[int] = raw_new(count if how == 4 and word == 0 else 0)
+        others: list[int] = list()
+        others.reserve(count if how == 4 and word == 0 else 0)
+        nexts = others.items
         is_joined = how == 4 and word == 0 and self.join_words(ranks, nexts, count)
         sort_ranks(ranks, count, reverse)
         for at in range(count):
@@ -366,8 +370,6 @@ class list[T]:
                 for at in range(start, end):
                     raw_put(order.items, first + at, raw_at(ranks, at * 2 + 1))
             start = end
-        raw_free(nexts)
-        raw_free(ranks)
 
     @inner
     def join_words(self, ranks: Raw[int], nexts: Raw[int], count: int) -> bool:

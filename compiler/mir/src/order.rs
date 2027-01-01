@@ -19,6 +19,11 @@ fn read(operand: &Operand) -> Option<(&Place, bool)> {
     }
 }
 
+fn is_around(into: &Place, place: &Place, is_lent: bool) -> bool {
+    let is_below = !is_lent || into.path.len() < place.path.len();
+    is_below && into.root == place.root && place.path.starts_with(&into.path)
+}
+
 impl Builder<'_> {
     fn put_at(&mut self, mark: Mark, step: Step) {
         self.blocks[large(mark.block.0)].steps.insert(mark.steps, step);
@@ -91,6 +96,7 @@ impl Builder<'_> {
             End::Call { callee, args, .. } => {
                 (is_global || args.iter().any(is_changed)) && self.may_give(*callee, place)
             }
+            End::Yield { .. } => is_global,
             _ => false,
         };
         self.any_since(mark, sets, ends)
@@ -140,20 +146,26 @@ impl Builder<'_> {
 
     fn is_changed(&self, place: &Place, is_lent: bool, mark: Mark) -> bool {
         let is_lent = is_lent && !self.classes().is_shared(&self.kind(place));
-        let is_around = |into: &Place| {
-            let is_below = !is_lent || into.path.len() < place.path.len();
-            is_below && into.root == place.root && place.path.starts_with(&into.path)
-        };
-        let sets = |step: &Step| matches!(&step.kind, StepKind::Set(into, _) if is_around(into));
+        let sets =
+            |step: &Step| matches!(&step.kind, StepKind::Set(into, _) if is_around(into, place, is_lent));
         let ends = |end: &End| match end {
-            End::Call { callee, args, into, .. } => {
-                let changes =
-                    |arg: &Operand| matches!(arg, Operand::Refer(at, Mode::Change) if is_around(at));
-                let may_give = || !is_lent || self.may_give(*callee, place);
-                into.as_ref().is_some_and(is_around) || args.iter().any(changes) && may_give()
-            }
+            End::Call { .. } => self.is_changed_by(end, place, is_lent),
+            End::Yield { .. } => matches!(place.root, Root::Global(_)),
             _ => false,
         };
         self.any_since(mark, sets, ends)
+    }
+
+    fn is_changed_by(&self, end: &End, place: &Place, is_lent: bool) -> bool {
+        let End::Call { callee, args, into, .. } = end else {
+            return false;
+        };
+        let changes =
+            |arg: &Operand| matches!(arg, Operand::Refer(at, Mode::Change) if is_around(at, place, is_lent));
+        let is_passed = args.iter().any(changes);
+        let is_reached = is_passed || matches!(place.root, Root::Global(_));
+        into.as_ref().is_some_and(|into| is_around(into, place, is_lent))
+            || is_passed && !is_lent
+            || is_reached && self.may_give(*callee, place)
     }
 }

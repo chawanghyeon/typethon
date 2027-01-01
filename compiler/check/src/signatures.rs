@@ -52,11 +52,15 @@ pub(crate) fn values(world: &mut World) {
         let unit = value.unit;
         let written = &world.units[unit].found.values[value.at];
         let (name, annotation, start) = (written.name.clone(), written.annotation, written.start.clone());
-        let given = written.written;
+        let (given, written_changes) = (written.written, written.changes);
         let got = start.as_ref().map(literal_type);
         let told = start.as_ref().map(told_literal);
         let Some(annotation) = annotation else {
-            world.values[at].kind = got;
+            if got == Some(Type::None) && written_changes && unit == 0 {
+                world.open_value(at, vec![Type::None]);
+            } else {
+                world.values[at].kind = got;
+            }
             continue;
         };
         let scope = Scope { unit, ..Scope::default() };

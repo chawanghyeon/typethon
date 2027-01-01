@@ -142,6 +142,8 @@ def format_int(out: inout[TextMaker], value: int, spec: str) -> None:
     checked_spec(spec, "int")
     if spec[-1] == "c" and (value < 0 or value > 1114111):
         raise OverflowError("%c arg not in range(0x110000)")
+    if spec[-1] == "c":
+        chr(value)
     out.add(int_formatted(value, spec))
 
 
@@ -474,6 +476,8 @@ def ord_str(text: str) -> int:
 def chr_int(number: int) -> str:
     if number < 0 or number > 1114111:
         raise ValueError("chr() arg not in range(0x110000)")
+    if 0xD800 <= number <= 0xDFFF:
+        raise ValueError("chr() arg is a surrogate, which no text holds")
     return number_letter(number)
 
 

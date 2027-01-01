@@ -189,9 +189,15 @@ pub struct Program {
     pub ends: Ends,
     pub fails: Fails,
     pub error: Type,
-    pub own: usize,
+    pub offered: Offered,
     pub copied: Copied,
     pub owned: BTreeMap<(FuncId, usize), Fix>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Offered {
+    pub functions: Vec<FuncId>,
+    pub classes: Vec<Name>,
 }
 
 #[derive(Debug, Clone, Default)]

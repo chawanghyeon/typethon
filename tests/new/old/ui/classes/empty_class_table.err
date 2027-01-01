@@ -1,0 +1,8 @@
+error[missing-annotation]: `Registry.known` needs a type annotation
+ --> empty_class_table.py:2:5
+  |
+2 |     known = {}
+  |     ^^^^^
+  = help: write its type after the name, as `known: dict[KEY, VALUE]`
+
+1 error

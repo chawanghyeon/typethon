@@ -27,6 +27,7 @@ fn shown_class(name: &Name, args: &[Type], (is_counted, is_iterator): (bool, boo
     let written: Vec<String> = args.iter().map(ToString::to_string).collect();
     match args {
         [] => name.clone(),
+        _ if args.iter().all(Type::is_unknown) => name.clone(),
         [gives] if is_iterator => format!("AsyncIterator[{gives}]").into(),
         [of] if is_counted && &**name == "tuple" => format!("{name}[{of}, ...]").into(),
         [Type::Func(func)] => func.to_string().into(),

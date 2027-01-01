@@ -25,7 +25,7 @@ impl FnCx<'_, '_> {
         if self.world.absent(name, span) {
             return Err(Failed);
         }
-        let (text, fix) = (format!("`{name}` is not defined"), self.near_name(name, span));
+        let (text, fix) = self.told_unknown(name, span);
         self.fail_near(Code::UnresolvedReference, span, text, fix)
     }
 
@@ -192,6 +192,15 @@ impl FnCx<'_, '_> {
             }
             None => self.property(made, name, span),
         }
+    }
+
+    pub(crate) fn set_through_class<T>(&mut self, class: ClassId, name: &Name, span: Span) -> Checked<T> {
+        let class = &self.world.class_decls[self.world.infos[large(class.0)].decl].decl.name;
+        let text = format!(
+            "`{name}` is assigned through the first parameter of a class method, which in CPython gives the subclass it was called on a value of its own"
+        );
+        let help = Fix::help(format!("name the class whose value changes: `{class}.{name}`"));
+        self.fail_with(Code::InvalidAssignment, span, text, help)
     }
 
     pub(crate) fn no_field_set<T>(&mut self, of: &Type, name: &Name, span: Span) -> Checked<T> {

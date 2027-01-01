@@ -129,7 +129,7 @@ impl FnCx<'_, '_> {
         for (number, word) in call.keywords.iter().enumerate() {
             if number == at {
                 for (name, value) in &parts {
-                    keywords.push(ast::Keyword { name: name.clone(), value: id, span });
+                    keywords.push(ast::Keyword { word: None, name: name.clone(), value: id, span });
                     given.push(Some(*value));
                 }
                 continue;

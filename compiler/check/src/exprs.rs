@@ -27,8 +27,8 @@ impl FnCx<'_, '_> {
     fn expr_asked(&mut self, id: ast::ExprId, span: Span) -> Checked<ExprId> {
         let wanted = self.wanted.take();
         let wanted = self.any_shape(id, wanted);
-        let lends = std::mem::take(&mut self.lends_value);
-        let iterates = std::mem::take(&mut self.iterates);
+        let lends = self.lends_value.take_if(|of| *of == id).is_some();
+        let iterates = self.iterates.take_if(|of| *of == id).is_some();
         if let Some(wanted) = &wanted
             && let Some(made) = self.as_value(id, wanted, lends)?
         {

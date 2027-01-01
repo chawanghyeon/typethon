@@ -155,17 +155,15 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<ExprId> {
-        let is_only = std::mem::take(&mut self.only_waits);
-        let is_unpacked = self.unpacks;
+        let is_only = self.only_waits.take_if(|at| *at == span).is_some();
+        let is_unpacked = self.unpacks.take_if(|at| *at == span).is_some();
         let other = self.variant((unit, at), call, is_only);
         if let Some(other) = other {
-            self.read_whole((unit, other), call, (is_only, is_unpacked), span)?;
+            self.read_whole((unit, other), call, is_only, span)?;
+            return self.by_variant((unit, at, other), (call, is_unpacked), wanted, span);
         }
-        if let Some(other) = other
-            && let Some(made) = self.by_variant((unit, at, other), call, wanted, span)?
-        {
-            return Ok(made);
-        }
+        let waited = call.args.first().filter(|_| is_unpacked && unit > 0);
+        self.unpacks = waited.map(|arg| self.exprs[*arg].span);
         let (decl, _) = self.world.units[unit].found.functions[at];
         if !self.world.is_generic(unit, decl) {
             let id = self.world.plain(unit, at)?;
@@ -213,15 +211,10 @@ impl FnCx<'_, '_> {
         &mut self,
         (unit, at): (usize, usize),
         call: &ast::Call,
-        (is_only, is_unpacked): (bool, bool),
+        is_only: bool,
         span: Span,
     ) -> Checked<()> {
-        let of = &self.world.units[unit];
-        let decorators = &of.found.functions[at].0.decorators;
-        let is = |name: &str| self.scope.unit == 0 && has(&of.module.exprs, decorators, name);
-        let waits_only = is("waits_only") && !is_only;
-        self.reads_mixed = is("unpacked") && !is_unpacked;
-        if !waits_only {
+        if is_only || !self.is_marked((unit, at), "waits_only") {
             return Ok(());
         }
         let runner = self.world.text(self.scope.unit, call.callee);
@@ -237,16 +230,14 @@ impl FnCx<'_, '_> {
     fn by_variant(
         &mut self,
         (unit, base, at): (usize, usize, usize),
-        call: &ast::Call,
+        (call, is_unpacked): (&ast::Call, bool),
         wanted: Option<&Type>,
         span: Span,
-    ) -> Checked<Option<ExprId>> {
+    ) -> Checked<ExprId> {
         let (decl, _) = self.world.units[unit].found.functions[at];
         let (args, made) = self.told_args((unit, decl), call, wanted, span)?;
         let is_same = args.len() > 1 && args.windows(2).all(|pair| pair[0] == pair[1]);
-        let is_mixed = !is_same && self.reads_mixed;
-        self.reads_mixed = false;
-        if is_mixed {
+        if !is_same && !is_unpacked && self.is_marked((unit, at), "unpacked") {
             return self.no_mixed_results(call.callee, &args, span);
         }
         let id = if is_same {
@@ -254,7 +245,12 @@ impl FnCx<'_, '_> {
         } else {
             self.world.instance(unit, at, args)?
         };
-        self.invoke(id, Sent { own: None, call, made }, span).map(Some)
+        self.invoke(id, Sent { own: None, call, made }, span)
+    }
+
+    fn is_marked(&self, (unit, at): (usize, usize), name: &str) -> bool {
+        let of = &self.world.units[unit];
+        self.scope.unit == 0 && has(&of.module.exprs, &of.found.functions[at].0.decorators, name)
     }
 
     pub(crate) fn construct(&mut self, decl: usize, call: &ast::Call, span: Span) -> Checked<ExprId> {

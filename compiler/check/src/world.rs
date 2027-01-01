@@ -147,7 +147,7 @@ pub fn check(input: Input) -> (Option<Program>, Vec<Diagnostic>) {
     signatures::missing(&mut world);
     world.told_open_fields();
     world.told_exports();
-    world.finished((entry, starts), own)
+    world.finished((entry, starts))
 }
 
 impl<'a> World<'a> {
@@ -298,7 +298,6 @@ impl<'a> World<'a> {
     fn finished(
         mut self,
         (entry, starts): (Option<FuncId>, Option<FuncId>),
-        own: usize,
     ) -> (Option<Program>, Vec<Diagnostic>) {
         let fails = self.fails();
         if let Ok(fails) = &fails {
@@ -334,7 +333,10 @@ impl<'a> World<'a> {
         };
         self.erase();
         let funcs = &self.funcs;
-        self.done.retain(|done| !funcs[large(done.id.0)].is_broken);
+        self.done.retain(|done| {
+            let func = &funcs[large(done.id.0)];
+            !func.is_broken && !func.scope.vars.iter().any(|(_, kind)| kind.is_unknown())
+        });
         self.drop_unused(&fails);
         let gives: Vec<_> = (0..self.funcs.len()).map(|at| self.gives_of(FuncId(small(at)))).collect();
         let written: BTreeSet<_> = self.done.iter().map(|done| done.id).collect();
@@ -358,6 +360,7 @@ impl<'a> World<'a> {
         let values = self.values.iter().map(|value| self.value(value)).collect();
         let copied = self.copied();
         let owned = self.owned_instead();
+        let offered = self.offered();
         let (functions, classes, errors) = (self.done, self.classes, self.errors);
         let ends = Ends::default();
         let program = Program {
@@ -370,7 +373,7 @@ impl<'a> World<'a> {
             ends,
             fails,
             error,
-            own,
+            offered,
             copied,
             owned,
         };

@@ -367,7 +367,7 @@ impl<'a> FnCx<'_, 'a> {
         if func.waits {
             return self.awaited(id, span);
         }
-        self.iterates = &*func.name == LAMBDA;
+        self.iterates = (&*func.name == LAMBDA).then_some(id);
         let made = self.expected(id, wanted)?;
         self.lambda_waits(id, &self.of(made))?;
         Ok(made)

@@ -42,7 +42,7 @@ async def slow(out: inout[list[str]], done: asyncio.Event) -> None:
 
 async def launch(done: asyncio.Event) -> None:
     global LATE
-    LATE = ["start"]
+    LATE.append("start")
     asyncio.create_task(slow(LATE, done))  # noqa: RUF006
     LATE.append("launched")
     print(LATE)

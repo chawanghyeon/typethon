@@ -64,7 +64,6 @@ impl FnCx<'_, '_> {
             return self.fail(Code::InvalidAsync, span, "`await` is used outside an `async def`");
         }
         let made = self.iterating(of)?;
-        self.only_waits = false;
         let kind = self.of(made);
         if self.method_of(made, AWAIT).is_none() && !self.world.waits(&kind) && !kind.is_unknown() {
             let text = format!("cannot await {kind}");
@@ -77,10 +76,9 @@ impl FnCx<'_, '_> {
         if !self.is_async() {
             return self.awaited(of, span);
         }
-        self.only_waits = matches!(self.exprs[of].kind, ast::ExprKind::Call(_));
+        self.only_waits = Some(self.exprs[of].span);
         self.unpacks = self.only_waits;
         let made = self.iterating(of)?;
-        (self.only_waits, self.unpacks) = (false, false);
         let made = match self.method_of(made, "__wait__") {
             Some(waits) => self.send(waits, made, Vec::new(), span)?,
             None => made,
