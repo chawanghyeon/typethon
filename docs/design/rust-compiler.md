@@ -135,26 +135,43 @@ difference is listed; no other expected output changes. The output of CPython is
 |---|---|---|
 | 1 | done | the check of a commit 0.2 s with nothing changed, 2.4 s after an edit of `xtask`; 17 examples in `tests/limits`, each refused |
 | 2 | done | an edit of the compiler and its build 0.64 s, a small program built 0.06 s, 1,000 lines checked 0.003 s, all tests 2.5 s, the check of a commit 1 to 3 s, build folder and cache 1.1 GB; `cargo xtask linux` passed |
-| 3 | in progress | measured on 2027-01-01, see "Stage 3 so far" |
+| 3 | in progress | measured on 2027-01-02, see "Stage 3" |
 
-### Stage 3 so far
+### Stage 3
 
 | point | limit | measured |
 |---|---|---|
-| build `print(1)` | 0.15 s | 0.07 s |
-| check 1,000 lines | 0.1 s | 0.035 s |
-| build after one function of 1,000 lines changed | 0.5 s | **0.52 s**, because objects are kept for each program and not for each function |
-| the compiler built again after one edit | 5 s | 0.75 s |
-| the check of a commit | 15 s | 9 to 15 s; 34 s when no result is kept, as after a change of the generated code |
-| all tests, nothing kept | 60 s | 41 s |
-| programs of `tests/run` that pass | 95 % | **872 of 1009, 86 %**. 135 are refused, nearly each for a reason of its own; 2 print in another order |
-| programs of `tests/ui` whose errors are the same | 95 % | **252 of 1154, 22 %**. In 106 more only the help or the place differs, in 116 the wording, in 680 the codes; 183 of those 680 compile here, and 180 of the 183 print what CPython prints |
-| reports of the memory checkers | 0 | 0 on every program that passes, with AddressSanitizer and the count of blocks |
-| `bench/` at most 5 % slower | 1.05 | **7 of 20** hold it; 10 programs need libraries of stage 5 |
+| build `print(1)` | 0.15 s | 0.096 s |
+| check 1,000 lines | 0.1 s | 0.026 s |
+| build after one function of 1,000 lines changed | 0.5 s | 0.17 s |
+| the compiler built again after one edit | 5 s | 1.6 s |
+| the check of a commit | 15 s | 9 s; 34 s when no result is kept, as after a change of the generated code |
+| all tests, nothing kept | 60 s | 50 s |
+| build folder and cache | 3 GB | 2.5 GB |
+| programs of `tests/run` that print what CPython prints | 95 % | 979 of 1009, 97 % |
+| programs of `tests/ui` that meet the criterion of stage 3 | 95 % | **at most 1054 of 1145, 92 %**. 46 are refused with "not yet", and in 45 a fix leads to an error that was not there before. Of the rest, 598 are refused without an edit; whether each names the true cause was read only in part. The other 637 import a module of stage 5 |
+| reports of the memory checkers | 0 | 0 in 2,213 programs, with AddressSanitizer and the count of blocks |
+| `bench/` against the older compiler | 1.05 | at most 1.044 in all 20 that compile; 10 programs need libraries of stage 5 |
 
-Time against the older compiler: `dict_text` 0.84, `generators` 0.86, `tree` 0.99, `objects` 1.01, `closures` 1.02, `tokenizer` 1.03, `matrix` 1.10,
-`sort` 1.16, `set_ops` 1.17, `dict_ints` 1.23, `words` 1.35, `sort_key` 1.40, `scan` 1.50, `concat` 1.52, `split_join` 1.54, `text_methods` 1.62,
-`sort_records` 1.80, `bytes_scan` 2.16, `format_numbers` 2.78, `async_tasks` 3.02. The review and the run on Linux wait for the end of the stage.
+Time against the older compiler, by the least cycles of seven runs: `dict_text` 0.61, `matrix` 0.71, `sort_key` 0.85, `generators` 0.86, `scan` 0.89,
+`tokenizer` 0.91, `split_join` 0.94, `text_methods` 0.95, `sort_records` 0.97, `words` 0.97, `objects` 0.98, `closures` 0.99, `bytes_scan` 1.00,
+`format_numbers` 1.01, `set_ops` 1.02, `sort` 1.02, `async_tasks` 1.02, `concat` 1.02, `dict_ints` 1.03, `tree` 1.04. The run on Linux passed.
+
+The 30 programs of `tests/run` that do not pass yet:
+
+| what is missing | programs |
+|---|---|
+| streams and processes of `asyncio` | 5 |
+| semaphores that a subclass extends, `gather` with exceptions as results, futures of `wait_for` | 4 |
+| a group of exceptions as a value, an interrupt in a group, a copied exception | 3 |
+| `bytearray` and `open` | 5 |
+| a function that registers the one it decorates, a kept function entered again | 2 |
+| `Iterable` as a type, a part taken out of a value that ends, and seven forms used by one program each | 9 |
+| another moment at which an object ends | 2 |
+
+The 46 programs of `tests/ui` are refused with "not yet" where no rule forbids them: `Sequence`, `Mapping` and `Iterable` as types, a class or a method
+as a value, `hasattr` and `getattr`, an `__iadd__` that returns a new value, a generator expression handed to a function, `asdict` of some fields, the
+functional `TypedDict`, and threads beside the event loop.
 
 ## How the frame measures
 
@@ -208,6 +225,9 @@ time of its own build past the limit.
   After an edit of one function, a program of 1,000 lines that holds functions of every kind takes 0.35 to 0.5 s to build, and 1 to 1.3 s where a
   long function shares the unit; whole it took 2.7 s. The name of a function, a type or a table comes from a hash of what it is and not from a count, and
   the lines of tracebacks stand apart, so an edit leaves the text of every other unit as it was. Four compile at a time.
+- **The cleanup after an error is shared from its end**: each call that may fail leads to the first drop of what is alive there, and two calls share
+  every drop that follows, as rustc's `DropTree` does, so most drops need no flag that tells whether the value is alive.
+- **`clang` orders instructions among 32 candidates and not 256**: all tests went from 64 to 60 s, and no benchmark slowed.
 - **Checking is not stored.** 1,000 lines take 0.03 s to check, less than reading and proving a stored result would save.
 - **Programs of the tests are joined into one text**, 16 at a time, where each definition they share stands once. Two definitions are the same
   when they and all they name are the same, found by splitting classes of equal ones until nothing splits, as an automaton is made minimal.
@@ -246,6 +266,16 @@ rule 6 lets the two differ, and `module` with the Python code that imports it in
   owns the text of an argument only during the call.
 - `range` with a step of the smallest 64-bit int, `range` over more than half of all ints, and `pow` with the smallest int as modulus stop
   with `OverflowError` where CPython goes on.
+- An object given away at its last use may end there, where CPython ends it with the function that gave it, so its `__del__` may print earlier.
+  Values of a module end from the last to the first.
+- A module offers Python functions of `int`, `float`, `bool`, `str` and `None` alone; every other one is refused with its name. Stage 4 adds the rest.
+- A task that borrows a module value which gets another value meanwhile is refused also where the two cannot meet.
+- A text formatted to a width of many gigabytes ends the program when memory is gone, without an exception.
+
+A review of the structure at the end of stage 3 found these points, which cost clearness and no wrong result: a variant of a library function is chosen by a
+name joined from two others; `borrow` and the ownership part of `check` know some functions of `library/` by name; ownership is worked out once to
+propose a fix and once to prove it; `unit == 0` stands for "the program itself" in many tests; some numbers, as the depth at which a display is
+no longer inlined, stand without their reason; and `unused.rs` of `xtask` counts a word in a text as a use.
 
 ## Questions
 
