@@ -84,6 +84,7 @@ run/classes/generic_inheritance.py
 run/classes/generic_methods.py
 run/classes/generic_parameter_takes_subclass.py
 run/classes/generic_quoted_inside.py
+run/classes/generic_subclass_in_own_field.py
 run/classes/generic_subclass_variable_names.py
 run/classes/getattr_of_literal.py
 run/classes/inheritance.py
@@ -603,6 +604,7 @@ run/functions/recursive_generators.py
 run/functions/refined_types.py
 run/functions/return_inferred.py
 run/functions/return_inferred_falls_off_end.py
+run/functions/return_inferred_optional.py
 run/functions/return_inferred_plain.py
 run/functions/return_inferred_union_truth.py
 run/functions/returned_iterators.py
@@ -769,7 +771,12 @@ run/ownership/joined_copied_lists.py
 run/ownership/joined_slices_that_are_only_read.py
 run/ownership/learned_optional.py
 run/ownership/lending_dict_looped.py
+run/ownership/lending_functions.py
 run/ownership/lending_members.py
+run/ownership/lending_optionals.py
+run/ownership/lending_sources.py
+run/ownership/lending_through_a_lender.py
+run/ownership/lending_variables.py
 run/ownership/lent_changed_after_search.py
 run/ownership/lent_displays.py
 run/ownership/lent_elements.py
@@ -800,6 +807,7 @@ run/ownership/part_behind_two_optionals_handed_over.py
 run/ownership/part_of_a_narrowed_optional_handed_over.py
 run/ownership/place_or_new.py
 run/ownership/rebound_from_parameter.py
+run/ownership/recursive_reader_of_lender.py
 run/ownership/remove_own_item.py
 run/ownership/returned_view_methods.py
 run/ownership/returned_views.py

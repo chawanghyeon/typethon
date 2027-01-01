@@ -1,0 +1,7 @@
+a outer
+a.b inner
+a.b.1 second
+a.x dotted
+a.b.7 none
+z none
+True

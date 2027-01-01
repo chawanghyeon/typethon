@@ -1,0 +1,10 @@
+Item(name='one!', tags=['z']) None p 1
+Item(name='changed', tags=[]) None None
+{5: Item(name='five', tags=[])} 1 True
+Item(name='five', tags=[]) None None None
+y! ['five']
+p x
+only Item(name='q', tags=[])
+5 Item(name='five', tags=[])
+Item(name='one!', tags=['z', 'w', 'w'])
+{'t': {}}

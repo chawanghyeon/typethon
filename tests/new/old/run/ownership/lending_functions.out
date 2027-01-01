@@ -1,0 +1,9 @@
+Foo 50.2 ['x']
+Item(name='Foo', price=9.5, tags=['new']) ['x', 'y']
+None Item(name='Bar', price=62.0, tags=['x', 'y'])
+bob 3.0
+None 3.0 Item(name='ann', price=1.0, tags=[]) Item(name='Foo', price=9.5, tags=['new'])
+missing 'zz'
+t
+{1: Item(name='one', price=3.0, tags=['t'])} None
+['a', 'b', 'c'] Item(name='b', price=5.0, tags=[])

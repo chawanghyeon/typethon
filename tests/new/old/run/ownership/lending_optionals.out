@@ -1,0 +1,5 @@
+a
+spare
+Item(name='a') Item(name='a') Item(name='a')
+None None None
+{'a': Item(name='changed')} Item(name='changed')

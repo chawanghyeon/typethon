@@ -82,6 +82,23 @@ fn changes_own(func: &Func, exprs: &ast::Exprs, decl: &ast::Function) -> bool {
     &*decl.name == "__post_init__" || func.has(exprs, "setter")
 }
 
+fn answer(world: &mut World, scope: &Scope, decl: &ast::Function) -> (bool, Option<Type>) {
+    let Some(written) = decl.result else {
+        return (false, None);
+    };
+    let Ok((is_lent, of)) = kinds::result(world, scope, written) else {
+        return (false, Some(Type::Unknown));
+    };
+    if !is_lent || gives_value(world, scope.unit, &of) {
+        return (false, Some(of));
+    }
+    let pointed = world.pointed(&of);
+    if scope.unit == 0 && matches!(pointed.lent(), Some(Type::Union(_))) {
+        return (false, Some(pointed));
+    }
+    (true, Some(of))
+}
+
 pub(crate) fn collect(world: &mut World, id: FuncId) {
     let func = world.func(id);
     let scope = func.scope.clone();
@@ -95,8 +112,7 @@ pub(crate) fn collect(world: &mut World, id: FuncId) {
     let takes_own = !(makes || func.has(exprs, "classmethod"));
     let builds = changes_own(func, exprs, decl);
     let is_leaving = is_method && is_exit(&decl.name);
-    let result = decl.result.map(|id| kinds::result(world, &scope, id));
-    let lends = matches!(&result, Some(Ok((true, of))) if !gives_value(world, scope.unit, of));
+    let (lends, result) = answer(world, &scope, decl);
     world.func_mut(id).lends = lends;
     let mut params = Vec::new();
     for (index, param) in decl.params.iter().enumerate() {
@@ -114,7 +130,7 @@ pub(crate) fn collect(world: &mut World, id: FuncId) {
     params.extend(own.iter().filter(|_| makes).flat_map(|own| told_params(world, id, own)).map(Ok));
     let func = world.func_mut(id);
     func.params = params.into_iter().collect::<Checked<Vec<ParamType>>>().ok();
-    func.result = result.map(|r| r.map_or(Type::Unknown, |(_, kind)| kind));
+    func.result = result;
     if makes {
         func.result = own;
     }

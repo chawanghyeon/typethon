@@ -144,7 +144,7 @@ impl Loans<'_> {
 
     pub(crate) fn told_ended(&mut self, into: &Place, now: &State, span: Span) {
         let is_own = |place: &&Place| match place.root {
-            Root::Local(local) => self.body.hold(local) == Hold::Own,
+            Root::Local(local) => self.body.hold(local) != Hold::Ref,
             Root::Global(_) => false,
         };
         let answer = into.whole_local().filter(|local| self.body.answer == Some(*local));

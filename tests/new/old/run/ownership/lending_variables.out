@@ -1,0 +1,18 @@
+y
+Item(name='y', n=9, tags=[]) None
+Item(name='x', n=1, tags=[])
+None
+Item(name='x', n=1, tags=['t'])
+Item(name='y!', n=9, tags=[])
+Item(name='b', n=1, tags=[])
+None
+Item(name='a', n=11, tags=[]) 11
+{'a': Item(name='a', n=11, tags=[]), 'b': Item(name='b', n=2, tags=['n'])}
+[[1, 2, 7], [3]]
+Item(name='own', n=1, tags=[])
+10
+4
+4 Item(name='w', n=4, tags=[])
+both
+both
+{'k': [1], 'j': [2]}

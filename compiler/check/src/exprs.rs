@@ -230,7 +230,11 @@ impl FnCx<'_, '_> {
         if self.of(value) == Type::None && self.held_none(value) {
             return Ok(if and { value } else { self.after_made(value, last, span) });
         }
-        let (local, read) = if self.is_lent_place(value) { self.lent(value) } else { self.kept(value) };
+        let (value, (local, read)) = match self.held_as_lent(value) {
+            Some((Type::To(_), raw)) => (raw, self.kept(raw)),
+            _ if self.is_lent_place(value) => (value, self.lent(value)),
+            _ => (value, self.kept(value)),
+        };
         let (choice, joined) = self.one_of(read, last, and, span)?;
         Ok(self.add(ExprKind::Set(local, value, choice), joined, span))
     }
@@ -251,7 +255,8 @@ impl FnCx<'_, '_> {
         let joined = self.joined_sides([kept, last], joined);
         let sides = (self.fitted(kept, &joined).ok_or(Failed)?, self.fitted(last, &joined).ok_or(Failed)?);
         let (then, other) = if and { (sides.1, sides.0) } else { sides };
-        Ok((self.add(ExprKind::Choice(test, then, other), joined.clone(), span), joined))
+        let made = self.add(ExprKind::Choice(test, then, other), joined, span);
+        Ok((made, self.of(made)))
     }
 
     pub(crate) fn one_type(&mut self, one: &Type, other: &Type, span: Span) -> Checked<Type> {

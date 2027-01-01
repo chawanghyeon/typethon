@@ -65,10 +65,24 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn point(&mut self, made: ExprId, wanted: &Type) -> ExprId {
-        match self.tree[made].kind {
-            ExprKind::Member(raw) if self.of(raw) == *wanted => raw,
-            _ => self.tree.add(ExprKind::Lend(made), wanted.clone(), self.tree[made].span),
+        if self.of(made) == *wanted {
+            return made;
         }
+        let kind = match self.tree[made].kind.clone() {
+            ExprKind::Member(raw) if self.of(raw) == *wanted => return raw,
+            ExprKind::Into(inner) if self.is_split(inner) => return self.point(inner, wanted),
+            ExprKind::Choice(test, then, other) => {
+                ExprKind::Choice(test, self.point(then, wanted), self.point(other, wanted))
+            }
+            ExprKind::Block(stmts, value) => ExprKind::Block(stmts, self.point(value, wanted)),
+            ExprKind::Set(local, value, then) => ExprKind::Set(local, value, self.point(then, wanted)),
+            _ => ExprKind::Lend(made),
+        };
+        self.tree.add(kind, wanted.clone(), self.tree[made].span)
+    }
+
+    fn is_split(&self, made: ExprId) -> bool {
+        matches!(self.tree[made].kind, ExprKind::Choice(..) | ExprKind::Block(..) | ExprKind::Set(..))
     }
 
     pub(crate) fn is_lent_place(&self, made: ExprId) -> bool {
@@ -119,7 +133,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn joined_sides(&self, sides: [ExprId; 2], joined: Type) -> Type {
         let is_turned = |side: &ExprId| self.is_lent_place(*side) && self.tree[*side].of != joined;
-        if sides.iter().any(is_turned) { self.world.lented(&joined) } else { joined }
+        if sides.iter().any(is_turned) { self.world.pointed(&joined) } else { joined }
     }
 
     pub(crate) fn turned_parts(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
@@ -181,7 +195,10 @@ impl FnCx<'_, '_> {
         if self.world.classes.borrows(&got) && self.world.unlent(&got) == kind {
             return got;
         }
-        self.joined_sides([made, made], kind)
+        match self.held_as_lent(made) {
+            Some((of @ Type::To(_), _)) if *inside(&of) == kind => of,
+            _ => self.joined_sides([made, made], kind),
+        }
     }
 
     pub(crate) fn held_as_lent(&self, made: ExprId) -> Option<(Type, ExprId)> {
@@ -189,7 +206,7 @@ impl FnCx<'_, '_> {
             return None;
         };
         let of = &self.tree[raw].of;
-        (of.lent().is_some() && !self.lends(raw)).then(|| (of.clone(), raw))
+        (matches!(of, Type::To(_)) || of.lent().is_some() && !self.lends(raw)).then(|| (of.clone(), raw))
     }
 
     fn lends_as(&mut self, got: &Type, wanted: &Type) -> bool {
@@ -435,7 +452,7 @@ impl FnCx<'_, '_> {
             ExprKind::Local(local) => {
                 self.is_borrowed(*local) || !self.locals[large(local.0)].name.is_empty()
             }
-            ExprKind::Member(of) => self.lends(*of),
+            ExprKind::Member(of) => matches!(self.of(*of), Type::To(_)) || self.lends(*of),
             ExprKind::Call(func, _) | ExprKind::Virtual(func, _) => self.world.func(*func).lends,
             ExprKind::Choice(_, then, other) => self.lends(*then) || self.lends(*other),
             ExprKind::Block(_, value) | ExprKind::Set(_, _, value) => self.lends(*value),

@@ -425,7 +425,7 @@ impl<'a> FnCx<'_, 'a> {
         let kind = match &made {
             Ok(Some((_, made))) => {
                 let hint = self.hints.get(&self.exprs[target].span.start);
-                let kind = hint.filter(|hint| **hint == self.world.lented(&kind)).cloned().unwrap_or(kind);
+                let kind = hint.filter(|hint| **hint == self.world.pointed(&kind)).cloned().unwrap_or(kind);
                 self.kind_held(*made, kind)
             }
             _ => kind,
