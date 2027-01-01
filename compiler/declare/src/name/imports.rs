@@ -93,6 +93,12 @@ const LACKING: [(&str, &str); 13] = [
 
 const MOVED: &str = "collections.abc";
 
+pub fn is_package(module: &str) -> bool {
+    let root = module.split('.').next().unwrap_or(module);
+    let is_core = |name| names_of(name).is_some() || found_in(&MORE, name).is_some();
+    !is_core(module) && !is_core(root) && found_in(&LACKING, root).is_none()
+}
+
 type Told = (Code, String, Option<Fix>);
 
 fn older(name: &str) -> String {

@@ -104,6 +104,13 @@ pub enum Piece {
 }
 
 #[derive(Debug, Clone)]
+pub struct Package {
+    pub load: Name,
+    pub module: Name,
+    pub part: Option<Name>,
+}
+
+#[derive(Debug, Clone)]
 pub enum ExprKind {
     Literal(Literal),
     Name(Name),
@@ -131,6 +138,7 @@ pub enum ExprKind {
     YieldFrom(ExprId),
     Ellipsis,
     Half,
+    Package(Box<Package>),
     Other(&'static str),
 }
 

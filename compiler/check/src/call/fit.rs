@@ -80,8 +80,8 @@ impl FnCx<'_, '_> {
     }
 
     fn fitted_plain(&mut self, made: ExprId, got: &Type, wanted: &Type) -> Option<ExprId> {
-        if self.world.is_any(wanted) {
-            return self.any_from(made);
+        if self.world.is_any(wanted) || self.is_package(wanted) {
+            return self.sent_outside(made, wanted);
         }
         if let Type::Lent(inner) = wanted {
             let inner = self.fitted(made, inner)?;
@@ -92,8 +92,8 @@ impl FnCx<'_, '_> {
             return Some(self.point(inner, wanted));
         }
         let fits = self.world.fits(got, wanted);
-        if self.world.is_any(got) && !fits {
-            return self.read_as(made, wanted);
+        if !fits && (self.world.is_any(got) || self.is_package(got)) {
+            return self.read_from_outside(made, got, wanted);
         }
         if let Some(made) = self.loosened(made, wanted) {
             return Some(made);

@@ -65,6 +65,85 @@ unsafe extern "C" {
     pub(crate) fn Py_BuildValue(format: *const c_char, ...) -> Object;
     pub(crate) fn Py_IncRef(of: Object);
     pub(crate) fn Py_DecRef(of: Object);
+    pub(crate) fn PyObject_GetAttr(of: Object, name: Object) -> Object;
+    pub(crate) fn PyObject_SetAttr(of: Object, name: Object, value: Object) -> c_int;
+    pub(crate) fn PyObject_GetItem(of: Object, key: Object) -> Object;
+    pub(crate) fn PyObject_SetItem(of: Object, key: Object, value: Object) -> c_int;
+    pub(crate) fn PyObject_DelItem(of: Object, key: Object) -> c_int;
+    pub(crate) fn PyObject_Vectorcall(of: Object, args: *const Object, count: usize, names: Object)
+    -> Object;
+    pub(crate) fn PyObject_Str(of: Object) -> Object;
+    pub(crate) fn PyObject_Repr(of: Object) -> Object;
+    pub(crate) fn PyObject_Format(of: Object, spec: Object) -> Object;
+    pub(crate) fn PyObject_GetIter(of: Object) -> Object;
+    pub(crate) fn PyObject_IsTrue(of: Object) -> c_int;
+    pub(crate) fn PyObject_Size(of: Object) -> isize;
+    pub(crate) fn PyObject_RichCompare(one: Object, other: Object, op: c_int) -> Object;
+    pub(crate) fn PyIter_Next(of: Object) -> Object;
+    pub(crate) fn PyIndex_Check(of: Object) -> c_int;
+    pub(crate) fn PySequence_Contains(of: Object, item: Object) -> c_int;
+    pub(crate) fn PySequence_GetItem(of: Object, at: isize) -> Object;
+    pub(crate) fn PySequence_Tuple(of: Object) -> Object;
+    pub(crate) fn PySlice_New(first: Object, last: Object, step: Object) -> Object;
+    pub(crate) fn PySequence_InPlaceConcat(of: Object, items: Object) -> Object;
+    pub(crate) fn PyMapping_Items(of: Object) -> Object;
+    pub(crate) fn PyObject_Call(of: Object, args: Object, names: Object) -> Object;
+    pub(crate) fn PyList_Append(of: Object, item: Object) -> c_int;
+    pub(crate) fn PyTuple_New(count: isize) -> Object;
+    pub(crate) fn PyTuple_SetItem(of: Object, at: isize, item: Object) -> c_int;
+    pub(crate) fn PyList_New(count: isize) -> Object;
+    pub(crate) fn PyList_SetItem(of: Object, at: isize, item: Object) -> c_int;
+    pub(crate) fn PySet_New(items: Object) -> Object;
+    pub(crate) fn PyFrozenSet_New(items: Object) -> Object;
+    pub(crate) fn PyDict_New() -> Object;
+    pub(crate) fn PyDict_SetItem(of: Object, key: Object, value: Object) -> c_int;
+    pub(crate) fn PyDict_Items(of: Object) -> Object;
+    pub(crate) fn PyErr_ExceptionMatches(class: Object) -> c_int;
+    pub(crate) fn PyErr_Fetch(class: *mut Object, value: *mut Object, trace: *mut Object);
+    pub(crate) fn PyErr_NormalizeException(class: *mut Object, value: *mut Object, trace: *mut Object);
+    pub(crate) fn PyErr_Restore(class: Object, value: Object, trace: Object);
+    pub(crate) fn PyException_SetTraceback(of: Object, trace: Object) -> c_int;
+    pub(crate) fn PyException_GetTraceback(of: Object) -> Object;
+    pub(crate) fn PyNumber_Negative(of: Object) -> Object;
+    pub(crate) fn PyNumber_Positive(of: Object) -> Object;
+    pub(crate) fn PyNumber_Invert(of: Object) -> Object;
+    pub(crate) fn PyNumber_Absolute(of: Object) -> Object;
+    pub(crate) fn PyNumber_Long(of: Object) -> Object;
+    pub(crate) fn PyNumber_Float(of: Object) -> Object;
+    pub(crate) fn PyNumber_Index(of: Object) -> Object;
+    pub(crate) fn PyNumber_Add(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_Subtract(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_Multiply(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_MatrixMultiply(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_TrueDivide(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_FloorDivide(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_Remainder(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_Lshift(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_Rshift(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_And(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_Or(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_Xor(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_InPlaceAdd(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_InPlaceSubtract(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_InPlaceMultiply(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_InPlaceMatrixMultiply(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_InPlaceTrueDivide(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_InPlaceFloorDivide(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_InPlaceRemainder(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_InPlaceLshift(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_InPlaceRshift(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_InPlaceAnd(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_InPlaceOr(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_InPlaceXor(one: Object, other: Object) -> Object;
+    pub(crate) fn PyNumber_Power(one: Object, other: Object, by: Object) -> Object;
+    pub(crate) static PyExc_AttributeError: Object;
+    pub(crate) static PyExc_TypeError: Object;
+    pub(crate) static PyExc_ImportError: Object;
+    pub(crate) static mut PyList_Type: c_void;
+    pub(crate) static mut PyTuple_Type: c_void;
+    pub(crate) static mut PyDict_Type: c_void;
+    pub(crate) static mut PySet_Type: c_void;
+    pub(crate) static mut PyFrozenSet_Type: c_void;
     pub(crate) static mut PyLong_Type: c_void;
     pub(crate) static mut PyFloat_Type: c_void;
     pub(crate) static mut PyBool_Type: c_void;
@@ -72,6 +151,12 @@ unsafe extern "C" {
 }
 
 pub(crate) struct Owned(pub(crate) Object);
+
+impl Owned {
+    pub(crate) fn given(self) -> Object {
+        std::mem::ManuallyDrop::new(self).0
+    }
+}
 
 impl Drop for Owned {
     fn drop(&mut self) {

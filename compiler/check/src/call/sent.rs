@@ -110,6 +110,10 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         let kind = self.of(made);
+        if self.is_package(&kind) {
+            let method = self.package_attribute(made, name, span)?;
+            return self.package_called(method, call, span);
+        }
         if self.is_open_type(&kind) && self.learn_by_method(made, name, &call.args) {
             return Err(Failed);
         }

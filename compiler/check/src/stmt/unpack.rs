@@ -237,6 +237,9 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<Option<ExprId>> {
         let right = self.expr(by)?;
+        if self.is_package(&self.of(left)) {
+            return self.package_combined((op, true), (left, right), span).map(Some);
+        }
         let right = if op == Binary::Add { self.added_items(left, right, span)? } else { right };
         if let Some(done) = self.changed_in_place(op, left, right, span)? {
             out.push(StmtKind::Expr(done));

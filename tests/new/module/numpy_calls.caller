@@ -1,0 +1,4 @@
+import sys, numpy_calls
+for f, a in [(numpy_calls.mean,()),(numpy_calls.small,()),(numpy_calls.shown,()),(numpy_calls.total,()),(numpy_calls.split,("a/b/c",)),(numpy_calls.words,()),(numpy_calls.caught,()),(numpy_calls.through,()),(numpy_calls.more,()),(numpy_calls.spread,(1,))]:
+    try: print(f.__name__, repr(f(*a)))
+    except Exception as e: print(f.__name__, type(e).__module__, type(e).__name__, e, e.args)

@@ -1,0 +1,9 @@
+TypeError expected int, got numpy.float64
+3
+TypeError expected bool, got numpy.int64
+'None'
+'7'
+"'text'"
+TypeError expected int | str | None, got float
+'[(1, 2.5)]'
+TypeError expected tuple[int, int], got a tuple of 3 item(s)

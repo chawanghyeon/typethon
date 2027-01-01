@@ -59,7 +59,7 @@ const BY_KEYWORD: u64 = 2;
 const BY_POSITION: u64 = 0;
 const CAPSULE: &CStr = c"typethon.function";
 
-type Read<T> = Result<T, ()>;
+pub(crate) type Read<T> = Result<T, ()>;
 
 fn raise<T>(kind: &CStr, text: &str) -> Read<T> {
     unsafe {
@@ -84,7 +84,7 @@ fn type_name(of: Object) -> String {
     }
 }
 
-unsafe fn text_of(of: Object) -> Read<Text> {
+pub(crate) unsafe fn text_of(of: Object) -> Read<Text> {
     let mut long = 0;
     let start = unsafe { py::PyUnicode_AsUTF8AndSize(of, &raw mut long) };
     if start.is_null() { Err(()) } else { Ok(Text { start: start.cast(), long: long.unsigned_abs() }) }
@@ -142,7 +142,7 @@ unsafe fn whole_number(of: Object) -> Read<u64> {
     Ok(value.cast_unsigned())
 }
 
-fn text_made(text: Text) -> Object {
+pub(crate) fn text_made(text: Text) -> Object {
     let text = text.read();
     unsafe { py::PyUnicode_FromStringAndSize(text.as_ptr().cast(), isize::try_from(text.len()).unwrap_or(0)) }
 }
@@ -289,7 +289,10 @@ unsafe extern "C" fn called(own: Object, args: *const Object, count: isize, name
 unsafe fn left(state: *mut State) {
     unsafe {
         let mut error: Boxed = (*state).error;
-        if py::PyErr_Occurred().is_null() {
+        let origin = error.origin();
+        if !origin.is_null() {
+            crate::package_errors::restored(origin);
+        } else if py::PyErr_Occurred().is_null() {
             let builtins = Owned(py::PyImport_ImportModule(c"builtins".as_ptr()));
             while !error.is_none() && !known(builtins.0, &error) {
                 error = error.base();
@@ -366,6 +369,7 @@ unsafe extern "C" fn tt_module(state: *mut State, module: &'static Module) -> Ob
     unsafe {
         (*state).writer = Some(write);
         (*state).flusher = Some(flushed);
+        (*state).releaser = Some(crate::package_errors::released);
         measure(&mut *state);
         if module.starts.is_some_and(|starts| starts()) {
             left(state);

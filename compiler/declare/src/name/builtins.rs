@@ -23,6 +23,8 @@ pub enum Builtin {
     ClassName,
     Callable,
     Read,
+    Object,
+    Typed,
     Ascii,
     Format,
     Divmod,
@@ -30,7 +32,7 @@ pub enum Builtin {
     Member,
 }
 
-pub const NAMED: [(&str, Builtin); 32] = [
+pub const NAMED: [(&str, Builtin); 34] = [
     ("print", Builtin::Print),
     ("range", Builtin::Range),
     ("int", Builtin::Int),
@@ -61,6 +63,8 @@ pub const NAMED: [(&str, Builtin); 32] = [
     ("callable", Builtin::Callable),
     ("raw_name", Builtin::ClassName),
     ("raw_read", Builtin::Read),
+    ("raw_object", Builtin::Object),
+    ("raw_typed", Builtin::Typed),
     ("raw_members", Builtin::Members),
     ("raw_member", Builtin::Member),
 ];

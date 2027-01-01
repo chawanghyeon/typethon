@@ -4,7 +4,7 @@ use types::{ExprId, ExprKind, Handler, Hold, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
-use declare::name::names::functions;
+use declare::name::names::{classes, functions};
 use declare::world::in_program;
 
 const TOLD: usize = 2;
@@ -19,6 +19,9 @@ impl FnCx<'_, '_> {
                 Type::Bool => self.literal(&Literal::Bool(false), span)?,
                 Type::Int => self.literal(&Literal::Int(0), span)?,
                 Type::Union(_) => self.literal(&Literal::None, span)?,
+                many if self.world.args_as(many, classes::LIST).is_none() => {
+                    self.library(functions::NO_ORIGIN, Vec::new(), span)?
+                }
                 many => self.listed(types::syntax::Many::List, &[], Some(many), span)?,
             };
             out.push(self.fitted(made, &field.kind).ok_or(Failed)?);

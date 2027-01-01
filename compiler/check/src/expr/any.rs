@@ -180,26 +180,48 @@ impl FnCx<'_, '_> {
         let [value, faults, holder] = made[..] else {
             return Err(Failed);
         };
-        let class = self.of(holder).class().ok_or(Failed)?;
-        let item = self.world.infos[large(class.0)].args.last().cloned().ok_or(Failed)?;
+        let item = self.item_kept_in(holder)?;
         self.read_any(value, faults, &item).ok_or(Failed)
+    }
+
+    pub(super) fn item_kept_in(&self, holder: ExprId) -> Checked<Type> {
+        let class = self.of(holder).class().ok_or(Failed)?;
+        self.world.infos[large(class.0)].args.last().cloned().ok_or(Failed)
+    }
+
+    pub(super) fn parts_made(
+        &mut self,
+        list: ExprId,
+        all: &[Type],
+        mut read: impl FnMut(&mut Self, ExprId, (i64, &Type)) -> Option<ExprId>,
+    ) -> Option<ExprId> {
+        let span = self.tree[list].span;
+        let (local, held) = self.lent(list);
+        let spot = self.method_of(held, methods::AT_SPOT)?;
+        let mut parts = Vec::new();
+        for (one, at) in all.iter().zip(0..) {
+            let place = self.literal_int(at, span);
+            let part = self.send(spot, held, vec![place], span).ok()?;
+            parts.push(read(self, part, (at, one))?);
+        }
+        let start = self.starts(local, list);
+        let whole = self.add(ExprKind::Make(parts), Type::Tuple(all.into()), span);
+        Some(self.blocked(vec![start], whole, span))
+    }
+
+    pub(super) fn picked_member(&mut self, is: ExprId, read: ExprId, other: ExprId) -> ExprId {
+        let (whole, span) = (self.of(other), self.tree[other].span);
+        let read = self.add(ExprKind::Into(read), whole.clone(), span);
+        self.add(ExprKind::Choice(is, read, other), whole, span)
     }
 
     fn parts_read(&mut self, made: ExprId, faults: ExprId, all: &[Type]) -> Option<ExprId> {
         let span = self.tree[made].span;
         let count = self.literal_int(i64::try_from(all.len()).ok()?, span);
         let list = self.library(functions::TO_PARTS, vec![made, count, faults], span).ok()?;
-        let (local, read) = self.lent(list);
-        let spot = self.method_of(read, methods::AT_SPOT)?;
-        let mut parts = Vec::new();
-        for (one, at) in all.iter().zip(0..) {
-            let place = self.literal_int(at, span);
-            let part = self.send(spot, read, vec![place], span).ok()?;
-            parts.push(self.part_read(faults, &at.to_string(), |cx| cx.read_any(part, faults, one))?);
-        }
-        let start = self.starts(local, list);
-        let whole = self.add(ExprKind::Make(parts), Type::Tuple(all.into()), span);
-        Some(self.blocked(vec![start], whole, span))
+        self.parts_made(list, all, |cx, part, (at, one)| {
+            cx.part_read(faults, &at.to_string(), |cx| cx.read_any(part, faults, one))
+        })
     }
 
     fn kind_name(&self, of: &Type) -> String {
@@ -228,8 +250,7 @@ impl FnCx<'_, '_> {
             let name = self.text_literal(&name, span);
             let is = self.library(functions::ANY_IS_KIND, vec![made, name], span).ok()?;
             let read = self.read_any(made, faults, one)?;
-            let read = self.add(ExprKind::Into(read), whole.clone(), span);
-            out = self.add(ExprKind::Choice(is, read, out), whole.clone(), span);
+            out = self.picked_member(is, read, out);
         }
         Some(out)
     }

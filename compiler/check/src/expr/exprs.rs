@@ -74,6 +74,7 @@ impl FnCx<'_, '_> {
             Ast::Text(pieces) => self.f_string(pieces, span),
             Ast::List(_) | Ast::Set(_) | Ast::Dict(_) => self.display(id, wanted),
             Ast::Many { .. } | Ast::YieldFrom(_) | Ast::Yield(_) | Ast::Await(_) => self.repeated(id, wanted),
+            Ast::Package(package) => self.package_loaded(package, span),
             Ast::Other(what) => self.unsupported(what, span),
             _ => self.no_written_expr(id, span),
         }
@@ -212,6 +213,9 @@ impl FnCx<'_, '_> {
             return Ok(self.add(ExprKind::Unary(Unary::Not, test), Type::Bool, span));
         }
         let made = self.expr(of)?;
+        if self.is_package(&self.of(made)) {
+            return self.package_unary(op, made, span);
+        }
         let is_own = self.method_of(made, "__invert__").is_some();
         let made = if is_own { made } else { self.plain(made)? };
         let kind = self.tree[made].of.clone();
@@ -417,6 +421,7 @@ impl FnCx<'_, '_> {
         let (right_kept, middle) = self.lent(right);
         let here = self.compared(*op, left, middle, span)?;
         let after = self.chain(middle, more, span)?;
+        let (here, after) = (self.truth(here)?, self.truth(after)?);
         let both = self.add(ExprKind::And(here, after), Type::Bool, span);
         let inner = self.add(ExprKind::Set(right_kept, right, both), Type::Bool, span);
         Ok(self.add(ExprKind::Set(left_kept, first, inner), Type::Bool, span))

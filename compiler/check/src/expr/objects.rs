@@ -391,6 +391,9 @@ impl FnCx<'_, '_> {
     }
 
     fn sliced(&mut self, of: ExprId, ends: &[Option<ast::ExprId>], span: Span) -> Checked<ExprId> {
+        if self.is_package(&self.of(of)) {
+            return self.package_sliced(of, ends, span);
+        }
         let ends = self.slice_ends(ends, span)?;
         if self.of(of) == Type::Str {
             let given = std::iter::once(of).chain(ends).collect();

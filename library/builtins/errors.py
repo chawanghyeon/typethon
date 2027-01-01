@@ -70,12 +70,30 @@ __all__ = [
 ]
 
 
+def origin_end(at: int) -> int: ...
+
+
+class Origin:
+    def __init__(self, at: int) -> None:
+        self.at: int = at
+
+    @inner
+    def __del__(self: inout[Self]) -> None:
+        if self.at != 0:
+            origin_end(self.at)
+
+
+def no_origin() -> Origin:
+    return Origin(0)
+
+
 class BaseException:
     def __init__(self, text: str = "", quoted: str | None = "()") -> None:
         self.__text: str = text
         self.__quoted: str | None = quoted
         self.__holders: int = 0
         self.__exit: int = 0
+        self.__origin: Origin = no_origin()
         self.__cause__: BaseException | None = None
         self.__context__: BaseException | None = None
         self.__suppress_context__: bool = False

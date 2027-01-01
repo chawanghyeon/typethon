@@ -135,6 +135,7 @@ struct Head {
     quoted: [i64; 3],
     holders: i64,
     exit: i64,
+    origin: *mut c_void,
 }
 
 #[repr(C)]
@@ -145,7 +146,7 @@ pub(crate) struct Boxed {
 }
 
 impl Boxed {
-    const NONE: Self = Self { info: std::ptr::null(), data: std::ptr::null_mut() };
+    pub(crate) const NONE: Self = Self { info: std::ptr::null(), data: std::ptr::null_mut() };
 
     pub(crate) fn name(&self) -> &str {
         if self.info.is_null() { "" } else { unsafe { (*self.info).name.read() } }
@@ -168,6 +169,10 @@ impl Boxed {
             1 => Some((1, format!("{}\n", self.message()))),
             code => Some((c_int::try_from(code - 2).unwrap_or(1), String::new())),
         }
+    }
+
+    pub(crate) fn origin(&self) -> *mut c_void {
+        if self.data.is_null() { std::ptr::null_mut() } else { unsafe { (*self.data.cast::<Head>()).origin } }
     }
 
     pub(crate) fn message(&self) -> &str {
@@ -201,6 +206,7 @@ pub(crate) struct Place {
 
 pub(crate) type Writer = unsafe extern "C" fn(Text) -> bool;
 pub(crate) type Flusher = unsafe extern "C" fn() -> bool;
+pub(crate) type Releaser = unsafe extern "C" fn(*mut State, *mut c_void);
 
 #[repr(C)]
 pub(crate) struct State {
@@ -212,6 +218,7 @@ pub(crate) struct State {
     pub(crate) thread: usize,
     pub(crate) writer: Option<Writer>,
     pub(crate) flusher: Option<Flusher>,
+    pub(crate) releaser: Option<Releaser>,
     pub(crate) is_terminal: bool,
     pub(crate) passed: usize,
     pub(crate) places: [*const Place; KEPT],
@@ -325,4 +332,12 @@ unsafe extern "C" fn tt_passed(state: &mut State, place: *const Place) {
         *slot = place;
     }
     state.passed += 1;
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_origin_end(state: *mut State, origin: *mut c_void) -> i64 {
+    if let Some(releaser) = unsafe { (*state).releaser } {
+        unsafe { releaser(state, origin) };
+    }
+    0
 }

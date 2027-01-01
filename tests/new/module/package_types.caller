@@ -1,0 +1,17 @@
+import package_types
+
+
+def tried(call, *args):
+    try:
+        print(repr(call(*args)))
+    except Exception as error:
+        print(type(error).__name__, error)
+
+
+tried(package_types.wrong)
+tried(package_types.whole)
+tried(package_types.flag)
+for n in range(4):
+    tried(package_types.maybe, n)
+tried(package_types.rows)
+tried(package_types.parts)

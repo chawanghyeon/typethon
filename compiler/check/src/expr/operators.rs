@@ -56,6 +56,9 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         self.agree(&[left, right])?;
+        if self.has_package(left, right) {
+            return self.package_combined((op, false), (left, right), span);
+        }
         let (left, right) = (self.plain(left)?, self.plain(right)?);
         let (left, right) = self.both_erased(left, right);
         let left = self.loosened(left, &self.of(right)).unwrap_or(left);
@@ -198,6 +201,9 @@ impl FnCx<'_, '_> {
         right: ExprId,
         span: Span,
     ) -> Checked<ExprId> {
+        if self.has_package(left, right) {
+            return self.package_compared(op, (left, right), span);
+        }
         match op {
             Compare::Is | Compare::IsNot => return self.same_object(op, left, right, span),
             Compare::In | Compare::NotIn => return self.holds(op, left, right, span),

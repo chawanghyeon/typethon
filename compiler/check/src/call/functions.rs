@@ -320,6 +320,9 @@ impl<'a> FnCx<'_, 'a> {
         span: Span,
     ) -> Checked<Option<ExprId>> {
         let of = self.of(own);
+        if self.is_package(&of) {
+            return self.package_called(own, call, span).map(Some);
+        }
         let Some(class) = of.class() else { return Ok(None) };
         let is_kept = self.world.func_type(&of).is_some();
         let Some(func) = self.world.method(class, CALLS) else {

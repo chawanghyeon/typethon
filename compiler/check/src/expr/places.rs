@@ -193,6 +193,9 @@ impl FnCx<'_, '_> {
     }
 
     pub(super) fn attribute_of(&mut self, made: ExprId, name: &Name, span: Span) -> Checked<ExprId> {
+        if self.is_package(&self.of(made)) {
+            return self.package_attribute(made, name, span);
+        }
         if let Some(made) = self.member_attribute(made, name, span)? {
             return Ok(made);
         }

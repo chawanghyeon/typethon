@@ -4,6 +4,7 @@ mod exprs;
 mod given;
 mod made;
 mod nested;
+mod packages;
 mod patterns;
 mod shared;
 mod stmts;
@@ -14,8 +15,8 @@ pub use decorated::decorator_name;
 pub use diagnostics;
 pub use tree::{
     Binary, Call, Case, Class, Compare, Expr, ExprId, ExprKind, Exprs, Function, Handler, Import, ImportName,
-    Keyword, Literal, Loop, Many, Module, Name, Over, Param, Passing, Pattern, PatternKind, Piece, Shown,
-    Stmt, StmtKind, Try, TypeVar, Unary,
+    Keyword, Literal, Loop, Many, Module, Name, Over, Package, Param, Passing, Pattern, PatternKind, Piece,
+    Shown, Stmt, StmtKind, Try, TypeVar, Unary,
 };
 
 use diagnostics::{Code, Diagnostic, Span};

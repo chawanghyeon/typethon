@@ -23,6 +23,7 @@ pub(crate) mod named;
 pub(crate) mod objects;
 pub(crate) mod operators;
 pub(crate) mod ordering;
+pub(crate) mod packages;
 pub(crate) mod percents;
 pub(crate) mod places;
 pub(crate) mod prints;

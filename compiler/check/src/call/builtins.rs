@@ -38,6 +38,8 @@ impl FnCx<'_, '_> {
             (Builtin::Same, [left, right]) => self.same_or_equal(*left, *right, span),
             (Builtin::Show, [value, maker]) => self.shows(*value, *maker, span),
             (Builtin::Read, _) => self.raw_read(&made),
+            (Builtin::Object, [value]) => self.package_shown(*value).ok_or(Failed),
+            (Builtin::Typed, _) => self.raw_typed(&made),
             (Builtin::Member, [of, value]) => self.bits_of(*of, *value, span),
             (Builtin::Members, [of]) => self.members_shown(*of, span),
             (_, [value]) => self.of_one(known, name, *value, span),
