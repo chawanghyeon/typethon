@@ -65,6 +65,11 @@ impl FnCx<'_, '_> {
             return made;
         }
         let (a, b) = (self.tree[left].of.clone(), self.tree[right].of.clone());
+        if op == Binary::Add
+            && let Some(made) = self.added_to_sum(left, right, span)?
+        {
+            return Ok(made);
+        }
         if let Some(made) = self.by_method(op, left, right, span)? {
             return Ok(made);
         }
@@ -81,6 +86,29 @@ impl FnCx<'_, '_> {
             }
             None => self.not_combined(left, right, span),
         }
+    }
+
+    fn added_to_sum(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {
+        const TEXTS: [&str; 3] = ["str_add", "str_add_3", "str_add_4"];
+        const BYTES: [&str; 3] = ["__add__", "add_3", "add_4"];
+        let of = self.of(right);
+        let ExprKind::Call(func, args) = &self.tree[left].kind else { return Ok(None) };
+        let (func, mut args) = (*func, args.clone());
+        if of == Type::Str {
+            for two in TEXTS.windows(2) {
+                if self.world.library(two[0])? == func {
+                    args.push(right);
+                    return self.library(two[1], args, span).map(Some);
+                }
+            }
+        } else if self.world.args_as(&of, "bytes").is_some() && self.of(left) == of {
+            let two = BYTES.windows(2).find(|two| self.method_of(left, two[0]) == Some(func));
+            if let Some(next) = two.and_then(|two| self.method_of(left, two[1])) {
+                args.push(right);
+                return self.send(next, args[0], args[1..].to_vec(), span).map(Some);
+            }
+        }
+        Ok(None)
     }
 
     fn as_row(&mut self, op: Binary, left: ExprId, right: ExprId) -> Checked<Option<ExprId>> {

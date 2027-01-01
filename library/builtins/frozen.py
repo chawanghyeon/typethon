@@ -122,7 +122,7 @@ class frozenset[T]:
         whole = 0
         at = held.next_spot(-1)
         while at >= 0:
-            hash = raw_at(held.hashes, at)
+            hash = held.hash_at(at)
             whole ^= raw_wrap_mul((hash ^ 89869747) ^ raw_wrap_mul(hash, 65536), 3644798167)
             at = held.next_spot(at)
         whole ^= raw_wrap_mul(held.size + 1, 1927868237)

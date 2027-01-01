@@ -203,6 +203,7 @@ pub struct Signature {
     pub result: Type,
     pub lends: bool,
     pub is_adapter: bool,
+    pub is_rare: bool,
     pub captured: usize,
     pub is_native: bool,
     pub yields: bool,

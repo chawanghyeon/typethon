@@ -173,7 +173,7 @@ impl<'a> FnCx<'_, 'a> {
         Ok(made)
     }
 
-    fn gives(&mut self, made: ExprId, span: Span) -> Checked<StmtKind> {
+    pub(crate) fn gives(&mut self, made: ExprId, span: Span) -> Checked<StmtKind> {
         let got = self.of(made);
         let name = self.world.func(self.id).name.clone();
         let Some(yields) = self.yields.as_mut() else {

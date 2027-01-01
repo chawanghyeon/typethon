@@ -1,0 +1,7 @@
+error[invalid-key-type]: list[int] cannot be a dict key or a set item
+ --> set_of_lists.py:2:8
+  |
+2 |     s: set[list[int]] = set()
+  |        ^^^^^^^^^^^^^^
+
+1 error

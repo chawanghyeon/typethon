@@ -1,6 +1,7 @@
 use std::fmt::Write;
 
 use crate::copy::copy;
+use crate::digits::{Place, count};
 use crate::numbers::Digits;
 use crate::small::Small;
 use crate::specs::{Spec, parsed, problem, simple};
@@ -284,6 +285,13 @@ unsafe extern "C" fn tt_put_int(_: &mut State, into: Text, room: usize, value: i
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_put_float(_: &mut State, into: Text, room: usize, value: f64, spec: Text) -> i64 {
+    if spec.long == 0 && into.long + 32 <= room {
+        let start = end_of(&into);
+        let mut place = unsafe { Place::at(start) };
+        if place.float(value) {
+            return place.since(start);
+        }
+    }
     let mut shown = Small::new();
     let done = if spec.long == 0 {
         crate::numbers::put(value, &mut shown).ok()
@@ -293,35 +301,27 @@ unsafe extern "C" fn tt_put_float(_: &mut State, into: Text, room: usize, value:
     if done.is_none() { -1 } else { unsafe { put(into, room, &shown) } }
 }
 
-unsafe fn lay(into: Text, width: i64, parts: [&[u8]; 4]) -> i64 {
-    let long: usize = parts.iter().map(|part| part.len()).sum();
-    let left = usize::try_from(width).unwrap_or(0).saturating_sub(long);
-    let mut to = into.start.cast_mut().wrapping_add(into.long);
-    for _ in 0..left {
-        unsafe { to.write(b' ') };
-        to = to.wrapping_add(1);
-    }
-    for part in parts {
-        unsafe { copy(to, part) };
-        to = to.wrapping_add(part.len());
-    }
-    i64::try_from(left + long).unwrap_or(-1)
+fn end_of(into: &Text) -> *mut u8 {
+    into.start.cast_mut().wrapping_add(into.long)
 }
 
-fn minus(is_negative: bool) -> &'static [u8] {
-    if is_negative { b"-" } else { b"" }
+fn spaces(place: &mut Place, width: i64, long: usize) {
+    place.fill(b' ', usize::try_from(width).unwrap_or(0).saturating_sub(long));
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_put_padded(_: &mut State, into: Text, value: i64, width: i64, fill: i64) -> i64 {
-    let sign = minus(value < 0);
-    let zeros = if fill == 32 {
-        0
-    } else {
-        usize::try_from(width).unwrap_or(0).saturating_sub(usize::from(value < 0))
-    };
-    let digits = Digits::at_least(value.unsigned_abs(), zeros.max(1));
-    unsafe { lay(into, width, [sign, digits.bytes(), b"", b""]) }
+    let (number, sign) = (value.unsigned_abs(), usize::from(value < 0));
+    let zeros = usize::try_from(if fill == 32 { 0 } else { width }).unwrap_or(0).saturating_sub(sign);
+    let long = count(number).max(zeros);
+    let start = end_of(&into);
+    let mut place = unsafe { Place::at(start) };
+    spaces(&mut place, width, sign + long);
+    if value < 0 {
+        place.byte(b'-');
+    }
+    place.digits(number, long);
+    place.since(start)
 }
 
 #[unsafe(no_mangle)]
@@ -330,7 +330,17 @@ unsafe extern "C" fn tt_put_fixed(_: &mut State, into: Text, value: f64, places:
     let Some(size) = exact(value.abs(), places) else {
         return -1;
     };
-    let digits = Digits::at_least(size, places + 1);
-    let [whole, point, part] = around_point(&digits, places);
-    unsafe { lay(into, width, [minus(value.is_sign_negative()), whole, point, part]) }
+    let (is_negative, long) = (value.is_sign_negative(), count(size).max(places + 1));
+    let start = end_of(&into);
+    let mut place = unsafe { Place::at(start) };
+    spaces(&mut place, width, usize::from(is_negative) + long + usize::from(places > 0));
+    if is_negative {
+        place.byte(b'-');
+    }
+    if places == 0 {
+        place.digits(size, long);
+    } else {
+        place.split(size, (long - places, places));
+    }
+    place.since(start)
 }

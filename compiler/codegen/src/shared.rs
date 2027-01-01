@@ -191,6 +191,7 @@ no:
 }
 declare ptr @tt_alloc(ptr, i64) allocsize(1)
 declare ptr @tt_alloc_many(ptr, i64, i64) allocsize(1, 2)
+declare ptr @tt_grown(ptr, ptr, i64, i64) allocsize(2, 3)
 declare void @tt_free(ptr, ptr)
 declare void @tt_drop(ptr, ptr, ptr, i64)
 declare void @tt_drop_kept(ptr)

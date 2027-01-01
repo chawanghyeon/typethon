@@ -2,6 +2,7 @@ use types::syntax::diagnostics::{Span, large};
 use types::{ExprId, ExprKind, FuncId, LocalId, Mode, Type};
 
 use crate::context::FnCx;
+use crate::flow::only_called;
 use crate::funcs::has;
 use crate::{Checked, Failed};
 
@@ -27,6 +28,39 @@ impl FnCx<'_, '_> {
         let (root, mut path) = self.place_told(of)?;
         path.push(step);
         Some((root, path))
+    }
+
+    pub(crate) fn only_calls(&self, local: LocalId) -> bool {
+        let name = &self.locals[large(local.0)].name;
+        !name.is_empty() && only_called(self.exprs, self.body, name)
+    }
+
+    pub(crate) fn is_lasting(&self, made: ExprId) -> bool {
+        let is_part = |of: ExprId| !self.world.classes.is_shared(&self.of(of)) && self.is_lasting(of);
+        match &self.tree[made].kind {
+            ExprKind::Local(local) => {
+                let known = &self.locals[large(local.0)];
+                let from = self.origins.get(local).filter(|_| known.name.is_empty());
+                from.map_or_else(
+                    || {
+                        self.modes.get(large(local.0)) == Some(&Mode::Read)
+                            && !self.stored.contains(&known.name)
+                    },
+                    |all| all.iter().all(|one| self.is_lasting(*one)),
+                )
+            }
+            ExprKind::Field(of, _) => is_part(*of),
+            ExprKind::Member(of) | ExprKind::Lend(of) => self.is_lasting(*of),
+            ExprKind::Call(func, args) => {
+                let known = self.world.func(*func);
+                let (first, rest) = args.split_first().unzip();
+                known.lends
+                    && known.scope.unit > 0
+                    && first.is_some_and(|first| is_part(*first))
+                    && rest.is_none_or(|rest| rest.iter().all(|one| self.of(*one) == Type::Int))
+            }
+            _ => false,
+        }
     }
 
     fn overlaps(&self, one: ExprId, other: ExprId) -> bool {

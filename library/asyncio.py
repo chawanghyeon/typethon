@@ -1,7 +1,7 @@
 from collections.abc import Callable, Generator
 from typing import Self
 
-from typethon import inout, own
+from typethon import borrow, inout, own
 
 __all__ = [
     "BoundedSemaphore",
@@ -36,11 +36,6 @@ GATHER = 2
 LIMIT = 3
 GROUP = 4
 
-STEP = 0
-FIRE = 1
-TELL = 2
-
-
 def monotonic() -> float: ...
 
 
@@ -74,12 +69,13 @@ class Link:
         self.core: Raw[Core] = core
 
     def __share__(self) -> Link:
-        raw_at(self.core, 0).holders += 1
+        core = raw_at(self.core, 0)
+        core.holders = raw_wrap_add(core.holders, 1)
         return Link(self.core)
 
     def __del__(self: inout[Self]) -> None:
         core = raw_at(self.core, 0)
-        core.holders -= 1
+        core.holders = raw_wrap_add(core.holders, -1)
         if core.holders == 0:
             unlinked(self.core)
 
@@ -87,6 +83,14 @@ class Link:
 def unlinked(core: Raw[Core]) -> None:
     raw_drop(core, 0)
     raw_free(core)
+
+
+class Crowd:
+    def __init__(self) -> None:
+        self.told: list[Link] = []
+        self.parts: list[Link] = []
+        self.errors: list[BaseException] = []
+        self.until: Link | None = None
 
 
 class Core:
@@ -105,10 +109,15 @@ class Core:
         self.error: BaseException | None = None
         self.job: Job | None = None
         self.waits_on: Link | None = None
-        self.told: list[Link] = []
-        self.parts: list[Link] = []
-        self.errors: list[BaseException] = []
-        self.until: Link | None = None
+        self.listener: Link | None = None
+        self.crowd: Crowd | None = None
+
+
+def crowd(link: Link) -> borrow[Crowd]:
+    core = raw_at(link.core, 0)
+    if core.crowd is None:
+        core.crowd = Crowd()
+    return core.crowd
 
 
 class Work[T](Job):
@@ -153,12 +162,37 @@ class Loop:
         self.throws: bool = False
         self.count: int = 0
         self.current: Link | None = None
-        self.ready: list[tuple[int, Link, Link]] = []
+        self.ready: list[tuple[Link, Link | None]] = []
         self.live: list[Link] = []
         self.timers: list[tuple[float, int, Link]] = []
 
 
 LOOP: Loop = Loop()
+
+
+class Ended:
+    def __init__(self, link: Link) -> None:
+        self.link: Link = link
+
+    def __waits__(self) -> bool:
+        return holds_up(self.link)
+
+    def __woken__(self) -> None:
+        woken()
+        settled(self.link)
+
+
+class Pause:
+    def __init__(self, until: Link | None) -> None:
+        self.until: Link | None = until
+
+    def __waits__(self) -> bool:
+        return True
+
+    def __woken__(self) -> None:
+        woken()
+        if self.until is not None:
+            settled(self.until)
 
 
 @handle
@@ -190,15 +224,22 @@ class Task[T]:
         return raw_at(self.link.core, 0).number == raw_at(other.link.core, 0).number
 
     def __await__(self) -> Generator[None, None, T]:
-        if state_of(self.link) == WAITING:
-            wait_on(self.link)
+        if self.__waits__():
             yield
+        return self.__woken__()
+
+    @inner
+    def __waits__(self) -> bool:
+        return holds_up(self.link)
+
+    @inner
+    def __woken__(self) -> T:
         woken()
         return self.result()
 
     @inner
-    def __wait__(self) -> Generator[None, None, None]:
-        yield from waited(self.link)
+    def __wait__(self) -> Ended:
+        return Ended(self.link)
 
     def done(self) -> bool:
         return state_of(self.link) != WAITING
@@ -261,22 +302,26 @@ def settled(link: Link) -> None:
         raise CancelledError()
 
 
-def soon(what: int, link: Link, source: Link) -> None:
+def soon(link: Link, source: Link | None = None) -> None:
     global LOOP
-    LOOP.ready.append((what, link, source))
+    LOOP.ready.append((link, source))
 
 
 def tell(link: Link, waiter: Link) -> None:
-    what = STEP if raw_at(waiter.core, 0).kind == TASK else TELL
-    soon(what, waiter, link)
+    if raw_at(waiter.core, 0).kind == TASK:
+        soon(waiter)
+    else:
+        soon(waiter, link)
 
 
 def listen(link: Link, waiter: Link) -> None:
     core = raw_at(link.core, 0)
-    if core.state == WAITING:
-        core.told.append(waiter)
-    else:
+    if core.state != WAITING:
         tell(link, waiter)
+    elif core.listener is None:
+        core.listener = waiter
+    else:
+        crowd(link).told.append(waiter)
 
 
 def left_alone(place: int) -> None:
@@ -299,9 +344,14 @@ def settle(link: Link, state: int) -> None:
     core.state = state
     if core.kind == TASK:
         left_alone(core.place)
-    told, core.told = core.told, []
-    for waiter in told:
-        tell(link, waiter)
+    listener = core.listener
+    if listener is None:
+        return
+    core.listener = None
+    tell(link, listener)
+    if core.crowd is not None:
+        for waiter in exchanged(crowd(link).told, []):
+            tell(link, waiter)
 
 
 def fail(link: Link, error: own[BaseException]) -> None:
@@ -319,10 +369,20 @@ def wait_on(link: Link) -> None:
         raw_at(current.core, 0).waits_on = link
 
 
+def holds_up(link: Link) -> bool:
+    if state_of(link) != WAITING:
+        return False
+    wait_on(link)
+    return True
+
+
 def woken() -> None:
+    if LOOP.throws:
+        thrown()
+
+
+def thrown() -> None:
     global LOOP
-    if not LOOP.throws:
-        return
     LOOP.throws = False
     current = LOOP.current
     if current is not None:
@@ -344,7 +404,7 @@ def cancel(link: Link) -> bool:
         return True
     if core.kind == GATHER:
         is_any = False
-        for part in core.parts:
+        for part in crowd(link).parts:
             if cancel(part):
                 is_any = True
         if is_any:
@@ -382,15 +442,15 @@ def told(outer: Link, part: Link) -> None:
 
 def left_group(group: Link, part: Link) -> None:
     whole = raw_at(group.core, 0)
-    dropped(whole.parts, part)
-    until = whole.until
-    if until is not None and not whole.parts:
+    dropped(crowd(group).parts, part)
+    until = crowd(group).until
+    if until is not None and not crowd(group).parts:
         settle(until, DONE)
     core = raw_at(part.core, 0)
     error = core.error
     if core.state == CANCELLED or error is None:
         return
-    whole.errors.append(raw_copy(error))
+    crowd(group).errors.append(raw_copy(error))
     parent = whole.waits_on
     if parent is not None and not whole.throws and not whole.is_asked:
         aborted(group)
@@ -401,7 +461,7 @@ def left_group(group: Link, part: Link) -> None:
 def aborted(group: Link) -> None:
     whole = raw_at(group.core, 0)
     whole.throws = True
-    for part in whole.parts.copy():
+    for part in crowd(group).parts.copy():
         cancel(part)
 
 
@@ -424,8 +484,7 @@ def fired(link: Link) -> None:
 
 
 def waited(link: Link) -> Generator[None, None, None]:
-    if state_of(link) == WAITING:
-        wait_on(link)
+    if holds_up(link):
         yield
     woken()
     settled(link)
@@ -440,8 +499,7 @@ def stepped(link: Link) -> None:
     if core.is_asked:
         core.is_asked = False
         core.throws = True
-    job, core.job = core.job, None
-    if job is None:
+    if core.job is None:
         return
     if core.throws and not core.is_started:
         return settle(link, CANCELLED)
@@ -450,7 +508,7 @@ def stepped(link: Link) -> None:
     LOOP.throws = core.throws
     state = WAITING
     try:
-        if job.step():
+        if core.job.step():
             state = DONE
     except CancelledError as error:
         core.error = error
@@ -459,14 +517,13 @@ def stepped(link: Link) -> None:
         core.error = error
         state = FAILED
     LOOP.current = None
-    core.job = job
     if state == DONE and core.is_asked:
         state = CANCELLED
     if state != WAITING:
         return settle(link, state)
     on = core.waits_on
     if on is None:
-        soon(STEP, link, link)
+        soon(link)
     elif core.is_asked and cancel(on):
         core.is_asked = False
 
@@ -516,20 +573,19 @@ def turn(is_waiting: bool) -> None:
         wait = LOOP.timers[0][0] - monotonic() if LOOP.timers else 3600.0
         if wait > 0.0:
             pause(wait)
-    now = monotonic()
-    while LOOP.timers and LOOP.timers[0][0] <= now:
-        link = next_timer(LOOP.timers)
-        soon(FIRE, link, link)
+    if LOOP.timers:
+        now = monotonic()
+        while LOOP.timers and LOOP.timers[0][0] <= now:
+            soon(next_timer(LOOP.timers))
     ready, LOOP.ready = LOOP.ready, []
     LOOP.ready.reserve(len(ready))
-    for at in range(len(ready)):
-        what = ready[at][0]
-        if what == STEP:
-            stepped(ready[at][1])
-        elif what == TELL:
-            told(ready[at][1], ready[at][2])
+    for entry in ready:
+        if entry[1] is not None:
+            told(entry[0], entry[1])
+        elif raw_at(entry[0].core, 0).kind == TASK:
+            stepped(entry[0])
         else:
-            fired(ready[at][1])
+            fired(entry[0])
 
 
 def create_task[T](coro: own[Generator[None, None, T]], *, name: str | None = None) -> Task[T]:
@@ -542,7 +598,7 @@ def create_task[T](coro: own[Generator[None, None, T]], *, name: str | None = No
     core.job = Work(coro, answer, link.core)
     core.place = len(LOOP.live)
     LOOP.live.append(link)
-    soon(STEP, link, link)
+    soon(link)
     return Task(link, answer)
 
 
@@ -590,18 +646,26 @@ def seconds(given: int | float) -> float:
     return given
 
 
-def paused(wait: float) -> Generator[None, None, None]:
+def alarm(wait: float) -> Link:
     until = made(FUTURE)
     later(wait, until)
-    yield from waited(until)
+    wait_on(until)
+    return until
 
 
 def sleep(delay: int | float) -> Generator[None, None, None]:
+    pause = sleep__only(delay)
+    yield
+    pause.__woken__()
+
+
+def sleep__only(delay: int | float) -> Pause:
     wait = seconds(delay)
-    if wait <= 0.0:
-        yield
-        return woken()
-    yield from paused(wait)
+    return Pause(alarm(wait) if wait > 0.0 else None)
+
+
+def sleep__2_only[T](delay: int | float, result: own[T]) -> Pause:
+    return sleep__only(delay)
 
 
 def sleep__2[T](delay: int | float, result: own[T]) -> Generator[None, None, T]:
@@ -616,10 +680,10 @@ def gathering(links: list[Link], is_quiet: bool) -> Link:
     newest = 0
     for link in links:
         number = raw_at(link.core, 0).number
-        if number > newest or all(number != raw_at(known.core, 0).number for known in whole.parts):
+        if number > newest or all(number != raw_at(known.core, 0).number for known in crowd(outer).parts):
             newest = max(newest, number)
             whole.left += 1
-            whole.parts.append(link)
+            crowd(outer).parts.append(link)
             listen(link, outer)
     if not links:
         settle(outer, DONE)
@@ -1114,7 +1178,7 @@ class Timeout:
         delay = self.delay
         if delay is not None:
             if delay <= 0.0:
-                soon(FIRE, self.link, self.link)
+                soon(self.link)
             else:
                 later(delay, self.link)
         return self
@@ -1145,8 +1209,8 @@ class TaskGroup:
     @inner
     def told(self, what: str) -> RuntimeError:
         core = raw_at(self.link.core, 0)
-        tasks = f" tasks={len(core.parts)}" if core.parts else ""
-        errors = f" errors={len(core.errors)}" if core.errors else ""
+        tasks = f" tasks={len(crowd(self.link).parts)}" if crowd(self.link).parts else ""
+        errors = f" errors={len(crowd(self.link).errors)}" if crowd(self.link).errors else ""
         state = " cancelling" if core.throws else " entered" if core.is_started else ""
         return RuntimeError(f"TaskGroup <TaskGroup{tasks}{errors}{state}> {what}")
 
@@ -1163,13 +1227,13 @@ class TaskGroup:
         core = raw_at(self.link.core, 0)
         if not core.is_started:
             raise self.told("has not been entered")
-        if core.left == 1 and not core.parts:
+        if core.left == 1 and not crowd(self.link).parts:
             raise self.told("is finished")
         if core.throws:
             raise self.told("is shutting down")
         task = create_task(coro)
         listen(task.link, self.link)
-        core.parts.append(task.link)
+        crowd(self.link).parts.append(task.link)
         return task
 
     async def __aexit__(self, kind: object, error: object, trace: object) -> None:
@@ -1185,9 +1249,9 @@ class TaskGroup:
                 is_cancelled = False
         if error is not None and not core.throws:
             aborted(self.link)
-        while raw_at(self.link.core, 0).parts:
+        while crowd(self.link).parts:
             until = made(FUTURE)
-            raw_at(self.link.core, 0).until = until
+            crowd(self.link).until = until
             try:
                 await waited(until)
             except CancelledError:
@@ -1195,12 +1259,12 @@ class TaskGroup:
                     is_cancelled = True
                     aborted(self.link)
         last = raw_at(self.link.core, 0)
-        last.until = None
+        crowd(self.link).until = None
         last.waits_on = None
-        if is_cancelled and not last.errors:
+        if is_cancelled and not crowd(self.link).errors:
             raise error if error is not None and isinstance(error, CancelledError) else CancelledError()
         if error is not None and not isinstance(error, CancelledError):
-            last.errors.append(raw_copy(error))
-        if last.errors:
-            errors, last.errors = last.errors, []
+            crowd(self.link).errors.append(raw_copy(error))
+        if crowd(self.link).errors:
+            errors = exchanged(crowd(self.link).errors, [])
             raise ExceptionGroup("unhandled errors in a TaskGroup", only_errors(errors))

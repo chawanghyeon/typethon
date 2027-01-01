@@ -1,5 +1,5 @@
 use types::syntax::diagnostics::Span;
-use types::syntax::{Literal, Piece, Shown};
+use types::syntax::{self as ast, Literal, Piece, Shown};
 use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
@@ -12,6 +12,18 @@ fn room_of(pieces: &[Piece]) -> i64 {
         Piece::Value { .. } => 8,
     };
     i64::try_from(LONGEST_NUMBER + pieces.iter().map(usual).sum::<usize>()).unwrap_or(0)
+}
+
+fn plain_values(pieces: &[Piece]) -> Option<Vec<ast::ExprId>> {
+    const MOST: usize = 8;
+    let values = pieces.iter().filter_map(|piece| match piece {
+        Piece::Text(_) => None,
+        Piece::Value { value, shown: Shown::Plain | Shown::Str, spec, before: None } if spec.is_empty() => {
+            Some(Some(*value))
+        }
+        Piece::Value { .. } => Some(None),
+    });
+    values.collect::<Option<Vec<_>>>().filter(|values| values.len() <= MOST)
 }
 
 fn quick_spec(of: &Type, spec: &str) -> Option<(&'static str, [i64; 2])> {
@@ -54,7 +66,11 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn made_text(&mut self, maker: ExprId, body: Vec<StmtKind>, span: Span) -> Checked<ExprId> {
-        let done = self.method_of(maker, "done").ok_or(Failed)?;
+        self.ended_text(maker, "done", body, span)
+    }
+
+    fn ended_text(&mut self, maker: ExprId, how: &str, body: Vec<StmtKind>, span: Span) -> Checked<ExprId> {
+        let done = self.method_of(maker, how).ok_or(Failed)?;
         let text = self.send(done, maker, Vec::new(), span)?;
         let body = body.into_iter().map(|kind| Stmt { kind, span }).collect();
         Ok(self.add(ExprKind::Block(body, text), Type::Str, span))
@@ -67,6 +83,19 @@ impl FnCx<'_, '_> {
         if let [Piece::Text(only)] = pieces {
             return Ok(self.text_literal(only, span));
         }
+        let mut made = Vec::new();
+        if let Some(values) = plain_values(pieces) {
+            for value in values {
+                made.push(self.expr_shown(value)?);
+                if !made.last().is_some_and(|made| matches!(self.of(*made), Type::Str | Type::Int)) {
+                    break;
+                }
+            }
+            if made.iter().all(|made| matches!(self.of(*made), Type::Str | Type::Int)) {
+                return self.sized_text(pieces, &made, span);
+            }
+        }
+        let mut made = made.into_iter();
         let (_, maker, start) = self.maker(span)?;
         let mut body = vec![start];
         if pieces.len() > 2 {
@@ -75,12 +104,49 @@ impl FnCx<'_, '_> {
             body.push(StmtKind::Expr(self.send(reserve, maker, vec![room], span)?));
         }
         for piece in pieces {
-            body.extend(self.piece(piece, maker, span)?);
+            let early = if matches!(piece, Piece::Value { .. }) { made.next() } else { None };
+            body.extend(self.piece(piece, early, maker, span)?);
         }
         self.made_text(maker, body, span)
     }
 
-    fn piece(&mut self, piece: &Piece, maker: ExprId, span: Span) -> Checked<Vec<StmtKind>> {
+    fn sized_text(&mut self, pieces: &[Piece], made: &[ExprId], span: Span) -> Checked<ExprId> {
+        let mut body = Vec::new();
+        let mut reads = Vec::new();
+        for value in made {
+            let (local, read) = self.lent(*value);
+            body.push(self.starts(local, *value));
+            reads.push(read);
+        }
+        let mut reads = reads.into_iter();
+        let texts = pieces.iter().filter_map(|piece| match piece {
+            Piece::Text(text) => Some(self.text_literal(text, span)),
+            Piece::Value { .. } => reads.next(),
+        });
+        let texts: Vec<ExprId> = texts.collect();
+        let (_, maker, start) = self.maker(span)?;
+        body.push(start);
+        for [text, int] in [["expect", "expect_int"], ["add_text", "add_int"]] {
+            for part in &texts {
+                let name = if self.of(*part) == Type::Int { int } else { text };
+                let put = self.method_of(maker, name).ok_or(Failed)?;
+                body.push(StmtKind::Expr(self.send(put, maker, vec![*part], span)?));
+            }
+            if text == "expect" {
+                let start = self.method_of(maker, "start").ok_or(Failed)?;
+                body.push(StmtKind::Expr(self.send(start, maker, Vec::new(), span)?));
+            }
+        }
+        self.ended_text(maker, "whole", body, span)
+    }
+
+    fn piece(
+        &mut self,
+        piece: &Piece,
+        early: Option<ExprId>,
+        maker: ExprId,
+        span: Span,
+    ) -> Checked<Vec<StmtKind>> {
         let mut out = Vec::new();
         let (value, shown, spec, before) = match piece {
             Piece::Text(text) => {
@@ -94,7 +160,7 @@ impl FnCx<'_, '_> {
             out.push(StmtKind::Expr(self.puts(maker, text, span)?));
         }
         let at = self.exprs[value].span;
-        let made = self.expr_shown(value)?;
+        let made = early.map_or_else(|| self.expr_shown(value), Ok)?;
         let shown = if self.asks_type(value).is_some() { Shown::Plain } else { shown };
         let put = if spec.is_empty() {
             self.put_value(made, shown, maker, at)?

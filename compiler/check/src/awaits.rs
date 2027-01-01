@@ -1,5 +1,5 @@
 use types::syntax::diagnostics::{Code, Fix, Span, large};
-use types::syntax::{self as ast, Name};
+use types::syntax::{self as ast, Literal, Name};
 use types::{ExprId, ExprKind, FuncId, Mode, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
@@ -12,6 +12,7 @@ use crate::world::World;
 use crate::{Checked, Failed};
 
 const AWAIT: &str = "__await__";
+const WAITS: &str = "__waits__";
 pub(crate) const WRAP: &str = "__wrap__";
 
 impl World<'_> {
@@ -89,6 +90,9 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn awaited_made(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
         let kind = self.of(made);
+        if let (Some(waits), Some(woken)) = (self.method_of(made, WAITS), self.method_of(made, "__woken__")) {
+            return self.paused(made, (waits, woken), span);
+        }
         let made = match self.method_of(made, AWAIT) {
             _ if self.world.waits(&kind) => made,
             Some(waits) => self.send(waits, made, Vec::new(), span)?,
@@ -96,6 +100,17 @@ impl FnCx<'_, '_> {
         };
         let source = self.iterator_source(made, span)?;
         self.passed_on(source, None, span)
+    }
+
+    fn paused(&mut self, made: ExprId, (waits, woken): (FuncId, FuncId), span: Span) -> Checked<ExprId> {
+        let (local, read) = self.kept(made);
+        let asks = self.send(waits, read, Vec::new(), span)?;
+        let none = self.literal(&Literal::None, span)?;
+        let gives = if self.asks_wait() { StmtKind::Yield(None, None) } else { self.gives(none, span)? };
+        self.may_change();
+        let waits = StmtKind::If(asks, vec![Stmt { kind: gives, span }], Vec::new());
+        let value = self.send(woken, read, Vec::new(), span)?;
+        Ok(self.blocked(vec![StmtKind::Set(local, made), waits], value, span))
     }
 
     pub(crate) fn asks_wait(&self) -> bool {

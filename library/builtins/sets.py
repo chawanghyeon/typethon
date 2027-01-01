@@ -33,10 +33,10 @@ class set[T]:
         is_same = made.slots == self.slots and self.fill == self.size
         for at in range(self.slots):
             if self.is_live(at):
-                hash = raw_at(self.hashes, at)
+                hash = self.hash_at(at)
                 to = at if is_same else made.empty_slot(hash)
                 raw_put(made.items, to, raw_copy(raw_at(self.items, at)))
-                raw_put(made.hashes, to, hash)
+                made.keep_hash(to, hash)
                 raw_text_put(made.marks, to, LIVE)
         made.size = self.size
         made.fill = self.size
@@ -61,6 +61,17 @@ class set[T]:
                 raw_drop(items, at)
         raw_free(items)
         raw_free(hashes)
+
+    @inner
+    def hash_at(self, at: int) -> int:
+        if raw_ranked(self.items) == EXACT:
+            return raw_hash(raw_at(self.items, at))
+        return raw_at(self.hashes, at)
+
+    @inner
+    def keep_hash(self, at: int, hash: int) -> None:
+        if raw_ranked(self.items) != EXACT:
+            raw_put(self.hashes, at, hash)
 
     @inner
     def is_live(self, at: int) -> bool:
@@ -133,7 +144,9 @@ class set[T]:
         marks = self.marks
         before = self.slots
         self.items = raw_new(slots)
-        self.hashes = raw_new(slots)
+        is_exact = raw_ranked(items) == EXACT
+        if not is_exact:
+            self.hashes = raw_new(slots)
         self.marks = raw_text_new(slots)
         self.slots = slots
         self.fill = self.size
@@ -141,10 +154,10 @@ class set[T]:
             raw_text_put(self.marks, at, EMPTY)
         for at in range(before):
             if raw_text_byte(marks, at) == LIVE:
-                hash = raw_at(hashes, at)
+                hash = raw_hash(raw_at(items, at)) if is_exact else raw_at(hashes, at)
                 to = self.empty_slot(hash)
                 raw_send(self.items, to, items, at, 1)
-                raw_put(self.hashes, to, hash)
+                self.keep_hash(to, hash)
                 raw_text_put(self.marks, to, LIVE)
         raw_free(items)
         raw_free(hashes)
@@ -170,7 +183,7 @@ class set[T]:
         at = -1 - found
         is_new = raw_text_byte(self.marks, at) == EMPTY
         raw_put(self.items, at, item)
-        raw_put(self.hashes, at, hash)
+        self.keep_hash(at, hash)
         raw_text_put(self.marks, at, LIVE)
         self.size += 1
         if is_new:
@@ -238,7 +251,7 @@ class set[T]:
         for at in range(other.slots):
             if other.is_live(at):
                 raw_put(self.items, at, raw_copy(raw_at(other.items, at)))
-                raw_put(self.hashes, at, raw_at(other.hashes, at))
+                self.keep_hash(at, other.hash_at(at))
                 raw_text_put(self.marks, at, LIVE)
         self.size = other.size
         self.fill = other.size

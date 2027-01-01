@@ -113,10 +113,14 @@ impl FnCx<'_, '_> {
             && matches!(expr.kind, ExprKind::Local(local) if self.modes.get(large(local.0)) == Some(&Mode::Read) || self.is_borrowed(local))
     }
 
+    fn takes_share(&self, local: LocalId, made: ExprId) -> bool {
+        self.world.classes.is_shared(&self.of(made))
+            && !self.is_lent_function(made)
+            && !(self.holds_count(made) && self.only_calls(local) && self.is_lasting(made))
+    }
+
     pub(crate) fn kept_in(&mut self, local: LocalId, made: ExprId) -> Checked<StmtKind> {
-        let of = &self.tree[made].of;
-        let is_kept = self.world.classes.is_shared(of) && !self.is_lent_function(made);
-        if self.lends(made) && !is_kept {
+        if self.lends(made) && !self.takes_share(local, made) {
             self.locals[large(local.0)].hold = Hold::Ref;
         }
         let is_pointer = matches!(self.locals[large(local.0)].kind, Type::To(_));

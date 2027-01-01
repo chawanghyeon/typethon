@@ -6,6 +6,7 @@ const NONE: u8 = 0;
 const FIRST: u8 = 1;
 const BOTH: u8 = 2;
 const WHOLE: u8 = 3;
+const TEXT_NEXT: u8 = 4;
 
 pub(crate) fn ranked(of: &Type) -> u8 {
     match of {
@@ -13,6 +14,7 @@ pub(crate) fn ranked(of: &Type) -> u8 {
         Type::Str => FIRST,
         Type::Tuple(all) => match all.iter().map(ranked).collect::<Vec<_>>()[..] {
             [WHOLE] | [WHOLE, WHOLE] => BOTH,
+            [WHOLE, FIRST, ..] => TEXT_NEXT,
             [first, ..] => first.min(FIRST),
             [] => NONE,
         },

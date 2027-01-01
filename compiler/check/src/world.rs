@@ -348,6 +348,7 @@ impl<'a> World<'a> {
                 result: func.result.clone().unwrap_or(Type::None),
                 lends: func.lends,
                 is_adapter: func.adapts.is_some(),
+                is_rare: func.scope.unit > 0 && func.has(&self.units[func.scope.unit].module.exprs, "rare"),
                 captured: func.captured,
                 is_native: !written.contains(&FuncId(small(at))),
                 yields: func.result.as_ref().is_some_and(|result| self.classes.is_iterator(result)),
@@ -399,6 +400,16 @@ impl<'a> World<'a> {
 
     pub(crate) fn error_with(&mut self, code: Code, span: Span, text: impl Into<String>, fix: Fix) {
         self.errors.push(Diagnostic::new(code, span, text).with(fix));
+    }
+
+    pub(crate) fn asked_at<T>(&mut self, span: Span, work: impl FnOnce(&mut Self) -> T) -> T {
+        let asking = self.asking;
+        if span.file == 0 {
+            self.asking = Some(span);
+        }
+        let made = work(self);
+        self.asking = asking;
+        made
     }
 
     pub(crate) fn func(&self, id: FuncId) -> &Func<'a> {

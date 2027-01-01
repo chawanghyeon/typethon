@@ -91,7 +91,7 @@ class dict[K, V]:
         slot = spread(hash) & (self.slots - 1)
         is_exact = raw_ranked(self.keys_at) == 3
         while True:
-            at = raw_at(self.index, slot)
+            at = raw_half(self.index, slot)
             if at == -1:
                 return -1
             if at >= 0 and (is_exact or raw_at(self.hashes, at) == hash) and raw_same(raw_at(self.keys_at, at), key):
@@ -104,6 +104,8 @@ class dict[K, V]:
         while slots * 2 < (self.size + 1) * 4:
             slots *= 2
         room = slots // 3 * 2
+        if room > 2147483647:
+            raise MemoryError()
         keys: Raw[K] = raw_new(room)
         values: Raw[V] = raw_new(room)
         hashes: Raw[int] = raw_new(room)
@@ -123,9 +125,9 @@ class dict[K, V]:
         self.used = to
         self.left = room - to
         raw_free(self.index)
-        self.index = raw_new(slots)
+        self.index = raw_new(slots // 2)
         self.slots = slots
-        for slot in range(slots):
+        for slot in range(slots // 2):
             raw_put(self.index, slot, -1)
         for at in range(to):
             self.note(raw_at(hashes, at), at)
@@ -133,9 +135,9 @@ class dict[K, V]:
     @inner
     def note(self, hash: int, at: int) -> None:
         slot = spread(hash) & (self.slots - 1)
-        while raw_at(self.index, slot) != -1:
+        while raw_half(self.index, slot) != -1:
             slot = (slot + 1) & (self.slots - 1)
-        raw_put(self.index, slot, at)
+        raw_half_put(self.index, slot, at)
 
     @inner
     def add(self: inout[Self], key: own[K], hash: int, value: own[V]) -> int:
@@ -154,9 +156,9 @@ class dict[K, V]:
     @inner
     def take(self: inout[Self], at: int) -> V:
         slot = spread(raw_at(self.hashes, at)) & (self.slots - 1)
-        while raw_at(self.index, slot) != at:
+        while raw_half(self.index, slot) != at:
             slot = (slot + 1) & (self.slots - 1)
-        raw_put(self.index, slot, -2)
+        raw_half_put(self.index, slot, -2)
         raw_put(self.hashes, at, -1)
         self.size -= 1
         key = raw_take(self.keys_at, at)

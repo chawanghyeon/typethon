@@ -51,19 +51,43 @@ class TextMaker:
     def reserve(self: inout[Self], more: int) -> None:
         if self.size + more <= self.room:
             return
-        room = max(self.room * 2, self.size + more, 32)
+        room = max(self.room * 2, self.size + more, 112)
         fresh = raw_text_new(room)
         raw_text_fill(fresh, 0, self.text, 0, self.size)
         self.text = fresh
         self.room = room
 
+    def expect(self: inout[Self], text: str) -> None:
+        self.room += raw_text_bytes(text)
+
+    def expect_int(self: inout[Self], n: int) -> None:
+        self.room += (n.bit_length() * 1233 >> 12) + 2
+
+    def start(self: inout[Self]) -> None:
+        if self.room > 0:
+            self.text = raw_text_new(self.room)
+
+    def add_int(self: inout[Self], n: int) -> None:
+        size = put_digits(self.text, self.size, n)
+        self.size += size
+        self.letters += size
+
+    def add_text(self: inout[Self], text: str) -> None:
+        raw_text_fill(self.text, self.size, text, 0, raw_text_bytes(text))
+        self.size += raw_text_bytes(text)
+        self.letters += raw_text_letters(text)
+
     def add(self: inout[Self], text: str) -> None:
         size = raw_text_bytes(text)
         self.reserve(size)
         if size > 0:
-            raw_text_fill(self.text, self.size, text, 0, size)
-            self.size += size
-            self.letters += raw_text_letters(text)
+            self.add_text(text)
+
+    def whole(self: inout[Self]) -> str:
+        if self.size == 0:
+            return ""
+        self.room = 0
+        return raw_text_end(self.text, self.size, self.letters)
 
     def add_byte(self: inout[Self], byte: int) -> None:
         self.reserve(1)
@@ -74,8 +98,11 @@ class TextMaker:
     def done(self: inout[Self]) -> str:
         if self.size == 0:
             return ""
-        self.room = 0
-        return raw_text_end(self.text, self.size, self.letters)
+        if self.size > 1008 or self.size + 16 > self.room:
+            return self.whole()
+        made = raw_text_new(self.size)
+        raw_text_fill(made, 0, self.text, 0, self.size)
+        return raw_text_end(made, self.size, self.letters)
 
 
 @inner
@@ -90,6 +117,27 @@ def str_add(a: str, b: str) -> str:
     raw_text_fill(text, 0, a, 0, size)
     raw_text_fill(text, size, b, 0, more)
     return raw_text_end(text, size + more, raw_text_letters(a) + raw_text_letters(b))
+
+
+@inner
+def str_add_3(a: str, b: str, c: str) -> str:
+    return str_add_4(a, b, c, "")
+
+
+@inner
+def str_add_4(a: str, b: str, c: str, d: str) -> str:
+    two = raw_text_bytes(a) + raw_text_bytes(b)
+    three = two + raw_text_bytes(c)
+    size = three + raw_text_bytes(d)
+    if size == 0:
+        return ""
+    text = raw_text_new(size)
+    raw_text_fill(text, 0, a, 0, raw_text_bytes(a))
+    raw_text_fill(text, raw_text_bytes(a), b, 0, raw_text_bytes(b))
+    raw_text_fill(text, two, c, 0, raw_text_bytes(c))
+    raw_text_fill(text, three, d, 0, raw_text_bytes(d))
+    letters = raw_text_letters(a) + raw_text_letters(b) + raw_text_letters(c) + raw_text_letters(d)
+    return raw_text_end(text, size, letters)
 
 
 def str_extend(text: inout[str], more: str) -> None: ...
@@ -115,9 +163,7 @@ def put_digits(into: str, at: int, n: int) -> int: ...
 
 def show_int(out: inout[TextMaker], n: int) -> None:
     out.reserve(20)
-    size = put_digits(out.text, out.size, n)
-    out.size += size
-    out.letters += size
+    out.add_int(n)
 
 
 def put_int(into: str, room: int, value: int, spec: str) -> int: ...

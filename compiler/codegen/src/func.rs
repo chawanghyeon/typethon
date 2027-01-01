@@ -18,8 +18,8 @@ pub(crate) struct FuncOut<'o, 'a> {
 
 const LONG: usize = 1000;
 
-fn effort(body: &Body) -> &'static str {
-    if body.result == Type::Never {
+fn effort(body: &Body, is_rare: bool) -> &'static str {
+    if is_rare || body.result == Type::Never {
         return " cold noinline";
     }
     if body.blocks.len() > LONG { " minsize optsize" } else { "" }
@@ -35,7 +35,8 @@ impl<'o, 'a> FuncOut<'o, 'a> {
         let gives = body.gives.is_some();
         let params = self.params();
         let result = if gives { "i1".to_owned() } else { self.out.kinds.answer(&body.result, body.lends) };
-        let how = if gives { " presplitcoroutine" } else { effort(body) };
+        let how =
+            if gives { " presplitcoroutine" } else { effort(body, self.out.signature(body.id).is_rare) };
         let symbol = self.out.symbol(body.id);
         let _ = writeln!(self.code, "define internal {result} {symbol}({}){} {{", params.join(", "), how);
         if gives {
@@ -60,6 +61,7 @@ impl<'o, 'a> FuncOut<'o, 'a> {
 
     fn params(&self) -> Vec<String> {
         let body = self.body;
+        let captured = self.out.signature(body.id).captured;
         let mut params = Vec::new();
         if body.gives.is_some() || Kinds::through_out(&body.result, body.lends) {
             params.push("ptr %out".to_owned());
@@ -67,7 +69,7 @@ impl<'o, 'a> FuncOut<'o, 'a> {
         for (at, local) in body.locals.iter().take(body.params.len()).enumerate() {
             let by_value = body.params[at] != Mode::Change && local.kind.is_register();
             let of = if by_value { self.out.kinds.held(&local.kind) } else { "ptr".to_owned() };
-            let is_alone = body.params[at] == Mode::Change && local.span.file == 0;
+            let is_alone = at >= captured && body.params[at] == Mode::Change && local.span.file == 0;
             params.push(format!("{of}{} %p{at}", if is_alone { " noalias" } else { "" }));
         }
         params

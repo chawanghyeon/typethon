@@ -107,7 +107,9 @@ impl<'a> Builder<'a> {
         let span = expr.span;
         match &expr.kind {
             kind if leaves_nothing(kind, &expr.of) => self.done(id),
-            ExprKind::And(..) | ExprKind::Or(..) => self.decided(id, into),
+            kind @ (ExprKind::And(left, right) | ExprKind::Or(left, right)) => {
+                self.decided((*left, *right), matches!(kind, ExprKind::Or(..)), into);
+            }
             ExprKind::Choice(test, then, other) => {
                 self.forked(*test, |builder, holds| {
                     let side = if holds { *then } else { *other };
@@ -232,11 +234,15 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn decided(&mut self, id: ExprId, into: &Place) {
-        let span = self.tree[id].span;
-        self.forked(id, |builder, holds| {
-            let known = Value::Use(Operand::Constant(Literal::Bool(holds)));
-            builder.step(StepKind::Set(into.clone(), known), span);
+    fn decided(&mut self, (left, right): (ExprId, ExprId), known: bool, into: &Place) {
+        let span = self.tree[left].span;
+        self.forked(left, |builder, holds| {
+            if holds == known {
+                let known = Value::Use(Operand::Constant(Literal::Bool(known)));
+                builder.step(StepKind::Set(into.clone(), known), span);
+            } else {
+                builder.within(span, |builder| builder.value_into(into, right));
+            }
         });
     }
 

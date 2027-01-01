@@ -3,6 +3,7 @@ mod casing;
 mod clock;
 mod copy;
 mod deep;
+mod digits;
 mod formats;
 mod heap;
 mod letters;

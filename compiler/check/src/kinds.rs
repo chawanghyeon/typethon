@@ -95,6 +95,11 @@ pub(crate) fn iterator(world: &mut World, scope: &Scope, id: ExprId) -> Option<C
 }
 
 pub(crate) fn annotated(world: &mut World, scope: &Scope, id: ExprId) -> Checked<Type> {
+    let span = world.units[scope.unit].module.exprs[id].span;
+    world.asked_at(span, |world| kind_written(world, scope, id))
+}
+
+fn kind_written(world: &mut World, scope: &Scope, id: ExprId) -> Checked<Type> {
     let expr = &world.units[scope.unit].module.exprs[id];
     match &expr.kind {
         ExprKind::Literal(Literal::None) => Ok(Type::None),

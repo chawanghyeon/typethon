@@ -39,53 +39,74 @@ fn near(text: &[u8], at: usize) -> Option<&[u8; WIDE]> {
     text.get(at..)?.first_chunk()
 }
 
-fn in_short(text: &[u8], part: &[u8], ends: [u8; 2]) -> Option<usize> {
-    let last = part.len() - 1;
-    (0..=text.len() - part.len())
-        .find(|at| [text[*at], text[*at + last]] == ends && text[*at..].starts_with(part))
-}
-
+#[inline]
 pub(crate) fn sought(text: &[u8], part: &[u8]) -> Option<usize> {
-    let [first, rest @ ..] = part else {
-        return Some(0);
-    };
-    let last = rest.last().unwrap_or(first);
-    let most = text.len().checked_sub(part.len())?;
-    let Some(edge) = (most + 1).checked_sub(WIDE) else {
-        return in_short(text, part, [*first, *last]);
-    };
-    let mut at = 0;
-    while at <= most {
-        let from = at.min(edge);
-        let mut found = hits(near(text, from)?, near(text, from + rest.len())?, *first, *last);
-        while found != 0 {
-            let place = from + (found.trailing_zeros() / BITS) as usize;
-            if rest.len() < 2 || text[place..].starts_with(part) {
-                return Some(place);
-            }
-            found &= found - 1;
-        }
-        at += WIDE;
-    }
-    None
+    if part.is_empty() { Some(0) } else { Parts::new(text, part).next() }
 }
 
 pub(crate) struct Parts<'t> {
     text: &'t [u8],
     part: &'t [u8],
     at: usize,
+    next: usize,
+    found: u64,
+    base: usize,
 }
 
 pub(crate) fn all<'t>(text: &'t str, part: &'t str) -> Parts<'t> {
-    Parts { text: text.as_bytes(), part: part.as_bytes(), at: 0 }
+    Parts::new(text.as_bytes(), part.as_bytes())
+}
+
+impl<'t> Parts<'t> {
+    #[inline]
+    fn new(text: &'t [u8], part: &'t [u8]) -> Self {
+        Self { text, part, at: 0, next: 0, found: 0, base: 0 }
+    }
+
+    #[inline]
+    fn is_at(&self, place: usize) -> bool {
+        self.part.len() < 3 || self.text[place..].starts_with(self.part)
+    }
+
+    fn in_short(&mut self, most: usize, ends: [u8; 2]) -> Option<usize> {
+        let others = &self.text[self.part.len() - 1..];
+        let mut pairs = self.text.iter().zip(others).enumerate().take(most + 1).skip(self.at);
+        let is_found = |(at, (one, other)): &(usize, (&u8, &u8))| [**one, **other] == ends && self.is_at(*at);
+        let (found, _) = pairs.find(is_found)?;
+        self.at = found + self.part.len();
+        Some(found)
+    }
 }
 
 impl Iterator for Parts<'_> {
     type Item = usize;
 
+    #[inline]
     fn next(&mut self) -> Option<usize> {
-        let found = self.at + sought(self.text.get(self.at..)?, self.part)?;
-        self.at = found + self.part.len();
-        Some(found)
+        let [first, rest @ ..] = self.part else {
+            return None;
+        };
+        let last = rest.last().unwrap_or(first);
+        let most = self.text.len().checked_sub(self.part.len())?;
+        let Some(edge) = (most + 1).checked_sub(WIDE) else {
+            return self.in_short(most, [*first, *last]);
+        };
+        loop {
+            while self.found != 0 {
+                let place = self.base + (self.found.trailing_zeros() / BITS) as usize;
+                self.found &= self.found - 1;
+                if place >= self.at && self.is_at(place) {
+                    self.at = place + self.part.len();
+                    return Some(place);
+                }
+            }
+            if self.next > most {
+                return None;
+            }
+            self.base = self.next.min(edge);
+            self.next += WIDE;
+            let other = near(self.text, self.base + rest.len())?;
+            self.found = hits(near(self.text, self.base)?, other, *first, *last);
+        }
     }
 }

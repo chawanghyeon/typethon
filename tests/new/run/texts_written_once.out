@@ -1,0 +1,16 @@
+éééxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxééé! 206
+b'abcde' éééééé
+ééé-0:b0ééé 102
+ééé--1:b-1ééé 104
+ééé-9:b9ééé 102
+ééé-10:b10ééé 104
+ééé-99:b99ééé 104
+ééé-100:b100ééé 106
+ééé-9223372036854775807:b9223372036854775807ééé 138
+ééé--9223372036854775808:b-9223372036854775808ééé 140
+['commonprefix00', 'commonprefix31', 'commonprefix62', 'commonprefix1tailtail5', 'commonprefix4tailtail6', 'commonprefix0tailtail6', 'commonprefix3tailtail1', 'commonprefix6tailtail7', 'commonprefix2tailtail7', 'commonprefix5tailtail8', 'commonprefix1tailtail7', 'commonprefix4tailtail3']
+['commonprefix6tailtail5', 'commonprefix3tailtail4', 'commonprefix0tailtail9', 'commonprefix4tailtail9', 'commonprefix20', 'commonprefix5tailtail9', 'commonprefix2tailtail8', 'commonprefix04', 'commonprefix410', 'commonprefix13', 'commonprefix59', 'commonprefix23']
+['commonprefix00', 'commonprefix0tailtail2', 'commonprefix1tail8', 'commonprefix2tail1', 'commonprefix35', 'commonprefix3tailtail9', 'commonprefix4tailtail4', 'commonprefix5tail8', 'commonprefix6tail10'] ['', '\x00', 'a', 'a\x00', 'a\x00b', 'zzzzzzzz', 'zzzzzzzzz', 'é']
+[(-9223372036854775808, 'z'), (3, 'a'), (3, 'a'), (3, 'b'), (9223372036854775807, '')]
+13332663564662 [50001, 49999, 49997]
+666 332667 {1, 2, 3, 5} 40000

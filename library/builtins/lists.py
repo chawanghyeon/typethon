@@ -27,15 +27,13 @@ class list[T]:
     def __len__(self) -> int:
         return self.size
 
+    @rare
     @inner
     def reserve(self: inout[Self], wanted: int) -> None:
         if wanted <= self.room:
             return
         room = max(wanted, self.room * 2, 4)
-        items: Raw[T] = raw_new(room)
-        raw_send(items, 0, self.items, 0, self.size)
-        raw_free(self.items)
-        self.items = items
+        self.items = raw_grown(self.items, room)
         self.room = room
 
     def append(self: inout[Self], item: own[T]) -> None:
@@ -348,11 +346,13 @@ class list[T]:
             item = raw_at(order.items, first + at)
             raw_put(ranks, at * 2, raw_rank(self.items, item, word))
             raw_put(ranks, at * 2 + 1, item)
+        how = raw_ranked(self.items)
+        nexts: Raw[int] = raw_new(count if how == 4 and word == 0 else 0)
+        is_joined = how == 4 and word == 0 and self.join_words(ranks, nexts, count)
         sort_ranks(ranks, count, reverse)
         for at in range(count):
             raw_put(order.items, first + at, raw_at(ranks, at * 2 + 1))
-        how = raw_ranked(self.items)
-        may_tie = how == 1 or (how == 2 and word == 0)
+        may_tie = how == 1 or how == 4 or (how == 2 and word == 0)
         start = 0
         while may_tie and start < count:
             end = start + 1
@@ -360,10 +360,37 @@ class list[T]:
                 end += 1
             if end - start > 8 and word < 3:
                 self.rank_run(order, (first + start, first + end), word + 1, reverse)
-            elif end - start > 1:
+            elif end - start > 1 and not (is_joined and told_apart(ranks, nexts, (start, end), reverse)):
                 self.order_run(order, first + start, first + end, reverse)
+            elif end - start > 1:
+                for at in range(start, end):
+                    raw_put(order.items, first + at, raw_at(ranks, at * 2 + 1))
             start = end
+        raw_free(nexts)
         raw_free(ranks)
+
+    @inner
+    def join_words(self, ranks: Raw[int], nexts: Raw[int], count: int) -> bool:
+        low = high = raw_at(ranks, 0) if count > 0 else 0
+        for at in range(1, count):
+            low = min(low, raw_at(ranks, at * 2))
+            high = max(high, raw_at(ranks, at * 2))
+        if low < -(1 << 40) or high > 1 << 40 or high - low >= 1 << 24:
+            return False
+        bits = (high - low).bit_length()
+        joined: Raw[int] = raw_new(count)
+        for at in range(count):
+            item = raw_at(ranks, at * 2 + 1)
+            text = raw_rank(self.items, item, 1)
+            if text >= 0 or text & 0x80808080808080 != 0:
+                raw_free(joined)
+                return False
+            raw_put(joined, at, ((raw_at(ranks, at * 2) - low) << (63 - bits)) + (seven_bits(text) >> max(bits - 7, 0)))
+            raw_put(nexts, item, text if bits > 7 else raw_rank(self.items, item, 2))
+        for at in range(count):
+            raw_put(ranks, at * 2, raw_at(joined, at))
+        raw_free(joined)
+        return True
 
     @inner
     def is_after(self, one: int, other: int, reverse: bool) -> bool:
@@ -456,6 +483,29 @@ class list[T]:
             if one < other if largest else other < one:
                 best = at
         return best if self.size > 0 else -1
+
+
+def told_apart(ranks: Raw[int], nexts: Raw[int], run: tuple[int, int], reverse: bool) -> bool:
+    first, last = run
+    for start in range(first, last):
+        item = raw_at(ranks, start * 2 + 1)
+        next = raw_at(nexts, item)
+        at = start
+        while at > first and (raw_at(ranks, at * 2 - 2) < next if reverse else next < raw_at(ranks, at * 2 - 2)):
+            raw_put(ranks, at * 2, raw_at(ranks, at * 2 - 2))
+            raw_put(ranks, at * 2 + 1, raw_at(ranks, at * 2 - 1))
+            at -= 1
+        if at > first and raw_at(ranks, at * 2 - 2) == next:
+            return False
+        raw_put(ranks, at * 2, next)
+        raw_put(ranks, at * 2 + 1, item)
+    return True
+
+
+def seven_bits(word: int) -> int:
+    two = (word & 0x7F007F007F007F) | ((word & 0x7F007F007F007F00) >> 1)
+    four = (two & 0x3FFF00003FFF) | ((two & 0x3FFF00003FFF0000) >> 2)
+    return (four & 0xFFFFFFF) | ((four & 0xFFFFFFF00000000) >> 4)
 
 
 def slice_step(step: int | None) -> int:

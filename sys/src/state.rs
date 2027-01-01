@@ -241,9 +241,30 @@ pub(crate) fn out_of_memory() -> ! {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_alloc_many(state: &mut State, count: usize, size: usize) -> *mut c_void {
+    unsafe { tt_alloc(state, whole(count, size)) }
+}
+
+fn whole(count: usize, size: usize) -> usize {
     let most = usize::try_from(isize::MAX).unwrap_or(0);
-    let size = count.checked_mul(size).filter(|size| *size <= most);
-    unsafe { tt_alloc(state, size.unwrap_or(most)) }
+    count.checked_mul(size).filter(|size| *size <= most).unwrap_or(most)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_grown(
+    state: &mut State,
+    place: *mut c_void,
+    count: usize,
+    size: usize,
+) -> *mut c_void {
+    let size = whole(count, size);
+    if place.is_null() {
+        return unsafe { tt_alloc(state, size) };
+    }
+    let made = state.heap.grown(place, size);
+    if made.is_null() {
+        out_of_memory();
+    }
+    made
 }
 
 #[unsafe(no_mangle)]

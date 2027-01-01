@@ -118,15 +118,14 @@ impl FuncOut<'_, '_> {
         answer: Option<&str>,
     ) {
         let raw = Type::Raw(of.clone().into());
-        if let Some((kind, made)) = self.known(name, of) {
+        if let Some((kind, made)) = self.known(name, of).or_else(|| self.worked_out(name, of, given)) {
             return self.answered(&kind, answer, &made);
         }
         match (name, given) {
-            ("raw_new", [count]) => {
-                let bytes = self.out.kinds.bytes(of);
-                let call = format!("call ptr @tt_alloc_many(ptr @tt_state, i64 {count}, i64 {bytes})");
-                let made = self.line(&call);
-                self.answered(&raw, answer, &made);
+            ("raw_half_put", [items, at, value]) => {
+                let place = self.line(&format!("getelementptr i32, ptr {items}, i64 {at}"));
+                let half = self.line(&format!("trunc i64 {value} to i32"));
+                self.add(&format!("store i32 {half}, ptr {place}"));
             }
             ("raw_spot", [at]) => self.answered(&raw, answer, at),
             ("raw_free", [items]) => self.add(&format!("call void @give(ptr {items})")),
@@ -143,6 +142,28 @@ impl FuncOut<'_, '_> {
             }
             _ => {}
         }
+    }
+
+    fn worked_out(&mut self, name: &str, of: &Type, given: &[&str]) -> Option<(Type, String)> {
+        let raw = Type::Raw(of.clone().into());
+        let bytes = self.out.kinds.bytes(of);
+        Some(match (name, given) {
+            ("raw_new", [count]) => {
+                let call = format!("call ptr @tt_alloc_many(ptr @tt_state, i64 {count}, i64 {bytes})");
+                (raw, self.line(&call))
+            }
+            ("raw_grown", [items, count]) => {
+                let call =
+                    format!("call ptr @tt_grown(ptr @tt_state, ptr {items}, i64 {count}, i64 {bytes})");
+                (raw, self.line(&call))
+            }
+            ("raw_half", [items, at]) => {
+                let place = self.line(&format!("getelementptr i32, ptr {items}, i64 {at}"));
+                let half = self.line(&format!("load i32, ptr {place}"));
+                (Type::Int, self.line(&format!("sext i32 {half} to i64")))
+            }
+            _ => return None,
+        })
     }
 
     fn known(&self, name: &str, of: &Type) -> Option<(Type, String)> {

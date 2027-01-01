@@ -87,6 +87,14 @@ class bytes:
     def __add__(self, other: bytes) -> bytes:
         return bytes(str_add(self.held, other.held))
 
+    @inner
+    def add_3(self, b: bytes, c: bytes) -> bytes:
+        return bytes(str_add_3(self.held, b.held, c.held))
+
+    @inner
+    def add_4(self, b: bytes, c: bytes, d: bytes) -> bytes:
+        return bytes(str_add_4(self.held, b.held, c.held, d.held))
+
     def __mul__(self, count: int) -> bytes:
         return bytes(str_times(self.held, count))
 

@@ -42,6 +42,16 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn stmt(&mut self, stmt: &'a ast::Stmt) -> Checked<Vec<StmtKind>> {
+        let asking = self.world.asking;
+        if self.scope.unit == 0 && stmt.span.file == 0 {
+            self.world.asking = Some(stmt.span);
+        }
+        let made = self.stmt_asked(stmt);
+        self.world.asking = asking;
+        made
+    }
+
+    fn stmt_asked(&mut self, stmt: &'a ast::Stmt) -> Checked<Vec<StmtKind>> {
         match &stmt.kind {
             Ast::Assign(..) | Ast::Annotated { .. } | Ast::Augmented(..) => self.store(stmt),
             Ast::If { .. } | Ast::While(..) | Ast::For { .. } => self.branch(stmt),

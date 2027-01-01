@@ -1,8 +1,8 @@
 use crate::casing::{capitalized, folded, is_title, swapped, titled};
 use crate::copy::copy;
+use crate::digits::{Place, count};
 use crate::letters::{decimal, is_digit, is_letter, is_numeric, is_word};
 use crate::marks::is_name;
-use crate::numbers::Digits;
 use crate::seek;
 use crate::state::{HEADER, State, Str, Text, out_of_memory, tt_alloc};
 use crate::text::is_printable;
@@ -328,14 +328,12 @@ unsafe extern "C" fn tt_str_extend(state: &mut State, place: &mut Str, more: Tex
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_put_digits(_state: &mut State, into: Text, at: i64, value: i64) -> i64 {
-    let digits = Digits::of(value.unsigned_abs());
-    let is_below = value < 0;
-    unsafe {
-        let start = into.start.add(size(at)).cast_mut();
-        if is_below {
-            start.write(b'-');
-        }
-        copy(start.add(usize::from(is_below)), digits.bytes());
+    let number = value.unsigned_abs();
+    let start = into.start.wrapping_add(size(at)).cast_mut();
+    let mut place = unsafe { Place::at(start) };
+    if value < 0 {
+        place.byte(b'-');
     }
-    signed(digits.bytes().len() + usize::from(is_below))
+    place.digits(number, count(number));
+    place.since(start)
 }

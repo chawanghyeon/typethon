@@ -1146,6 +1146,7 @@ ui/collections/min_max_keyword.py
 ui/collections/reversed_set_of_tuples.py
 ui/collections/set_compare_list.py
 ui/collections/set_given_for_frozenset.py
+ui/collections/set_of_lists.py
 ui/collections/set_or_list.py
 ui/collections/set_remove_missing_type.py
 ui/collections/set_symmetric_difference_two.py

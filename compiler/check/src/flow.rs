@@ -135,6 +135,21 @@ fn is_nested(stmt: &Stmt) -> bool {
     matches!(stmt.kind, StmtKind::Function(_) | StmtKind::Global(_))
 }
 
+pub(crate) fn only_called(exprs: &Exprs, body: &[Stmt], name: &Name) -> bool {
+    let (mut is_plain, mut others) = (true, 0);
+    each_stmt(body, &mut |stmt| {
+        is_plain &= !is_nested(stmt)
+            && !matches!(stmt.kind, StmtKind::Match(..) | StmtKind::Try(_) | StmtKind::With { .. });
+    });
+    each_expr(exprs, body, &mut |id| match &exprs[id].kind {
+        ExprKind::Name(known) if known == name => others += 1,
+        ExprKind::Call(call) if name_of(exprs, call.callee) == Some(name) => others -= 1,
+        ExprKind::Lambda(..) => is_plain = false,
+        _ => {}
+    });
+    is_plain && others == 1
+}
+
 pub(crate) fn unread(exprs: &Exprs, body: &[Stmt]) -> BTreeSet<Name> {
     let (mut set, mut is_plain) = (Vec::new(), true);
     let mut read = BTreeSet::new();
