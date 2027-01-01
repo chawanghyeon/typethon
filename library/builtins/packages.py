@@ -100,6 +100,12 @@ def py_of_float(value: float) -> int: ...
 def py_of_str(value: str) -> int: ...
 
 
+def py_of_bytes(value: str) -> int: ...
+
+
+def py_bytes(of: int) -> str: ...
+
+
 def py_of_many(kind: int, items: Raw[PackageObject], count: int) -> int: ...
 
 
@@ -559,6 +565,10 @@ def package_of_str(value: str) -> PackageObject:
     return package(py_of_str(value))
 
 
+def package_of_bytes(value: bytes) -> PackageObject:
+    return package(py_of_bytes(value.held))
+
+
 def package_of_parts(kind: int, parts: list[PackageObject]) -> PackageObject:
     return package(py_of_many(kind, parts.items, parts.size))
 
@@ -651,6 +661,12 @@ def str_of_package(of: PackageObject, wanted: str) -> str:
     return py_text(of.at)
 
 
+def bytes_of_package(of: PackageObject, wanted: str) -> bytes:
+    if py_kind(of.at) != 10:
+        not_expected(of, wanted)
+    return bytes(py_bytes(of.at))
+
+
 def package_rows(of: PackageObject, kind: int, wanted: str) -> list[PackageObject]:
     if py_kind(of.at) != kind:
         not_expected(of, wanted)
@@ -690,10 +706,10 @@ def set_of_package[T](of: PackageObject, wanted: str) -> set[T]:
 
 
 def frozenset_of_package[T](of: PackageObject, wanted: str) -> frozenset[T]:
-    rows: list[T] = []
+    rows: set[T] = set()
     for item in package_rows(of, FROZENSET, wanted):
-        rows.append(raw_typed(item, rows))
-    return frozenset(rows)
+        rows.add(raw_typed(item, rows))
+    return frozen(rows)
 
 
 def dict_of_package[K, V](of: PackageObject, wanted: str) -> dict[K, V]:

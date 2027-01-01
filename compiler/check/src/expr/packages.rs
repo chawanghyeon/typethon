@@ -25,6 +25,8 @@ fn of_scalar(of: &Type) -> Option<(Helper, Helper, i64)> {
 
 const ANYTHING: (Helper, Helper, i64) = (functions::PACKAGE_OF_ANY, functions::ANY_OF_PACKAGE, 14);
 
+const OCTETS: (Helper, Helper, i64) = (functions::PACKAGE_OF_BYTES, functions::BYTES_OF_PACKAGE, 10);
+
 const HOLDERS: [(&str, Helper, Helper, i64); 5] = [
     (classes::LIST, functions::PACKAGE_OF_LIST, functions::LIST_OF_PACKAGE, LIST),
     (classes::TUPLE, functions::PACKAGE_OF_MANY, functions::MANY_OF_PACKAGE, TUPLE),
@@ -57,6 +59,9 @@ impl FnCx<'_, '_> {
     }
 
     fn plain_border(&self, of: &Type) -> Option<(Helper, Helper, i64)> {
+        if self.world.args_as(of, classes::BYTES).is_some() {
+            return Some(OCTETS);
+        }
         if self.world.is_any(of) { Some(ANYTHING) } else { of_scalar(of) }
     }
 
@@ -305,7 +310,7 @@ impl FnCx<'_, '_> {
         let (of, span) = (self.of(made), self.tree[made].span);
         let text = format!("a Python package cannot be given {of}");
         let help = Fix::help(
-            "give it numbers, texts, None, or a list, tuple, dict or set of them, or an object that a package made",
+            "give it numbers, texts, bytes, None, or a list, tuple, dict or set of them, or an object that a package made",
         );
         self.fail_with(Code::InvalidArgumentType, span, text, help)
     }

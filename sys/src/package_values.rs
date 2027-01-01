@@ -16,6 +16,7 @@ const TUPLE: i64 = 6;
 const DICT: i64 = 7;
 const SET: i64 = 8;
 const FROZENSET: i64 = 9;
+const BYTES: i64 = 10;
 const BIG: i64 = 11;
 const BROKEN_TEXT: i64 = 12;
 const COUNTS: i64 = 13;
@@ -55,6 +56,7 @@ fn holder(of: Object) -> i64 {
         (&raw mut py::PyDict_Type, DICT),
         (&raw mut py::PySet_Type, SET),
         (&raw mut py::PyFrozenSet_Type, FROZENSET),
+        (&raw mut py::PyBytes_Type, BYTES),
     ];
     let known = classes.iter().find(|(class, _)| py::is_a(of, *class));
     let counts = || if unsafe { py::PyIndex_Check(of) } != 0 { COUNTS } else { OTHER };
@@ -109,6 +111,20 @@ unsafe extern "C" fn tt_py_of_float(_: *mut State, value: f64) -> Object {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_py_of_str(_: *mut State, start: *const u8, long: usize) -> Object {
     text_made(Text { start, long })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_of_bytes(_: *mut State, start: *const u8, long: usize) -> Object {
+    unsafe { py::PyBytes_FromStringAndSize(start.cast(), long.cast_signed()) }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_bytes(state: &mut State, of: Object) -> Str {
+    let (mut start, mut long) = (std::ptr::null_mut(), 0);
+    unsafe {
+        py::PyBytes_AsStringAndSize(of, &raw mut start, &raw mut long);
+        Str::held(state, std::slice::from_raw_parts(start.cast(), long.unsigned_abs()))
+    }
 }
 
 #[unsafe(no_mangle)]

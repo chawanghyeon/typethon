@@ -96,6 +96,8 @@ unsafe extern "C" {
     pub(crate) fn PyFloat_AsDouble(of: Object) -> f64;
     pub(crate) fn PyFloat_FromDouble(value: f64) -> Object;
     pub(crate) fn PyBool_FromLong(value: c_long) -> Object;
+    pub(crate) fn PyBytes_AsStringAndSize(of: Object, start: *mut *mut c_char, size: *mut isize) -> c_int;
+    pub(crate) fn PyBytes_FromStringAndSize(start: *const c_char, size: isize) -> Object;
     pub(crate) fn PyUnicode_AsUTF8AndSize(of: Object, size: *mut isize) -> *const c_char;
     pub(crate) fn PyUnicode_FromStringAndSize(start: *const c_char, size: isize) -> Object;
     pub(crate) fn PyUnicode_InternFromString(text: *const c_char) -> Object;
@@ -201,6 +203,7 @@ unsafe extern "C" {
     pub(crate) static mut PyTuple_Type: c_void;
     pub(crate) static mut PyDict_Type: c_void;
     pub(crate) static mut PySet_Type: c_void;
+    pub(crate) static mut PyBytes_Type: c_void;
     pub(crate) static mut PyFrozenSet_Type: c_void;
     pub(crate) static mut PyLong_Type: c_void;
     pub(crate) static mut PyFloat_Type: c_void;

@@ -1,0 +1,13 @@
+import bytes_cross as m
+
+for data in [b"", b"a", b"\xff", b"\x00\x00", "é한".encode(), bytes(range(256))]:
+    print(m.flipped(data), m.flipped(m.flipped(data)) == data, m.packed(data))
+for one in [None, "x", b"x", b"\x80\xff", ""]:
+    print(m.either(one))
+print(m.joined([b"a", b"", b"\xfe"], {b"k": 2, b"\x00": 3}))
+print(sorted(m.common(frozenset([1, 2, 3]), frozenset([2, 3, 4]))), m.common(frozenset(), frozenset()))
+print(m.chunks(b"abcdefg", 3))
+p = m.Packet(b"\x01\x02", frozenset(["t"]))
+print(p.body, p.tags, p.sized(), m.Packet(b"z").tags)
+p.body = b"longer"
+print(p.body, p.sized())

@@ -143,7 +143,9 @@ impl World<'_> {
         match found_in(&LACKING, root) {
             Some(why) => self.error(Code::UnresolvedImport, span, format!("typethon has no `{root}`: {why}")),
             None => {
-                let help = Fix::help("`typethon explain unresolved-import` lists the modules it has");
+                let help = Fix::help(
+                    "a program holds no Python; to call a package of Python, build this file with `--module` and import it from Python",
+                );
                 let text = format!("typethon has no module `{module}`");
                 self.error_with(Code::UnresolvedImport, span, text, help);
             }

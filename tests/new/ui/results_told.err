@@ -3,7 +3,7 @@ error[unresolved-import]: typethon has no module `json`
   |
 2 | import json
   | ^^^^^^^^^^^
-  = help: `typethon explain unresolved-import` lists the modules it has
+  = help: a program holds no Python; to call a package of Python, build this file with `--module` and import it from Python
 
 error[missing-annotation]: function `fetch` needs a return annotation
  --> results_told.py:6:1

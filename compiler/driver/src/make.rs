@@ -124,7 +124,7 @@ pub fn build(home: &Home, checked: &Checked, out: &Path, kind: Kind) -> io::Resu
     let missing = if kind == Kind::Module { checked.program.offered.left.clone() } else { Vec::new() };
     if !missing.is_empty() {
         let text = format!(
-            "Python cannot be given `{}` yet: a module offers functions and plain classes whose parameters, results and fields are numbers, texts, `None`, such classes, or lists, tuples, dicts and sets of them; start the name of any other with `_`",
+            "Python cannot be given `{}` yet: a module offers functions, generators, `async` functions, classes, enums, named tuples and exceptions whose parameters, results and fields are numbers, texts, `bytes`, `None`, `Any`, functions, such classes, or lists, tuples, dicts and sets of them; start the name of any other with `_`",
             missing.join("`, `")
         );
         return Err(io::Error::other(text));
