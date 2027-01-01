@@ -147,7 +147,7 @@ impl FuncOut<'_, '_> {
         } else if !is_same {
             self.moved(&room, &from, member);
         }
-        self.add(&format!("store ptr @info{}, ptr {into}", class.0));
+        self.add(&format!("store ptr {}, ptr {into}", self.out.kinds.info(class)));
         let data = self.line(&format!("getelementptr {PAIR}, ptr {into}, i32 0, i32 1"));
         self.add(&format!("store ptr {room}, ptr {data}"));
     }

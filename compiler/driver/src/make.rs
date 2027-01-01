@@ -1,15 +1,19 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::thread;
 
 use codegen::{Entry, Unit, chooser, emit};
 use store::{Store, key};
 
 use crate::joined::joined;
+use crate::units::units;
 use crate::{Checked, Home, Kind};
 
 const OPTIONS: [&str; 5] =
     ["-fPIC", "-Wno-override-module", "-mllvm", "-enable-machine-outliner=never", "-c"];
+const WORKERS: usize = 4;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Effort {
@@ -63,6 +67,28 @@ fn object(store: &Store, code: &str, effort: Effort) -> io::Result<PathBuf> {
     store.keep(&name)
 }
 
+fn objects(store: &Store, codes: &[String]) -> io::Result<Vec<PathBuf>> {
+    let next = AtomicUsize::new(0);
+    let worker = || {
+        let mut made = Vec::new();
+        while let Some((at, code)) =
+            Some(next.fetch_add(1, Relaxed)).and_then(|at| Some((at, codes.get(at)?)))
+        {
+            made.push((at, object(store, code, Effort::Shipped)?));
+        }
+        Ok::<_, io::Error>(made)
+    };
+    let mut made = thread::scope(|scope| {
+        let workers: Vec<_> = (0..codes.len().min(WORKERS)).map(|_| scope.spawn(worker)).collect();
+        let lost = |_| Err(io::Error::other("a worker ended early"));
+        let done = workers.into_iter().map(|worker| worker.join().unwrap_or_else(lost));
+        done.collect::<io::Result<Vec<_>>>()
+    })?
+    .concat();
+    made.sort();
+    Ok(made.into_iter().map(|(_, path)| path).collect())
+}
+
 fn link(home: &Home, objects: &[PathBuf], out: &Path, kind: Kind) -> io::Result<()> {
     let mut command = Command::new(compiler());
     command.args(objects).arg(&home.runtime).arg("-o").arg(out);
@@ -92,8 +118,7 @@ pub fn build(home: &Home, checked: &Checked, out: &Path, kind: Kind) -> io::Resu
     let file = out.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
     let name = file.split('.').next().unwrap_or_default().to_owned();
     let entry = if kind == Kind::Program { Entry::Main } else { Entry::Module(&name) };
-    let made = object(&store, &emit(&unit(checked), &entry), Effort::Shipped)?;
-    link(home, &[made], out, kind)
+    link(home, &objects(&store, &units(emit(&unit(checked), &entry)))?, out, kind)
 }
 
 pub fn build_together(home: &Home, programs: &[&Checked], out: &Path, effort: Effort) -> io::Result<()> {

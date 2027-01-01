@@ -1,3 +1,5 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use resolve::{Bound, Load};
 use types::syntax::diagnostics::{Span, large, small};
 use types::syntax::{self as ast, ExprKind, Name, StmtKind};
@@ -179,10 +181,34 @@ impl<'a> World<'a> {
         });
     }
 
+    fn symbol(&mut self, key: &Key, name: &str) -> Name {
+        let listed = |all: &[Type]| all.iter().map(|one| format!("{one} ")).collect::<String>();
+        let owner = |owner: &FuncId| self.funcs[large(owner.0)].symbol.clone();
+        let about = match key {
+            Key::Function { unit, args, .. } => format!("{unit} {}", listed(args)),
+            Key::Method { owner, args, .. } => format!("{}.{}", self.classes[*owner].name, listed(args)),
+            Key::Derived(how, of) => format!("{how:?} {of}"),
+            Key::Nested { owner: around, kinds, .. } => format!("{}.{}", owner(around), listed(kinds)),
+            Key::Adapter { owner: around, class } => {
+                format!("{} {}", owner(around), self.classes[*class].name)
+            }
+        };
+        let mut hasher = DefaultHasher::new();
+        about.hash(&mut hasher);
+        let mut mark = hasher.finish();
+        loop {
+            let symbol = Name::from(format!("{name}.{mark:x}"));
+            if self.symbols.insert(symbol.clone()) {
+                return symbol;
+            }
+            mark = mark.wrapping_add(1);
+        }
+    }
+
     pub(crate) fn push(&mut self, key: Key, mut func: Func<'a>) -> FuncId {
         let id = FuncId(small(self.funcs.len()));
         func.asked = self.asking;
-        func.symbol = Name::from(format!("{}.{}", func.name, id.0));
+        func.symbol = self.symbol(&key, &func.name);
         self.made.insert(key, id);
         self.funcs.push(func);
         id

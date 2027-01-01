@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-struct Item<'a> {
+pub(crate) struct Item<'a> {
     program: usize,
-    between: Vec<&'a str>,
-    names: Vec<&'a str>,
-    at: Vec<usize>,
+    pub(crate) between: Vec<&'a str>,
+    pub(crate) names: Vec<&'a str>,
+    pub(crate) at: Vec<usize>,
 }
 
 fn items(text: &str) -> Vec<&str> {
@@ -62,7 +62,7 @@ impl<'a> Item<'a> {
     }
 }
 
-fn read<'a>((program, text): (usize, &'a str), whole: &mut Vec<Item<'a>>) {
+pub(crate) fn read<'a>((program, text): (usize, &'a str), whole: &mut Vec<Item<'a>>) {
     let start = whole.len();
     whole.extend(items(text).into_iter().map(|item| Item::read(program, item)));
     let own = whole.iter().enumerate().skip(start).filter(|(_, item)| item.is_own());

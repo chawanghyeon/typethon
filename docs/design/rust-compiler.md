@@ -30,7 +30,7 @@ Each cause of today's slowness has one answer, and none of them is added later:
 | each program analyses its libraries again | a library is checked and compiled once and stored, as rustc's `rlib`; a generic function is stored as checked MIR |
 | the compiler runs in Python | Rust, with trees in arenas named by numbers |
 | each program compiles the text of the runtime | the runtime is compiled once and linked |
-| a changed line compiles everything again | results are stored for each function; callers read only its signature |
+| a changed line compiles everything again | the code of a long program is cut into units stored apart; a caller reads only the signature of what it calls |
 | the tests start one compiler for each program | one process checks all programs, and each test covers one rule |
 
 A stage is not done while it misses its times. The times are measured at every stage and written here.
@@ -49,7 +49,7 @@ One Cargo workspace. A crate uses only the crates named beside it; `cargo xtask 
 | `compiler/mir` | the control-flow form, its construction and passes | types |
 | `compiler/borrow` | ownership and borrows over that form | mir |
 | `compiler/codegen` | machine code from that form | mir |
-| `compiler/store` | checked libraries and the results of each function, kept on disk | types, mir |
+| `compiler/store` | the machine code of each unit, kept on disk | types, mir |
 | `compiler/driver` | runs the stages in order | all above |
 | `compiler/cli` | the command line | driver |
 | `sys` | the system, the border to Python, cryptography; linked into programs | nothing |
@@ -95,13 +95,18 @@ The time from an edit to its answer is a limit like the others: `cargo xtask che
 
 A stage starts when the one before it meets every point.
 
+The Python compiler is read for what programs need, and never copied: each part is designed again for the structure of this page. A difference
+from it is judged by the seven rules and by what CPython prints, not by what it did.
+
 1. **The frame.** The workspace, the crates with their borders, every limit with a test that breaks it and is refused, and the hook. The
    Python compiler is frozen: only wrong results and memory errors are fixed.
 2. **The smallest language.** Functions, `int`, `float`, `bool`, `if`, loops, `print`, a program and a module that Python imports. The way to
    machine code is chosen by its measured build and run time.
 3. **The language.** Classes, `T | None`, unions, enums, `match`, ownership, borrows, generics, exceptions, generators, closures, `async`, and
-   lists, dicts, sets and texts in `library/`. Errors and `--fix` as today: a program of `tests/ui` passes when the same codes stand at the same
-   places and `--fix` leaves the same program. The wording of a message may differ, because it makes no program safer or faster.
+   lists, dicts, sets and texts in `library/`. Errors need not be those of the older compiler: a program of `tests/ui` that is accepted must print what
+   CPython prints, and one that is refused must break one of the seven rules, with an error that names the place and the cause, and with a fix,
+   where it has one, whose program compiles and prints what CPython prints. The user decided this on 2027-01-01, because the design of this
+   compiler refuses less and finds other causes, and matching old errors makes no program safer or faster.
 4. **Python packages.** A module calls installed packages such as numpy, and checks each value that comes back.
 5. **Libraries.** The standard modules that today's compiler has, in `library/`, the ones most programs use first. Writing code from a class, as
    pydantic and FastAPI need, changes the language: its design with examples goes under Questions, and the user decides before it is built.
@@ -196,7 +201,23 @@ time of its own build past the limit.
   that is inlined costs no allocation and the compiler writes no state machine of its own. Closing one resumes it with a mark, and its cleanup runs.
 - **Maps and sets are ordered**, so one program gives one text at every run. rustc bans the order of a hash map for the same reason. Before this,
   the kept objects never fitted and every check compiled all programs again: 10.9 s, now 4 s.
-- **The object of a program is kept by a hash of its LLVM text**, the options and the compiler, as `ccache` does.
+- **The object of a unit is kept by a hash of its LLVM text**, the options and the compiler, as `ccache` does. A program of less than 700 kB of
+  text is one unit. A longer one is cut as rustc cuts a crate into codegen units: module values and tables, the functions of the
+  library, and the functions of the program in finer units. A function of less than 9 kB stands in each unit that calls it, as Rust's
+  `#[inline]` ones do. With 1.5 kB `sort` and `matrix` took 1.5 times as long when cut; with 9 kB the five benchmarks that had slowed run as before.
+  After an edit of one function, a program of 1,000 lines that holds functions of every kind takes 0.35 to 0.5 s to build, and 1 to 1.3 s where a
+  long function shares the unit; whole it took 2.7 s. The name of a function, a type or a table comes from a hash of what it is and not from a count, and
+  the lines of tracebacks stand apart, so an edit leaves the text of every other unit as it was. Four compile at a time.
+- **Checking is not stored.** 1,000 lines take 0.03 s to check, less than reading and proving a stored result would save.
+- **Programs of the tests are joined into one text**, 16 at a time, where each definition they share stands once. Two definitions are the same
+  when they and all they name are the same, found by splitting classes of equal ones until nothing splits, as an automaton is made minimal.
+- **The table of a class holds only the methods that are called through a base**, each at the lowest place free in every class that has it, as
+  selector colouring does. One numbering for the whole program made each table as long as all such methods together.
+- **A part of an object is lent as an address, `To(T)`**, so a name that stands for a stored value, or a result `borrow[T | None]`, copies nothing.
+- **A field that is only read by a call is read in place**, without counting a holder, when no parameter of the call changes anything and none of
+  its arguments can run code of the program that reaches the field. A shared value moves at its last use, as in Swift and Perceus.
+- **A parameter that is `inout` is `noalias`**, as `&mut` is in Rust, because the borrow checker proved that no other name reaches it.
+- **Benchmarks are measured with the release build of the compiler** and programs of `-O2`, as they are shipped.
 - **The objects take at most 256 MiB**, trimmed once when the store opens, the ones unused longest first. With 64 MiB the
   programs of one check pushed each other out, and a commit check took 18 s in place of 6 s.
 - **The values of a `Literal` and a `NewType` are known to the checker alone** and are taken off before MIR, as rustc erases

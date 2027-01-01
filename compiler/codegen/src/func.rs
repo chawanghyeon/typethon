@@ -13,6 +13,7 @@ pub(crate) struct FuncOut<'o, 'a> {
     pub(crate) body: &'o Body,
     pub(crate) code: String,
     made: usize,
+    places: usize,
 }
 
 const LONG: usize = 1000;
@@ -26,7 +27,7 @@ fn effort(body: &Body) -> &'static str {
 
 impl<'o, 'a> FuncOut<'o, 'a> {
     pub(crate) fn new(out: &'o mut Out<'a>, body: &'o Body) -> Self {
-        Self { out, body, code: String::new(), made: 0 }
+        Self { out, body, code: String::new(), made: 0, places: 0 }
     }
 
     pub(crate) fn whole(mut self, is_recursive: bool) -> String {
@@ -164,7 +165,7 @@ impl<'o, 'a> FuncOut<'o, 'a> {
             && program.starts == Some(self.body.id)
             && program.values[*at].start.is_none()
         {
-            self.add(&format!("store i1 true, ptr @made{at}"));
+            self.add(&format!("store i1 true, ptr @made.{}", self.out.values[*at]));
         }
     }
 
@@ -256,15 +257,15 @@ impl<'o, 'a> FuncOut<'o, 'a> {
         let path = sources.0.get(large(span.file)).map_or("", |s| s.path.as_str());
         let name: Name = self.out.signature(self.body.id).name.clone();
         let (file, func) = (self.out.texts.name(path), self.out.texts.name(&name));
-        let at = self.out.places;
-        self.out.places += 1;
+        let place = format!("@\"place.{}.{}\"", self.out.signature(self.body.id).symbol, self.places);
+        self.places += 1;
         let _ = writeln!(
             self.out.constants,
-            "@place{at} = private unnamed_addr constant {{ ptr, i64, ptr, i64, i64 }} {{ ptr {file}, i64 {}, ptr {func}, i64 {}, i64 {} }}",
+            "{place} = private unnamed_addr constant {{ ptr, i64, ptr, i64, i64 }} {{ ptr {file}, i64 {}, ptr {func}, i64 {}, i64 {} }}",
             path.len(),
             name.len(),
             sources.line(span)
         );
-        format!("@place{at}")
+        place
     }
 }

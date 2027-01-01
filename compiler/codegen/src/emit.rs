@@ -10,6 +10,7 @@ use crate::borders;
 use crate::func::FuncOut;
 use crate::glue::Glue;
 use crate::kinds::{Kinds, Texts};
+use crate::marks::Marks;
 use crate::recursion::recursive;
 use crate::shared::TEXTS;
 
@@ -31,9 +32,10 @@ pub(crate) struct Out<'a> {
     pub(crate) texts: Texts,
     pub(crate) constants: String,
     pub(crate) declared: BTreeMap<String, String>,
-    pub(crate) places: usize,
+    pub(crate) values: Vec<String>,
     pub(crate) deep_frames: bool,
-    pub(crate) glued: BTreeMap<(Glue, Type), usize>,
+    pub(crate) glued: BTreeMap<(Glue, Type), String>,
+    pub(crate) marks: Marks,
     pub(crate) waiting: Vec<(Glue, Type)>,
     written: BTreeSet<FuncId>,
 }
@@ -49,16 +51,18 @@ declare double @llvm.copysign.f64(double, double)
 ";
 
 pub fn emit(unit: &Unit, entry: &Entry) -> String {
+    let mut marks = Marks::default();
     let mut out = Out {
         unit,
         kinds: Kinds::new(&unit.program.classes),
         texts: Texts::new(),
         constants: String::new(),
         declared: BTreeMap::new(),
-        places: 0,
+        values: unit.program.values.iter().map(|value| marks.mark(&value.name)).collect(),
         deep_frames: false,
         written: unit.bodies.iter().map(|body| body.id).collect(),
         glued: BTreeMap::new(),
+        marks: Marks::default(),
         waiting: Vec::new(),
     };
     let recursive = recursive(unit);
@@ -72,7 +76,7 @@ pub fn emit(unit: &Unit, entry: &Entry) -> String {
         Entry::Named(name) => borders::main(&mut out, name),
         Entry::Module(name) => borders::module(&mut out, name),
     });
-    out.values();
+    out.globals();
     code.push_str(&out.infos());
     code.push_str(&out.glues());
     let mut whole = format!("{STATE}{TEXTS}{DECLARED}{}{}", out.frames(), out.kinds.declared());
@@ -117,15 +121,15 @@ impl<'a> Out<'a> {
         format!("@\"{}\"", self.signature(id).symbol)
     }
 
-    fn values(&mut self) {
-        for (at, value) in self.unit.program.values.iter().enumerate() {
+    fn globals(&mut self) {
+        for (value, mark) in self.unit.program.values.iter().zip(&self.values) {
             let is_plain = |start: &&Literal| crate::kinds::literal_kind(start) == value.kind;
             let start = value.start.as_ref().filter(is_plain);
             let start = start.map_or("zeroinitializer".to_owned(), |start| self.texts.literal(start));
             let held = self.kinds.held(&value.kind);
-            let _ = writeln!(self.constants, "@value{at} = internal global {held} {start}");
+            let _ = writeln!(self.constants, "@value.{mark} = internal global {held} {start}");
             if value.start.is_none() {
-                let _ = writeln!(self.constants, "@made{at} = internal global i1 false");
+                let _ = writeln!(self.constants, "@made.{mark} = internal global i1 false");
             }
         }
     }

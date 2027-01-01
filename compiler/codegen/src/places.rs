@@ -9,7 +9,7 @@ impl FuncOut<'_, '_> {
     pub(crate) fn address(&mut self, place: &Place) -> String {
         let mut at = match place.root {
             Root::Local(local) => format!("%l{}", local.0),
-            Root::Global(at) => format!("@value{at}"),
+            Root::Global(at) => format!("@value.{}", self.out.values[at]),
         };
         let (mut info, mut opens) = (String::new(), false);
         let mut so_far = Place { root: place.root, path: Vec::new() };
@@ -211,7 +211,7 @@ impl FuncOut<'_, '_> {
         let classes = self.out.kinds.classes;
         let name = classes[class].name.clone();
         let bare = classes.bare(&Type::Class(class, name));
-        self.add(&format!("store ptr @info{}, ptr {at}", class.0));
+        self.add(&format!("store ptr {}, ptr {at}", self.out.kinds.info(class)));
         let room = self.kept_at(operand, &bare);
         let data = self.line(&format!("getelementptr {PAIR}, ptr {at}, i32 0, i32 1"));
         self.add(&format!("store ptr {room}, ptr {data}"));
@@ -230,7 +230,7 @@ impl FuncOut<'_, '_> {
     }
 
     pub(crate) fn is_class(&mut self, info: &str, class: ClassId) -> String {
-        self.line(&format!("call i1 @is_class(ptr {info}, ptr @info{})", class.0))
+        self.line(&format!("call i1 @is_class(ptr {info}, ptr {})", self.out.kinds.info(class)))
     }
 
     pub(crate) fn raised_class(&mut self, classes: &[ClassId]) -> String {

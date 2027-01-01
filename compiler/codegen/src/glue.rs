@@ -64,13 +64,12 @@ fn opened_box(slot: usize, parts: &mut Parts) -> (String, String, String) {
 
 impl Out<'_> {
     pub(crate) fn glue(&mut self, how: Glue, of: &Type) -> String {
-        let next = self.glued.len();
-        let at = *self.glued.entry((how, of.clone())).or_insert_with(|| {
+        let at = self.glued.entry((how, of.clone())).or_insert_with(|| {
             self.waiting.push((how, of.clone()));
-            next
+            self.marks.mark(&format!("{how:?} {of}"))
         });
         format!(
-            "@{}{at}",
+            "@{}.{at}",
             match how {
                 Glue::Drop => "drop",
                 Glue::Deep => "deep",
@@ -242,7 +241,7 @@ impl Out<'_> {
             parts.add(&format!("store i64 {tag}, ptr %to"));
             into = parts.line(&format!("getelementptr {held}, ptr %to, i32 0, i32 1"));
         }
-        let numbers: Vec<usize> = all.iter().map(|one| self.kinds.number(one)).collect();
+        let numbers: Vec<u64> = all.iter().map(|one| self.kinds.number(one)).collect();
         let arms: Vec<String> = numbers.iter().map(|n| format!("i64 {n}, label %m{n}")).collect();
         parts.add(&format!("switch i64 {tag}, label %rest [ {} ]", arms.join(" ")));
         for (one, number) in all.iter().zip(numbers) {
@@ -294,7 +293,7 @@ impl Out<'_> {
             let id = ClassId(mir::types::syntax::diagnostics::small(at));
             let bare = Type::Bare(id, class.name.clone());
             let of = if class.is_open { bare } else { Type::Class(id, class.name.clone()) };
-            let base = class.base.map_or("null".to_owned(), |base| format!("@info{}", base.0));
+            let base = class.base.map_or("null".to_owned(), |base| self.kinds.info(base));
             let shows = class.shows.map_or("null".to_owned(), |shows| self.symbol(shows));
             let (drops, copies) = (self.glue(Glue::Drop, &of), self.glue(Glue::Copy, &of));
             let name = self.texts.name(&class.name);
@@ -306,7 +305,8 @@ impl Out<'_> {
             let kinds: Vec<&str> = slots.iter().map(|s| s.split(' ').next().unwrap_or("")).collect();
             let _ = writeln!(
                 out,
-                "@info{at} = internal constant {{ {} }} {{ {} }}",
+                "{} = internal constant {{ {} }} {{ {} }}",
+                self.kinds.info(id),
                 kinds.join(", "),
                 slots.join(", ")
             );

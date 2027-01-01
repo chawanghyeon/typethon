@@ -1,41 +1,44 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt::Write;
-use std::hash::{DefaultHasher, Hash, Hasher};
 
 use mir::types::syntax::Literal;
-use mir::types::{Classes, Type};
+use mir::types::syntax::diagnostics::large;
+use mir::types::{ClassId, Classes, Type};
 
+use crate::marks::Marks;
 use crate::tables::Tables;
 
 pub(crate) const TEXT: &str = "{ ptr, i64 }";
 pub(crate) const PAIR: &str = "{ ptr, ptr }";
+const PLAIN: u64 = 5;
 const NUMBERS: u64 = 4000;
 
 pub(crate) struct Kinds<'a> {
     pub(crate) classes: &'a Classes,
     pub(crate) tables: Tables,
-    numbers: BTreeMap<Type, usize>,
-    taken: BTreeSet<usize>,
+    numbers: BTreeMap<Type, u64>,
+    taken: Marks,
+    infos: Vec<String>,
 }
 
 impl<'a> Kinds<'a> {
     pub(crate) fn new(classes: &'a Classes) -> Self {
         let first = [Type::None, Type::Int, Type::Float, Type::Bool, Type::Str];
-        let numbers: BTreeMap<Type, usize> = first.into_iter().enumerate().map(|(at, of)| (of, at)).collect();
-        let taken = numbers.values().copied().collect();
-        Self { classes, tables: Tables::new(classes), numbers, taken }
+        let numbers: BTreeMap<Type, u64> = first.into_iter().zip(0..).collect();
+        let mut marks = Marks::default();
+        let infos = classes.0.iter().map(|class| marks.mark(&class.name)).collect();
+        Self { classes, tables: Tables::new(classes), numbers, taken: Marks::default(), infos }
     }
 
-    pub(crate) fn number(&mut self, of: &Type) -> usize {
+    pub(crate) fn info(&self, class: ClassId) -> String {
+        format!("@info.{}", self.infos[large(class.0)])
+    }
+
+    pub(crate) fn number(&mut self, of: &Type) -> u64 {
         if let Some(known) = self.numbers.get(of) {
             return *known;
         }
-        let mut hasher = DefaultHasher::new();
-        of.to_string().hash(&mut hasher);
-        let start = usize::try_from(hasher.finish() % NUMBERS).unwrap_or(0);
-        let is_free = |number: &usize| !self.taken.contains(number);
-        let number = (start..).find(is_free).unwrap_or(start);
-        self.taken.insert(number);
+        let number = PLAIN + self.taken.number(&of.to_string(), NUMBERS);
         self.numbers.insert(of.clone(), number);
         number
     }

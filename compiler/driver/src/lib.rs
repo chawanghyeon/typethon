@@ -3,6 +3,7 @@ mod home;
 mod joined;
 mod make;
 mod mended;
+mod units;
 
 pub use diagnostics::Applies;
 pub use front::{Checked, Kind, Refused, check_text, checked};

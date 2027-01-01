@@ -20,7 +20,7 @@ fn started(out: &Out) -> String {
 fn ended(out: &mut Out) -> String {
     let mut code = String::new();
     for (at, is_emptied) in &out.unit.program.ends.order {
-        let value = &out.unit.program.values[*at];
+        let (value, mark) = (&out.unit.program.values[*at], out.values[*at].clone());
         if (out.unit.program.starts.is_some() || value.start.is_some())
             && (value.changes || value.start.is_none())
             && out.kinds.classes.needs_drop(&value.kind)
@@ -29,11 +29,11 @@ fn ended(out: &mut Out) -> String {
             let held = out.kinds.held(&value.kind);
             let ends = if *is_emptied && value.kind.members().contains(&Type::None) {
                 format!(
-                    "  %last{at} = alloca {held}\n  %held{at} = load {held}, ptr @value{at}\n  store {held} %held{at}, ptr %last{at}\n  store i64 {}, ptr @value{at}\n  call void {glue}(ptr %last{at})\n",
+                    "  %last{at} = alloca {held}\n  %held{at} = load {held}, ptr @value.{mark}\n  store {held} %held{at}, ptr %last{at}\n  store i64 {}, ptr @value.{mark}\n  call void {glue}(ptr %last{at})\n",
                     out.kinds.number(&Type::None)
                 )
             } else {
-                format!("  call void {glue}(ptr @value{at})\n")
+                format!("  call void {glue}(ptr @value.{mark})\n")
             };
             if value.start.is_some() {
                 code.push_str(&ends);
@@ -41,7 +41,7 @@ fn ended(out: &mut Out) -> String {
             }
             let _ = write!(
                 code,
-                "  %is{at} = load i1, ptr @made{at}\n  br i1 %is{at}, label %ends{at}, label %kept{at}\nends{at}:\n{ends}  br label %kept{at}\nkept{at}:\n"
+                "  %is{at} = load i1, ptr @made.{mark}\n  br i1 %is{at}, label %ends{at}, label %kept{at}\nends{at}:\n{ends}  br label %kept{at}\nkept{at}:\n"
             );
         }
     }

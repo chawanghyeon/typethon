@@ -164,11 +164,7 @@ impl FnCx<'_, '_> {
     }
 
     fn turned_into(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
-        let got = if self.world.has_parts && matches!(wanted, Type::Union(_)) {
-            self.told_of(made)
-        } else {
-            self.of(made)
-        };
+        let got = self.told_for(made, wanted);
         if self.is_plain_in(&got, wanted) {
             let value = self.plain(made).ok()?;
             return self.fitted(value, wanted);
@@ -183,6 +179,11 @@ impl FnCx<'_, '_> {
         }
         let inner = if matches!(got, Type::Union(_)) { made } else { self.as_member(made, &got, wanted)? };
         Some(self.add(ExprKind::Into(inner), wanted.clone(), span))
+    }
+
+    fn told_for(&self, made: ExprId, wanted: &Type) -> Type {
+        let has_parts = self.world.has_parts && self.world.erased(wanted) != *wanted;
+        if has_parts && matches!(wanted, Type::Union(_)) { self.told_of(made) } else { self.of(made) }
     }
 
     fn as_member(&mut self, made: ExprId, got: &Type, wanted: &Type) -> Option<ExprId> {
