@@ -94,7 +94,7 @@ impl FuncOut<'_, '_> {
         if let Some(Inside::Member(member)) = place.path.last()
             && self.out.kinds.classes.is_boxed(member)
         {
-            self.add(&format!("call void @tt_free(ptr @tt_state, ptr {at})"));
+            self.add(&format!("call void @give(ptr {at})"));
         }
     }
 
@@ -175,7 +175,7 @@ impl FuncOut<'_, '_> {
 
     pub(crate) fn room(&mut self, of: &Type) -> String {
         let bytes = self.out.kinds.bytes(of);
-        self.line(&format!("call ptr @tt_alloc(ptr @tt_state, i64 {bytes})"))
+        self.line(&format!("call ptr @take(i64 {bytes})"))
     }
 
     fn wrap(&mut self, member: &Type, operand: &Operand, at: &str, of: &Type) {

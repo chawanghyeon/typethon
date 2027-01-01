@@ -129,7 +129,7 @@ impl FuncOut<'_, '_> {
                 self.answered(&raw, answer, &made);
             }
             ("raw_spot", [at]) => self.answered(&raw, answer, at),
-            ("raw_free", [items]) => self.add(&format!("call void @tt_free(ptr @tt_state, ptr {items})")),
+            ("raw_free", [items]) => self.add(&format!("call void @give(ptr {items})")),
             ("raw_move", [items, to, from, count]) => self.shifted(of, (items, to), (items, from), count),
             ("raw_send", [into, to, items, from, count]) => {
                 self.shifted(of, (into, to), (items, from), count)
@@ -222,7 +222,7 @@ impl FuncOut<'_, '_> {
             }
             ("new", [room]) => {
                 let size = self.line(&format!("add i64 {room}, {HEADER}"));
-                let block = self.line(&format!("call ptr @tt_alloc(ptr @tt_state, i64 {size})"));
+                let block = self.line(&format!("call ptr @take(i64 {size})"));
                 self.add(&format!("store {{ i64, i64 }} {{ i64 1, i64 0 }}, ptr {block}"));
                 let made =
                     self.line(&format!("insertvalue {{ ptr, i64 }} {{ ptr undef, i64 0 }}, ptr {block}, 0"));
@@ -235,9 +235,7 @@ impl FuncOut<'_, '_> {
             }
             ("fill", [into, at, from, start, size]) => {
                 let (to, from) = (self.text_place(into, at), self.text_place(from, start));
-                self.add(&format!(
-                    "call void @llvm.memcpy.p0.p0.i64(ptr {to}, ptr {from}, i64 {size}, i1 false)"
-                ));
+                self.add(&format!("call void @copy_text(ptr {to}, ptr {from}, i64 {size})"));
             }
             ("part" | "end", [text, size, letters @ ..]) => {
                 let block = self.block_of(text);

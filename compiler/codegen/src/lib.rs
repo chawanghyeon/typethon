@@ -9,6 +9,7 @@ mod natives;
 mod places;
 mod ranks;
 mod recursion;
+mod shared;
 mod values;
 mod widen;
 

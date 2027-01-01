@@ -1,6 +1,7 @@
 mod bytes;
 mod casing;
 mod clock;
+mod copy;
 mod deep;
 mod formats;
 mod heap;
@@ -13,6 +14,7 @@ mod parse;
 mod python;
 mod ranks;
 mod seek;
+mod shortest;
 mod small;
 mod specs;
 mod start;

@@ -1,6 +1,8 @@
 use crate::casing::{capitalized, folded, is_title, swapped, titled};
+use crate::copy::copy;
 use crate::letters::{decimal, is_digit, is_letter, is_numeric, is_word};
 use crate::marks::is_name;
+use crate::numbers::Digits;
 use crate::seek;
 use crate::state::{HEADER, State, Str, Text, out_of_memory, tt_alloc};
 use crate::text::is_printable;
@@ -49,11 +51,16 @@ fn sought(text: Text, (start, stop): (i64, i64), found: impl Fn(&str) -> Option<
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_text_hash(_state: &mut State, text: Text) -> i64 {
     let mut hash = 0x51_7c_c1_b7_27_22_0a_95_u64 ^ u64::try_from(text.long).unwrap_or(0);
-    for part in text.bytes().chunks(8) {
-        let mut word = [0; 8];
-        word[..part.len()].copy_from_slice(part);
-        hash = (hash ^ u64::from_le_bytes(word)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    let mut add = |word: u64| {
+        hash = (hash ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         hash ^= hash >> 29;
+    };
+    let (words, rest) = text.bytes().as_chunks::<8>();
+    words.iter().for_each(|word| add(u64::from_le_bytes(*word)));
+    if !rest.is_empty() {
+        let mut word = [0; 8];
+        unsafe { copy(word.as_mut_ptr(), rest) };
+        add(u64::from_le_bytes(word));
     }
     (hash ^ (hash >> 32)).cast_signed()
 }
@@ -277,6 +284,11 @@ unsafe extern "C" fn tt_number_letter(state: &mut State, number: i64) -> Str {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_space_from(_state: &mut State, text: Text, start: i64, wanted: bool) -> i64 {
+    if text.is_ascii() {
+        let is_found = |byte: &u8| matches!(byte, 9..=13 | 28..=32) == wanted;
+        let found = text.bytes()[size(start)..].iter().position(is_found);
+        return found.map_or(signed(text.long), |at| signed(at) + start);
+    }
     let inside = &text.read()[size(start)..];
     let found = inside.char_indices().find(|(_, letter)| is_space(*letter) == wanted);
     found.map_or(signed(text.long), |(at, _)| signed(at) + start)
@@ -306,7 +318,7 @@ unsafe extern "C" fn tt_str_extend(state: &mut State, place: &mut Str, more: Tex
             place.block = grown.cast();
         }
         let end = place.block.byte_add(HEADER + place.long).cast::<u8>();
-        end.copy_from_nonoverlapping(more.start, more.long);
+        copy(end, more.bytes());
         *place.block.add(1) += signed(more.letters());
     }
     place.long = long;
@@ -315,30 +327,14 @@ unsafe extern "C" fn tt_str_extend(state: &mut State, place: &mut Str, more: Tex
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_put_digits(_state: &mut State, into: Text, at: i64, value: i64) -> i64 {
-    const PAIRS: &[u8; 200] = b"0001020304050607080910111213141516171819\
-2021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869\
-707172737475767778798081828384858687888990919293949596979899";
-    let mut left = value.unsigned_abs();
-    let mut made = [0_u8; 20];
-    let mut first = made.len();
-    loop {
-        first -= 1;
-        let pair = usize::try_from(left % 100).unwrap_or(0) * 2;
-        made[first] = PAIRS[pair + 1];
-        left /= 100;
-        if left > 0 || pair >= 20 {
-            first -= 1;
-            made[first] = PAIRS[pair];
+    let digits = Digits::of(value.unsigned_abs());
+    let is_below = value < 0;
+    unsafe {
+        let start = into.start.add(size(at)).cast_mut();
+        if is_below {
+            start.write(b'-');
         }
-        if left == 0 {
-            break;
-        }
+        copy(start.add(usize::from(is_below)), digits.bytes());
     }
-    if value < 0 {
-        first -= 1;
-        made[first] = b'-';
-    }
-    let made = &made[first..];
-    unsafe { into.start.add(size(at)).cast_mut().copy_from_nonoverlapping(made.as_ptr(), made.len()) };
-    signed(made.len())
+    signed(digits.bytes().len() + usize::from(is_below))
 }

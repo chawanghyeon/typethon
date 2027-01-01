@@ -320,6 +320,11 @@ impl<'a> Builder<'a> {
         }
     }
 
+    pub(crate) fn seen(&mut self, id: ExprId, mode: Mode) -> Option<Place> {
+        let is_read = mode == Mode::Read && self.tree[id].of.is_register();
+        if is_read { self.place(id) } else { None }
+    }
+
     pub(crate) fn lent_out(&mut self, id: ExprId) -> Operand {
         let expr = &self.tree[id];
         let place = if self.is_choice_of_places(id) {

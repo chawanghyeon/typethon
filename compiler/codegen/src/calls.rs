@@ -29,6 +29,10 @@ impl FuncOut<'_, '_> {
             all.insert(0, format!("ptr {at}"));
         }
         let made = self.line(&format!("call {whole} {target}({})", all.join(", ")));
+        if signature.result == Type::Never {
+            self.passed(block.span);
+            return self.add(&format!("br label %b{}", unwind.0));
+        }
         if whole == "i1" {
             return self.guard(&made, block, (next.0, unwind.0));
         }

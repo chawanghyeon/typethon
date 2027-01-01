@@ -164,7 +164,7 @@ impl FuncOut<'_, '_> {
             let slot = self.line(&format!("getelementptr i64, ptr {info}, i64 {slot}"));
             self.line(&format!("load {held}, ptr {slot}"))
         });
-        let room = self.line(&format!("call ptr @tt_alloc(ptr @tt_state, i64 {size})"));
+        let room = self.line(&format!("call ptr @take(i64 {size})"));
         self.add(&format!("call void {copies}(ptr {room}, ptr {data})"));
         self.add(&format!("store ptr {room}, ptr {into}"));
         let held = self.out.kinds.held(&Type::Bare(class, classes[class].name.clone()));

@@ -89,11 +89,12 @@ class dict[K, V]:
         if self.size == 0:
             return -1
         slot = spread(hash) & (self.slots - 1)
+        is_exact = raw_ranked(self.keys_at) == 3
         while True:
             at = raw_at(self.index, slot)
             if at == -1:
                 return -1
-            if at >= 0 and raw_at(self.hashes, at) == hash and raw_same(raw_at(self.keys_at, at), key):
+            if at >= 0 and (is_exact or raw_at(self.hashes, at) == hash) and raw_same(raw_at(self.keys_at, at), key):
                 return at
             slot = (slot + 1) & (self.slots - 1)
 

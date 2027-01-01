@@ -334,8 +334,9 @@ impl<'a> World<'a> {
         self.done.retain(|done| !funcs[large(done.id.0)].is_broken);
         self.drop_unused(&fails);
         let gives: Vec<_> = (0..self.funcs.len()).map(|at| self.gives_of(FuncId(small(at)))).collect();
+        let written: BTreeSet<_> = self.done.iter().map(|done| done.id).collect();
         let mut signatures = Vec::new();
-        for (func, gives) in self.funcs.iter().zip(gives) {
+        for (at, (func, gives)) in self.funcs.iter().zip(gives).enumerate() {
             signatures.push(Signature {
                 name: func.name.clone(),
                 symbol: func.symbol.clone(),
@@ -345,6 +346,7 @@ impl<'a> World<'a> {
                 lends: func.lends,
                 is_adapter: func.adapts.is_some(),
                 captured: func.captured,
+                is_native: !written.contains(&FuncId(small(at))),
                 yields: func.result.as_ref().is_some_and(|result| self.classes.is_iterator(result)),
                 gives,
             });

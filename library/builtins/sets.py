@@ -4,14 +4,17 @@ from typethon import borrow, inout, own
 
 __all__ = ["set"]
 
-EMPTY = -1
-GONE = -9223372036854775807
+EMPTY = 0
+LIVE = 1
+GONE = 2
+EXACT = 3
 
 
 class set[T]:
     def __init__(self) -> None:
         self.items: Raw[T] = raw_none()
         self.hashes: Raw[int] = raw_none()
+        self.marks: str = ""
         self.slots: int = 0
         self.fill: int = 0
         self.size: int = 0
@@ -34,6 +37,7 @@ class set[T]:
                 to = at if is_same else made.empty_slot(hash)
                 raw_put(made.items, to, raw_copy(raw_at(self.items, at)))
                 raw_put(made.hashes, to, hash)
+                raw_text_put(made.marks, to, LIVE)
         made.size = self.size
         made.fill = self.size
         return made
@@ -44,23 +48,23 @@ class set[T]:
     def clear(self: inout[Self]) -> None:
         items = self.items
         hashes = self.hashes
+        marks = self.marks
         slots = self.slots
         self.items = raw_none()
         self.hashes = raw_none()
+        self.marks = ""
         self.slots = 0
         self.fill = 0
         self.size = 0
         for at in range(slots):
-            hash = raw_at(hashes, at)
-            if hash != EMPTY and hash != GONE:
+            if raw_text_byte(marks, at) == LIVE:
                 raw_drop(items, at)
         raw_free(items)
         raw_free(hashes)
 
     @inner
     def is_live(self, at: int) -> bool:
-        hash = raw_at(self.hashes, at)
-        return hash != EMPTY and hash != GONE
+        return raw_text_byte(self.marks, at) == LIVE
 
     @inner
     def same_size(self, size: int) -> None:
@@ -86,16 +90,17 @@ class set[T]:
         first = hash & mask
         more = hash
         free = -1
+        is_exact = raw_ranked(self.items) == EXACT
         while True:
             at = first
             last = first + 9 if first + 9 <= mask else first
             while at <= last:
-                known = raw_at(self.hashes, at)
-                if known == EMPTY:
+                mark = raw_text_byte(self.marks, at)
+                if mark == EMPTY:
                     return -1 - (at if free < 0 else free)
-                if known == GONE:
+                if mark == GONE:
                     free = at
-                elif known == hash and raw_same(raw_at(self.items, at), item):
+                elif (is_exact or raw_at(self.hashes, at) == hash) and raw_same(raw_at(self.items, at), item):
                     return at
                 at += 1
             more = raw_unsigned_div(more, 32)
@@ -110,7 +115,7 @@ class set[T]:
             at = first
             last = first + 9 if first + 9 <= mask else first
             while at <= last:
-                if raw_at(self.hashes, at) == EMPTY:
+                if raw_text_byte(self.marks, at) == EMPTY:
                     return at
                 at += 1
             more = raw_unsigned_div(more, 32)
@@ -125,19 +130,22 @@ class set[T]:
             return
         items = self.items
         hashes = self.hashes
+        marks = self.marks
         before = self.slots
         self.items = raw_new(slots)
         self.hashes = raw_new(slots)
+        self.marks = raw_text_new(slots)
         self.slots = slots
         self.fill = self.size
         for at in range(slots):
-            raw_put(self.hashes, at, EMPTY)
+            raw_text_put(self.marks, at, EMPTY)
         for at in range(before):
-            hash = raw_at(hashes, at)
-            if hash != EMPTY and hash != GONE:
+            if raw_text_byte(marks, at) == LIVE:
+                hash = raw_at(hashes, at)
                 to = self.empty_slot(hash)
                 raw_send(self.items, to, items, at, 1)
                 raw_put(self.hashes, to, hash)
+                raw_text_put(self.marks, to, LIVE)
         raw_free(items)
         raw_free(hashes)
 
@@ -160,9 +168,10 @@ class set[T]:
         if found >= 0:
             return
         at = -1 - found
-        is_new = raw_at(self.hashes, at) == EMPTY
+        is_new = raw_text_byte(self.marks, at) == EMPTY
         raw_put(self.items, at, item)
         raw_put(self.hashes, at, hash)
+        raw_text_put(self.marks, at, LIVE)
         self.size += 1
         if is_new:
             self.fill += 1
@@ -171,7 +180,7 @@ class set[T]:
 
     @inner
     def take(self: inout[Self], at: int) -> T:
-        raw_put(self.hashes, at, GONE)
+        raw_text_put(self.marks, at, GONE)
         self.size -= 1
         return raw_take(self.items, at)
 
@@ -230,6 +239,7 @@ class set[T]:
             if other.is_live(at):
                 raw_put(self.items, at, raw_copy(raw_at(other.items, at)))
                 raw_put(self.hashes, at, raw_at(other.hashes, at))
+                raw_text_put(self.marks, at, LIVE)
         self.size = other.size
         self.fill = other.size
 
@@ -261,6 +271,7 @@ class set[T]:
         made = self.intersection(other)
         self.items, made.items = made.items, self.items
         self.hashes, made.hashes = made.hashes, self.hashes
+        self.marks, made.marks = made.marks, self.marks
         self.slots, made.slots = made.slots, self.slots
         self.fill, made.fill = made.fill, self.fill
         self.size, made.size = made.size, self.size
@@ -411,7 +422,7 @@ def hash_str(text: str) -> int:
 
 
 def hash_given(hash: int) -> int:
-    return -2 if hash == EMPTY else GONE + 1 if hash == GONE else hash
+    return -2 if hash == -1 else hash
 
 
 def hash_more(before: int, hash: int) -> int:
@@ -422,4 +433,4 @@ def hash_more(before: int, hash: int) -> int:
 
 def hash_done(whole: int, count: int) -> int:
     hash = raw_wrap_add(whole, count ^ 2870177450013471926)
-    return 1546275796 if hash == -1 else -9223372036854775806 if hash == GONE else hash
+    return 1546275796 if hash == -1 else hash

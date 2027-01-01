@@ -1,3 +1,4 @@
+use crate::seek::sought;
 use crate::state::{State, Str, Text};
 use crate::strings::{signed, size};
 
@@ -9,23 +10,6 @@ fn part(whole: &[u8], start: i64, stop: i64) -> Option<(usize, &[u8])> {
     let long = signed(whole.len());
     let (start, stop) = (size(placed(start, long)), size(placed(stop, long).min(long)));
     whole.get(start..stop).map(|inside| (start, inside))
-}
-
-fn next(whole: &[u8], wanted: &[u8]) -> Option<usize> {
-    match wanted {
-        [] => Some(0),
-        [first, rest @ ..] => {
-            let last = whole.len().checked_sub(rest.len())?;
-            let mut from = 0;
-            while let Some(at) = whole[from..last].iter().position(|byte| byte == first) {
-                from += at + 1;
-                if whole[from..].starts_with(rest) {
-                    return Some(from - 1);
-                }
-            }
-            None
-        }
-    }
 }
 
 fn previous(whole: &[u8], wanted: &[u8]) -> Option<usize> {
@@ -42,7 +26,7 @@ unsafe extern "C" fn tt_bytes_first(
     stop: i64,
 ) -> i64 {
     let found = part(whole.bytes(), start, stop)
-        .and_then(|(first, inside)| next(inside, wanted.bytes()).map(|at| first + at));
+        .and_then(|(first, inside)| sought(inside, wanted.bytes()).map(|at| first + at));
     found.map_or(-1, signed)
 }
 
@@ -66,7 +50,7 @@ unsafe extern "C" fn tt_bytes_count(_state: &mut State, whole: Text, wanted: Tex
         return signed(whole.len() + 1);
     }
     let mut count = 0;
-    while let Some(at) = next(whole, wanted) {
+    while let Some(at) = sought(whole, wanted) {
         count += 1;
         whole = &whole[at + wanted.len()..];
     }
@@ -96,7 +80,7 @@ unsafe extern "C" fn tt_bytes_replaced(
     let mut left = if count < 0 { usize::MAX } else { size(count) };
     let mut out = Vec::with_capacity(whole.len());
     while left > 0 {
-        let Some(at) = next(whole, old) else {
+        let Some(at) = sought(whole, old) else {
             break;
         };
         out.extend_from_slice(&whole[..at]);

@@ -18,10 +18,11 @@ unsafe extern "C" {
 
 #[repr(C)]
 pub(crate) struct Heap {
+    region: usize,
+    limit: usize,
     free: [*mut c_void; KINDS],
     next: [*mut c_void; KINDS],
     left: [usize; KINDS],
-    region: usize,
     used: usize,
     grown: *mut c_void,
     room: usize,
@@ -40,7 +41,7 @@ fn reserved() -> usize {
 impl Heap {
     #[inline]
     fn holds(&self, place: *mut c_void) -> bool {
-        place.addr().wrapping_sub(self.region) < REGION && self.region > PAGE
+        place.addr().wrapping_sub(self.region) < self.limit
     }
 
     #[inline]
@@ -62,8 +63,9 @@ impl Heap {
         if self.left[kind] == 0 {
             if self.region == 0 {
                 self.region = reserved().max(1);
+                self.limit = if self.region == 1 { 0 } else { REGION };
             }
-            if self.region == 1 || self.used + PAGE > REGION {
+            if self.used + PAGE > self.limit {
                 return unsafe { malloc(size) };
             }
             let page = std::ptr::with_exposed_provenance_mut::<usize>(self.region + self.used);
@@ -96,6 +98,7 @@ impl Heap {
         self.free[kind] = place;
     }
 
+    #[inline]
     pub(crate) fn room(&mut self, place: *mut c_void) -> usize {
         if place == self.grown {
             return self.room;

@@ -1,5 +1,7 @@
 use std::fmt::{Error, Write};
 
+use crate::copy::copy;
+use crate::numbers::Digits;
 use crate::small::Small;
 use crate::specs::{Spec, parsed, problem, simple};
 use crate::state::{State, Str, Text};
@@ -142,17 +144,8 @@ fn quick(
     out.fill(fill, left - before - inside).ok()
 }
 
-fn digits(mut size: u64, out: &mut Small) -> Result<(), Error> {
-    let mut made = [0; 20];
-    let mut at = made.len();
-    loop {
-        at -= 1;
-        made[at] = b'0' + u8::try_from(size % 10).unwrap_or(0);
-        size /= 10;
-        if size == 0 {
-            return out.add(&made[at..]);
-        }
-    }
+fn digits(size: u64, out: &mut Small) -> Result<(), Error> {
+    out.add(Digits::of(size).bytes())
 }
 
 fn exact(value: f64, places: usize) -> Option<u64> {
@@ -292,7 +285,7 @@ unsafe fn put(into: Text, room: usize, shown: &Small) -> i64 {
         return -1;
     }
     let start = into.start.cast_mut().wrapping_add(into.long);
-    unsafe { start.copy_from_nonoverlapping(made.as_ptr(), made.len()) };
+    unsafe { copy(start, made) };
     i64::try_from(made.len()).unwrap_or(-1)
 }
 

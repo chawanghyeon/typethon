@@ -33,100 +33,6 @@ more:
 done:
   store i64 %depth, ptr %at";
 
-pub(crate) const TEXTS: &str =
-    "define internal i1 @same_text({ ptr, i64 } %a, { ptr, i64 } %b) alwaysinline {
-  %la = extractvalue { ptr, i64 } %a, 1
-  %lb = extractvalue { ptr, i64 } %b, 1
-  %long = icmp eq i64 %la, %lb
-  br i1 %long, label %inside, label %done
-inside:
-  %ba = extractvalue { ptr, i64 } %a, 0
-  %bb = extractvalue { ptr, i64 } %b, 0
-  %one = icmp eq ptr %ba, %bb
-  br i1 %one, label %done, label %read
-read:
-  %pa = getelementptr i8, ptr %ba, i64 16
-  %pb = getelementptr i8, ptr %bb, i64 16
-  %order = call i32 @bcmp(ptr %pa, ptr %pb, i64 %la)
-  %same = icmp eq i32 %order, 0
-  br label %done
-done:
-  %answer = phi i1 [ false, %0 ], [ true, %inside ], [ %same, %read ]
-  ret i1 %answer
-}
-define internal i64 @text_order({ ptr, i64 } %a, { ptr, i64 } %b) alwaysinline {
-  %la = extractvalue { ptr, i64 } %a, 1
-  %lb = extractvalue { ptr, i64 } %b, 1
-  %ba = extractvalue { ptr, i64 } %a, 0
-  %bb = extractvalue { ptr, i64 } %b, 0
-  %pa = getelementptr i8, ptr %ba, i64 16
-  %pb = getelementptr i8, ptr %bb, i64 16
-  %less = icmp ult i64 %la, %lb
-  %least = select i1 %less, i64 %la, i64 %lb
-  %order = call i32 @memcmp(ptr %pa, ptr %pb, i64 %least)
-  %same = icmp eq i32 %order, 0
-  %inside = sext i32 %order to i64
-  %long = sub i64 %la, %lb
-  %answer = select i1 %same, i64 %long, i64 %inside
-  ret i64 %answer
-}
-declare i32 @bcmp(ptr, ptr, i64)
-declare i32 @memcmp(ptr, ptr, i64)
-define internal void @keep_text(ptr %b) alwaysinline {
-  %n = load i64, ptr %b
-  %fixed = icmp slt i64 %n, 0
-  br i1 %fixed, label %done, label %counted
-counted:
-  %more = add i64 %n, 1
-  store i64 %more, ptr %b
-  br label %done
-done:
-  ret void
-}
-define internal void @drop_text(ptr %b) alwaysinline {
-  %n = load i64, ptr %b
-  %fixed = icmp slt i64 %n, 0
-  br i1 %fixed, label %done, label %counted
-counted:
-  %last = icmp eq i64 %n, 1
-  br i1 %last, label %ends, label %fewer
-ends:
-  call void @tt_free(ptr @tt_state, ptr %b)
-  br label %done
-fewer:
-  %less = sub i64 %n, 1
-  store i64 %less, ptr %b
-  br label %done
-done:
-  ret void
-}
-define internal i1 @is_class(ptr %from, ptr %wanted) {
-  br label %look
-look:
-  %at = phi ptr [ %from, %0 ], [ %base, %up ]
-  %same = icmp eq ptr %at, %wanted
-  br i1 %same, label %yes, label %more
-more:
-  %none = icmp eq ptr %at, null
-  br i1 %none, label %no, label %up
-up:
-  %base = load ptr, ptr %at
-  br label %look
-yes:
-  ret i1 true
-no:
-  ret i1 false
-}
-declare ptr @tt_alloc(ptr, i64) allocsize(1)
-declare ptr @tt_alloc_many(ptr, i64, i64) allocsize(1, 2)
-declare void @tt_free(ptr, ptr)
-declare void @tt_drop(ptr, ptr, ptr, i64)
-declare void @tt_drop_kept(ptr)
-declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
-declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
-declare void @llvm.trap()
-";
-
 struct Parts {
     code: String,
     made: usize,
@@ -240,7 +146,7 @@ impl Out<'_> {
                     self.let_go(of, parts);
                 }
                 parts.add(&format!("call void {drops}(ptr {data})"));
-                parts.add(&format!("call void @tt_free(ptr @tt_state, ptr {data})"));
+                parts.add(&format!("call void @give(ptr {data})"));
             }
             Type::Class(id, _) | Type::Bare(id, _) => {
                 let class = &self.kinds.classes[*id];
@@ -318,7 +224,7 @@ impl Out<'_> {
         let (info, data, copies) = opened_box(COPIES, parts);
         let wide = parts.line(&format!("getelementptr i64, ptr {info}, i64 {SIZE}"));
         let size = parts.line(&format!("load i64, ptr {wide}"));
-        let room = parts.line(&format!("call ptr @tt_alloc(ptr @tt_state, i64 {size})"));
+        let room = parts.line(&format!("call ptr @take(i64 {size})"));
         parts.add(&format!("call void {copies}(ptr {room}, ptr {data})"));
         parts.add(&format!("store ptr {info}, ptr %to"));
         let into = parts.line(&format!("getelementptr {PAIR}, ptr %to, i32 0, i32 1"));
@@ -353,10 +259,10 @@ impl Out<'_> {
         let from = parts.line(&format!("load ptr, ptr {payload}"));
         if how == Glue::Drop {
             self.part(how, one, ("", &from), parts);
-            return parts.add(&format!("call void @tt_free(ptr @tt_state, ptr {from})"));
+            return parts.add(&format!("call void @give(ptr {from})"));
         }
         let bytes = self.kinds.bytes(one);
-        let room = parts.line(&format!("call ptr @tt_alloc(ptr @tt_state, i64 {bytes})"));
+        let room = parts.line(&format!("call ptr @take(i64 {bytes})"));
         self.part(how, one, (&room, &from), parts);
         parts.add(&format!("store ptr {room}, ptr {into}"));
     }

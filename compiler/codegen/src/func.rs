@@ -50,6 +50,8 @@ impl<'o, 'a> FuncOut<'o, 'a> {
         }
         if gives {
             self.frame_ends();
+        } else {
+            self.ends();
         }
         self.code.push_str("}\n");
         self.code
@@ -64,13 +66,15 @@ impl<'o, 'a> FuncOut<'o, 'a> {
         for (at, local) in body.locals.iter().take(body.params.len()).enumerate() {
             let by_value = body.params[at] != Mode::Change && local.kind.is_register();
             let of = if by_value { self.out.kinds.held(&local.kind) } else { "ptr".to_owned() };
-            params.push(format!("{of} %p{at}"));
+            let is_alone = body.params[at] == Mode::Change && local.span.file == 0;
+            params.push(format!("{of}{} %p{at}", if is_alone { " noalias" } else { "" }));
         }
         params
     }
 
     fn locals(&mut self) {
         let body = self.body;
+        self.add("%raised = alloca i1");
         for (at, local) in body.locals.iter().enumerate() {
             let of =
                 if local.hold == Hold::Ref { "ptr".to_owned() } else { self.out.kinds.held(&local.kind) };
@@ -207,13 +211,22 @@ impl<'o, 'a> FuncOut<'o, 'a> {
             }
             return self.add(&format!("ret i1 {raised}"));
         }
-        let of = if lends { "ptr".to_owned() } else { self.out.kinds.held(result) };
-        if raised {
-            return self.add(&format!("ret {whole} {{ i1 true, {of} undef }}"));
+        self.add(&format!("store i1 {raised}, ptr %raised\n  br label %ends"));
+    }
+
+    fn ends(&mut self) {
+        let (result, lends) = (&self.body.result, self.body.lends);
+        let whole = self.out.kinds.answer(result, lends);
+        if whole == "i1" {
+            return;
         }
+        let of = if lends { "ptr".to_owned() } else { self.out.kinds.held(result) };
         let answer = self.body.answer.map_or(0, |answer| answer.0);
+        self.code.push_str("ends:\n");
+        let raised = self.line("load i1, ptr %raised");
         let made = self.line(&format!("load {of}, ptr %l{answer}"));
-        let filled = self.line(&format!("insertvalue {whole} {{ i1 false, {of} undef }}, {of} {made}, 1"));
+        let marked = self.line(&format!("insertvalue {whole} undef, i1 {raised}, 0"));
+        let filled = self.line(&format!("insertvalue {whole} {marked}, {of} {made}, 1"));
         self.add(&format!("ret {whole} {filled}"));
     }
 

@@ -8,9 +8,10 @@ use mir::types::{FuncId, Program, Signature, Type};
 
 use crate::borders;
 use crate::func::FuncOut;
-use crate::glue::{Glue, TEXTS};
+use crate::glue::Glue;
 use crate::kinds::{Kinds, Texts};
 use crate::recursion::recursive;
+use crate::shared::TEXTS;
 
 pub enum Entry<'a> {
     Main,
@@ -82,6 +83,7 @@ pub fn emit(unit: &Unit, entry: &Entry) -> String {
         whole.push_str(line);
     }
     whole.push_str("!0 = !{!\"branch_weights\", i32 1, i32 100000}\n");
+    whole.push_str("!1 = !{!\"branch_weights\", i32 100000, i32 1}\n");
     whole
 }
 

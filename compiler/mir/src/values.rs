@@ -67,7 +67,11 @@ impl<'a> Builder<'a> {
         let signature = &self.program.signatures[large(func.0)];
         let modes: Vec<Mode> = signature.params.iter().map(|param| param.mode).collect();
         let (lasts, captured) = (signature.yields || matches!(of, Type::To(_)), signature.captured);
+        let is_native = signature.is_native;
         let given = |builder: &mut Self, (arg, mode): (&ExprId, Mode)| {
+            if is_native && let Some(place) = builder.seen(*arg, mode) {
+                return Operand::Peek(place);
+            }
             let place = if lasts { builder.held_long(*arg, mode) } else { None };
             place.map_or_else(|| builder.given(*arg, mode), |place| Operand::Refer(place, mode))
         };

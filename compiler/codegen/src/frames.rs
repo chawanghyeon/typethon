@@ -96,7 +96,7 @@ impl FuncOut<'_, '_> {
             "%need = call i1 @llvm.coro.alloc(token %id)",
             "br i1 %need, label %alloc, label %begin\nalloc:",
             "%size = call i64 @llvm.coro.size.i64()",
-            "%room = call ptr @tt_alloc(ptr @tt_state, i64 %size)",
+            "%room = call ptr @take(i64 %size)",
             "br label %begin\nbegin:",
             "%at = phi ptr [ null, %0 ], [ %room, %alloc ]",
             "%frame = call ptr @llvm.coro.begin(token %id, ptr %at)",
@@ -198,7 +198,7 @@ impl FuncOut<'_, '_> {
             self.drop_marked(ANSWERED, &part, &result);
         }
         self.add("%left = call ptr @llvm.coro.free(token %id, ptr %frame)");
-        self.add("call void @tt_free(ptr @tt_state, ptr %left)");
+        self.add("call void @give(ptr %left)");
         self.add("br label %suspend\nsuspend:");
         self.add("%over = call i1 @llvm.coro.end(ptr %frame, i1 false, token none)");
         self.add("ret i1 false");

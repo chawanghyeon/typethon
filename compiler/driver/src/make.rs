@@ -8,7 +8,8 @@ use store::{Store, key};
 use crate::joined::joined;
 use crate::{Checked, Home, Kind};
 
-const OPTIONS: [&str; 3] = ["-fPIC", "-Wno-override-module", "-c"];
+const OPTIONS: [&str; 5] =
+    ["-fPIC", "-Wno-override-module", "-mllvm", "-enable-machine-outliner=never", "-c"];
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Effort {

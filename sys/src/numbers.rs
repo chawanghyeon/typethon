@@ -1,65 +1,98 @@
 use std::fmt::{Error, Write};
 
+use crate::shortest::shortest;
 use crate::small::Small;
 use crate::state::State;
 
-const MOST_OF_A_TIE: u32 = 26;
-
-fn may_tie(value: f64) -> bool {
-    let bits = value.to_bits();
-    let power = (bits >> 52) & 0x7ff;
-    let after = 1075_u64.saturating_sub(power.max(1));
-    after <= u64::from(MOST_OF_A_TIE + (bits | (1 << 52)).trailing_zeros())
+pub(crate) struct Digits {
+    made: [u8; 20],
+    first: usize,
 }
 
-fn shortest(value: f64, short: &mut Small) -> Result<(), Error> {
-    write!(short, "{value:e}")?;
-    if !may_tie(value) {
-        return Ok(());
+impl Digits {
+    pub(crate) fn of(mut left: u64) -> Self {
+        const PAIRS: &[u8; 200] = b"0001020304050607080910111213141516171819\
+2021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869\
+707172737475767778798081828384858687888990919293949596979899";
+        let mut made = [0; 20];
+        let mut first = made.len();
+        while left >= 10 {
+            let pair = usize::try_from(left % 100).unwrap_or(0) * 2;
+            left /= 100;
+            first -= 2;
+            made[first] = PAIRS[pair];
+            made[first + 1] = PAIRS[pair + 1];
+        }
+        if left > 0 || first == made.len() {
+            first -= 1;
+            made[first] = b'0' + u8::try_from(left).unwrap_or(0);
+        }
+        Self { made, first }
     }
+
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.made[self.first..]
+    }
+}
+
+fn smallest(value: f64, digits: &mut Small) -> Result<i64, Error> {
+    let mut short = Small::new();
+    write!(short, "{value:e}")?;
     let mantissa = short.text().split('e').next().unwrap_or("");
     let after = mantissa.split_once('.').map_or(0, |(_, after)| after.len());
     let mut even = Small::new();
     write!(even, "{value:.after$e}")?;
     let is_same = even.text().parse::<f64>().is_ok_and(|again| again.to_bits() == value.to_bits());
-    if is_same {
-        *short = even;
-    }
-    Ok(())
+    let (mantissa, power) = halves(if is_same { even.text() } else { short.text() });
+    mantissa.split('.').try_for_each(|part| digits.write_str(part))?;
+    Ok(i64::from(power))
 }
 
-fn plain(digits: &str, power: i32, out: &mut Small) -> Result<(), Error> {
-    let (sign, digits) = digits.strip_prefix('-').map_or(("", digits), |rest| ("-", rest));
-    let (first, rest) = digits.split_once('.').unwrap_or((digits, ""));
-    out.write_str(sign)?;
+fn plain(digits: &[u8], power: i64, out: &mut Small) -> Result<(), Error> {
     let Ok(after) = usize::try_from(power) else {
-        out.write_str("0.")?;
+        out.add(b"0.")?;
         out.fill(b'0', usize::try_from(-power - 1).unwrap_or(0))?;
-        out.write_str(first)?;
-        return out.write_str(rest);
+        return out.add(digits);
     };
-    let (whole, part) = rest.split_at(after.min(rest.len()));
-    out.write_str(first)?;
-    out.write_str(whole)?;
-    out.fill(b'0', after - whole.len())?;
-    out.write_str(".")?;
-    out.write_str(if part.is_empty() { "0" } else { part })
+    let (whole, part) = digits.split_at(digits.len().min(after + 1));
+    out.add(whole)?;
+    out.fill(b'0', after + 1 - whole.len())?;
+    out.add(b".")?;
+    out.add(if part.is_empty() { b"0" } else { part })
 }
 
 pub(crate) fn put(value: f64, out: &mut Small) -> Result<(), Error> {
     if value.is_nan() {
         return out.write_str("nan");
     }
-    if value.is_infinite() {
-        return out.write_str(if value > 0.0 { "inf" } else { "-inf" });
+    if value.is_sign_negative() {
+        out.add(b"-")?;
     }
-    let mut short = Small::new();
-    shortest(value, &mut short)?;
-    let (digits, power) = halves(short.text());
+    if value.is_infinite() {
+        return out.write_str("inf");
+    }
+    if value == 0.0 {
+        return out.add(b"0.0");
+    }
+    let mut digits = Small::new();
+    let power = if let Some((made, tens)) = shortest(value) {
+        digits.add(Digits::of(made).bytes())?;
+        tens + i64::try_from(digits.bytes().len()).unwrap_or(0) - 1
+    } else {
+        smallest(value.abs(), &mut digits)?
+    };
+    let digits = digits.bytes();
     if (-4..16).contains(&power) {
         return plain(digits, power, out);
     }
-    out.write_str(&raised(digits, power))
+    let (first, rest) = digits.split_at(1);
+    out.add(first)?;
+    if !rest.is_empty() {
+        out.add(b".")?;
+        out.add(rest)?;
+    }
+    let sign = if power < 0 { '-' } else { '+' };
+    write!(out, "e{sign}{:02}", power.unsigned_abs())
 }
 
 pub(crate) fn shown(value: f64) -> Small {

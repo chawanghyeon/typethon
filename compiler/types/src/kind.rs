@@ -204,6 +204,7 @@ pub struct Signature {
     pub lends: bool,
     pub is_adapter: bool,
     pub captured: usize,
+    pub is_native: bool,
     pub yields: bool,
     pub gives: Option<Arc<BTreeSet<Name>>>,
 }
