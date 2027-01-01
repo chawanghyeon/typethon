@@ -1,0 +1,14 @@
+error[unsupported-syntax]: a Python package decorates a method, a class or a function inside a function
+  --> module_package_decorates.py:12:6
+   |
+12 |     @click.command()
+   |      ^^^^^^^^^^^^^^^
+   = help: decorate a function of the top level, or call the decorator on a function
+
+error[unsupported-syntax]: typethon does not have this kind of function inside a function yet
+  --> module_package_decorates.py:18:5
+   |
+18 |     @click.command()
+   |     ^^^^^^^^^^^^^^^^
+
+2 errors

@@ -73,6 +73,7 @@ names! {
     FAIL_STOPPED_WAIT = "fail_stopped_wait",
     FAIL_TOO_BIG = "fail_too_big",
     FAIL_TOO_DEEP = "fail_too_deep",
+    FAIL_TOO_EARLY = "fail_too_early",
     FAIL_UNASKED = "fail_unasked",
     FAIL_UNEVEN = "fail_uneven",
     FAIL_UNPACK = "fail_unpack",

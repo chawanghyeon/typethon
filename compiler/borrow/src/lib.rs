@@ -25,7 +25,7 @@ pub use mir;
 pub fn check(bodies: &[Body], program: &Program, sources: &Sources) -> (Ends, Vec<Diagnostic>) {
     let known = summary::Summaries::new(bodies, program);
     let tasks = tasks::Tasks::new(bodies, &known);
-    let (order, mut found) = endings::order(program, &known);
+    let (mut order, mut found) = endings::order(program, &known);
     let mut seen = std::collections::BTreeSet::new();
     for body in bodies {
         let wrong = assigned::check(body, program, sources);
@@ -37,7 +37,9 @@ pub fn check(bodies: &[Body], program: &Program, sources: &Sources) -> (Ends, Ve
         found.extend(tested::check(body, program, (&known, &tasks)));
         found.extend(again::check(body, program, &known));
     }
-    found.extend(early::check(bodies, program, &known));
+    let (waits, early) = early::check(bodies, program, &known);
+    order.early = waits;
+    found.extend(early);
     found.retain(|one| {
         let is_conflict = one.code == Code::BorrowConflict;
         seen.insert((one.span, if is_conflict { String::new() } else { one.message.clone() }))

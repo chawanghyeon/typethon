@@ -1,0 +1,11 @@
+NameError
+nothing
+run plain ('x',)
+run second ({'a': 1, 'b': 2}, 1.5)
+run plain ('y', 1)
+['x', 'x'] 4 16 {'both': 2} ['y']
+run marked (-1,)
+run marked (1,)
+marked 1
+run marked (10,)
+['CodedError below', 'none', 'ValueError 10']

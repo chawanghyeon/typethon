@@ -11,7 +11,7 @@ mod stmts;
 mod tree;
 mod updates;
 
-pub use decorated::decorator_name;
+pub use decorated::{decorator_name, root_name};
 pub use diagnostics;
 pub use tree::{
     Binary, Call, Case, Class, Compare, Expr, ExprId, ExprKind, Exprs, Function, Handler, Import, ImportName,
@@ -70,7 +70,7 @@ pub fn read(file: u32, text: &str) -> Result<Module, Diagnostic> {
     reader.properties_given(&mut body);
     reader.share_values(&mut body);
     if file == 0 {
-        body = reader.functions_decorated(body);
+        body = decorated::Decorated::new(&mut reader.exprs).applied(body);
     }
     let span = reader.span(whole);
     Ok(Module { exprs: reader.exprs, body, span })

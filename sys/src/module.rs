@@ -327,6 +327,11 @@ unsafe fn export(module: Object, state: *mut State, function: &'static Function)
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn tt_module_loads(state: &mut State) -> bool {
+    state.loads
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn tt_module(state: *mut State, module: &'static Module) -> Object {
     unsafe {
         (*state).writer = Some(write);
@@ -354,6 +359,7 @@ unsafe extern "C" fn tt_module(state: *mut State, module: &'static Module) -> Ob
             return made_module;
         }
         (*state).module = made_module;
+        (*state).loads = true;
         let mut failed = 0;
         for at in 0..module.count {
             failed |= export(made_module, state, &*module.functions.add(at));
@@ -367,6 +373,7 @@ unsafe extern "C" fn tt_module(state: *mut State, module: &'static Module) -> Ob
             left(state);
             failed = -1;
         }
+        (*state).loads = false;
         if failed == 0 {
             return made_module;
         }

@@ -103,5 +103,5 @@ pub(crate) fn order(program: &Program, known: &Summaries) -> (Ends, Vec<Diagnost
         found.push((at, is_broken));
         left.retain(|one| *one != at);
     }
-    (Ends { order: found, reads }, wrong)
+    (Ends { order: found, reads, ..Ends::default() }, wrong)
 }

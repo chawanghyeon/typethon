@@ -1,4 +1,4 @@
-use std::ffi::{CStr, c_void};
+use std::ffi::{CStr, CString, c_void};
 
 use crate::module::{Function, Read, held_call, held_end, kept_text, raise, text_made, text_of};
 use crate::packages::{given as shared, ran};
@@ -19,9 +19,10 @@ pub(crate) enum Runs {
 
 struct Export {
     state: *mut State,
-    name: String,
     takes: Vec<Takes>,
     runs: Runs,
+    shown: CString,
+    def: py::MethodDef,
 }
 
 struct Given<'a> {
@@ -69,12 +70,16 @@ impl Takes {
 }
 
 impl Export {
+    fn name(&self) -> &str {
+        self.shown.to_str().unwrap_or_default()
+    }
+
     fn too_many<T>(&self, count: usize) -> Read<T> {
         let room = self.takes.iter().filter(|one| one.is_placed()).count();
         let least = self.takes.iter().filter(|one| one.is_placed() && !one.has_default).count();
         let were = if count == 1 { "was" } else { "were" };
         let from = if least == room { String::new() } else { format!("from {least} to ") };
-        let (name, many) = (&self.name, if least == room { plural(room) } else { "s" });
+        let (name, many) = (self.name(), if least == room { plural(room) } else { "s" });
         raise(
             c"TypeError",
             &format!("{name}() takes {from}{room} positional argument{many} but {count} {were} given"),
@@ -82,7 +87,7 @@ impl Export {
     }
 
     fn named(&self, objects: &mut [Object], given: &Given) -> Read<Owned> {
-        let name = &self.name;
+        let name = self.name();
         let more = Owned(unsafe { py::PyDict_New() });
         let gathers = self.takes.iter().any(|one| one.passing == NAMED);
         for (word, object) in &given.keywords {
@@ -129,7 +134,7 @@ impl Export {
                 NAMED => *object = gathered[0].0,
                 _ if object.is_null() && !take.has_default => {
                     let how = if take.passing == BY_KEYWORD { "keyword-only" } else { "positional" };
-                    let (name, own) = (&self.name, &take.name);
+                    let (name, own) = (self.name(), &take.name);
                     let text = format!("{name}() missing 1 required {how} argument: '{own}'");
                     return raise(c"TypeError", &text);
                 }
@@ -176,16 +181,17 @@ unsafe extern "C" fn ended(capsule: Object) {
 
 pub(crate) unsafe fn given_out(state: *mut State, name: &str, takes: Vec<Takes>, runs: Runs) -> Object {
     unsafe {
-        let held = Box::into_raw(Box::new(Export { state, name: name.to_owned(), takes, runs }));
-        let own = Owned(py::PyCapsule_New(held.cast(), CAPSULE.as_ptr(), Some(ended)));
-        let def = Box::into_raw(Box::new(py::MethodDef {
-            name: kept_text(Text { start: name.as_ptr(), long: name.len() }),
+        let shown = CString::new(name).unwrap_or_default();
+        let def = py::MethodDef {
+            name: shown.as_ptr(),
             called: Some(called),
             flags: py::FAST_WITH_KEYWORDS,
             doc: std::ptr::null(),
-        }));
+        };
+        let held = Box::into_raw(Box::new(Export { state, takes, runs, shown, def }));
+        let own = Owned(py::PyCapsule_New(held.cast(), CAPSULE.as_ptr(), Some(ended)));
         let home = Owned(py::PyObject_GetAttrString((*state).module, c"__name__".as_ptr()));
-        py::PyCMethod_New(def, own.0, home.0, std::ptr::null_mut())
+        py::PyCMethod_New(&raw mut (*held).def, own.0, home.0, std::ptr::null_mut())
     }
 }
 

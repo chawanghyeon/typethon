@@ -63,7 +63,6 @@ impl FnCx<'_, '_> {
         let Some(id) = self.function_aimed(&aim) else {
             return Ok(None);
         };
-        self.world.at_least_checked(id);
         let result = self.result_of(id, span)?;
         let func = self.world.func(id);
         let params = func.params.clone().unwrap_or_default().split_off(aim.front.len());
@@ -82,7 +81,7 @@ impl FnCx<'_, '_> {
         let class = self.world.closure(&of, fields, adapt, (name.clone(), span, self.id))?;
         let made = self.add(ExprKind::Make(parts), class, span);
         let call = self.add(ExprKind::Into(made), of, span);
-        let about = self.text_literal(&about(name, &params), span);
+        let about = self.text_literal(&about(name.trim_end_matches('$'), &params), span);
         self.library(functions::OUTSIDE_FUNCTION, vec![about, call], span).map(Some)
     }
 

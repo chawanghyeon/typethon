@@ -46,6 +46,9 @@ impl<'o, 'a> FuncOut<'o, 'a> {
         if is_recursive && !gives {
             self.stack_check();
         }
+        if self.out.unit.program.ends.early.contains(&self.body.id) {
+            self.load_check();
+        }
         self.code.push_str("  br label %b0\n");
         for (at, block) in body.blocks.iter().enumerate() {
             self.block(at, block);
@@ -115,6 +118,15 @@ impl<'o, 'a> FuncOut<'o, 'a> {
         self.passed(self.out.signature(self.body.id).span);
         self.returned(true);
         self.code.push_str("fits:\n");
+    }
+
+    fn load_check(&mut self) {
+        let fails = self.out.symbol(self.out.unit.program.fails.too_early);
+        let early = self.line(&format!("call i1 {fails}()"));
+        self.add(&format!("br i1 {early}, label %early, label %loaded\nearly:"));
+        self.passed(self.out.signature(self.body.id).span);
+        self.returned(true);
+        self.code.push_str("loaded:\n");
     }
 
     pub(crate) fn line(&mut self, text: &str) -> String {

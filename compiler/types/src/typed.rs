@@ -169,6 +169,7 @@ pub struct Fails {
     pub modulo_by_zero: FuncId,
     pub float_by_zero: FuncId,
     pub too_deep: FuncId,
+    pub too_early: FuncId,
     pub closed: FuncId,
     pub last_words: FuncId,
 }
@@ -177,6 +178,7 @@ pub struct Fails {
 pub struct Ends {
     pub order: Vec<(usize, bool)>,
     pub reads: bool,
+    pub early: BTreeSet<FuncId>,
 }
 
 pub struct Program {

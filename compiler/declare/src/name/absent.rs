@@ -189,11 +189,25 @@ impl World<'_> {
         }
     }
 
+    fn not_outside(&mut self, id: ast::ExprId) {
+        let unit = &self.units[PROGRAM];
+        let exprs = &unit.module.exprs;
+        let is_setter = matches!(&exprs[id].kind, Ast::Attribute(_, name) if **name == *"setter");
+        let root = ast::root_name(exprs, id).and_then(|name| unit.found.bound(name));
+        if is_setter || !matches!(root, Some(Bound::Value(_))) {
+            return;
+        }
+        let (span, text) =
+            (exprs[id].span, "a Python package decorates a method, a class or a function inside a function");
+        let help = "decorate a function of the top level, or call the decorator on a function";
+        self.error_with(Code::UnsupportedSyntax, span, text, Fix::help(help));
+    }
+
     fn not_applied(&mut self, id: ast::ExprId) {
         let unit = &self.units[PROGRAM];
         let exprs = &unit.module.exprs;
         let Some(name) = ast::decorator_name(exprs, id) else {
-            return;
+            return self.not_outside(id);
         };
         let is_mark = match unit.found.bound(name) {
             Some(Bound::From(..) | Bound::Module(_)) => true,

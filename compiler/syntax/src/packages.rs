@@ -38,6 +38,8 @@ impl Module {
             }
             self.body.extend(loaded);
         }
+        let body = std::mem::take(&mut self.body);
+        self.body = crate::decorated::Decorated::new(&mut self.exprs).applied(body);
     }
 
     fn loaded(&mut self, import: &Import, one: &ImportName, span: Span) -> Stmt {

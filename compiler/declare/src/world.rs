@@ -297,6 +297,7 @@ impl<'a> World<'a> {
             modulo_by_zero: self.library(functions::FAIL_MODULO_BY_ZERO)?,
             float_by_zero: self.library(functions::FAIL_FLOAT_BY_ZERO)?,
             too_deep: self.library(functions::FAIL_TOO_DEEP)?,
+            too_early: self.library(functions::FAIL_TOO_EARLY)?,
             closed: self.library(functions::FAIL_CLOSED)?,
             last_words: self.library(functions::LAST_WORDS)?,
         })
@@ -310,7 +311,7 @@ impl<'a> World<'a> {
         if let Ok(fails) = &fails {
             let all = [fails.too_big, fails.int_by_zero, fails.modulo_by_zero, fails.float_by_zero];
             all.into_iter()
-                .chain([fails.too_deep, fails.closed, fails.last_words])
+                .chain([fails.too_deep, fails.too_early, fails.closed, fails.last_words])
                 .for_each(|id| self.function(id));
         }
         let error = self.library_class(classes::BASE_EXCEPTION).map(|decl| self.class_type(decl, Vec::new()));

@@ -61,6 +61,7 @@ struct Early<'a> {
     own: BTreeMap<FuncId, Own>,
     spans: BTreeMap<usize, Span>,
     found: BTreeMap<Span, Diagnostic>,
+    given: BTreeMap<FuncId, Unset>,
 }
 
 impl Early<'_> {
@@ -152,7 +153,10 @@ impl Early<'_> {
             let enders = self.enders(body, at, &known);
             let mut state = starts[at].clone().unwrap_or_default();
             for (number, step) in block.steps.iter().enumerate() {
-                state.makes.extend(made(step, body, self.program));
+                if let Some(class) = made(step, body, self.program) {
+                    state.makes.insert(class);
+                    self.gives(class, &state.unset);
+                }
                 let here = enders.iter().filter(|(at, _)| *at == number);
                 let first = Own { ends: here.map(|(_, func)| *func).collect(), ..Own::default() };
                 self.told(first, &mut state, step.span);
@@ -179,6 +183,28 @@ impl Early<'_> {
         }
     }
 
+    fn gives(&mut self, class: ClassId, unset: &Unset) {
+        let slots = self.program.classes[class].slots.iter().flatten();
+        for func in slots.filter(|func| self.program.offered.given.contains(func)) {
+            self.given.entry(*func).or_default().extend(unset);
+        }
+    }
+
+    fn too_early(&mut self) -> BTreeSet<FuncId> {
+        let all: Unset = self.spans.keys().copied().collect();
+        let mut read = Vec::new();
+        for func in self.program.offered.given.clone() {
+            let first = Own { calls: BTreeSet::from([func]), ..Own::default() };
+            let mut state = State::default();
+            read.push((func, self.reads(first, &mut state)));
+            state.makes.iter().for_each(|class| self.gives(*class, &all));
+        }
+        let is_early = |(func, reads): &(FuncId, Unset)| {
+            self.given.get(func).is_some_and(|unset| !reads.is_disjoint(unset))
+        };
+        read.into_iter().filter(is_early).map(|(func, _)| func).collect()
+    }
+
     fn told(&mut self, first: Own, state: &mut State, span: Span) {
         if state.unset.is_empty() || first.calls.is_empty() && first.slots.is_empty() && first.ends.is_empty()
         {
@@ -186,7 +212,11 @@ impl Early<'_> {
         }
         let is_run =
             first.calls.iter().any(|func| &*self.program.signatures[large(func.0)].name == "<module>");
+        let before = state.makes.clone();
         let early = self.reads(first, state);
+        for class in state.makes.difference(&before) {
+            self.gives(*class, &state.unset);
+        }
         let Some(early) = early.intersection(&state.unset).next() else { return };
         let name = &self.program.values[*early].name;
         let built = state.unset.iter().filter(|_| !is_run).find(|at| {
@@ -209,15 +239,20 @@ impl Early<'_> {
     }
 }
 
-pub(crate) fn check(bodies: &[Body], program: &Program, known: &Summaries) -> Vec<Diagnostic> {
+pub(crate) fn check(
+    bodies: &[Body],
+    program: &Program,
+    known: &Summaries,
+) -> (BTreeSet<FuncId>, Vec<Diagnostic>) {
     let Some(body) = bodies.iter().find(|body| program.starts == Some(body.id)) else {
-        return Vec::new();
+        return (BTreeSet::new(), Vec::new());
     };
     let steps = body.blocks.iter().flat_map(|block| &block.steps);
     let spans = steps.filter_map(|step| Some((filled(&step.kind)?, step.span))).collect();
     let all = bodies.iter().map(|body| (body.id, body)).collect();
-    let mut early =
-        Early { bodies: all, program, known, own: BTreeMap::new(), spans, found: BTreeMap::new() };
+    let (own, found, given) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+    let mut early = Early { bodies: all, program, known, own, spans, found, given };
     early.walk(body);
-    early.found.into_values().collect()
+    let waits = early.too_early();
+    (waits, early.found.into_values().collect())
 }

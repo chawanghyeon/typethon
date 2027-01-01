@@ -440,6 +440,14 @@ def fail_too_deep() -> NoReturn:
     raise RecursionError("maximum recursion depth exceeded")
 
 
+def module_loads() -> bool: ...
+
+
+def fail_too_early() -> None:
+    if module_loads():
+        raise NameError("this function reads a value that the module has not loaded yet")
+
+
 def fail_unpack(count: int, wanted: int, is_open: bool) -> None:
     if count < wanted:
         least = "at least " if is_open else ""
