@@ -1,0 +1,15 @@
+error[borrow-conflict]: this call changes the module-level `SEEN` while it is still borrowed here
+  --> iterators_of_module_values.py:20:9
+   |
+20 |     b = grows()
+   |         ^^^^^^^
+   = help: copy what it needs of `SEEN` into a local first
+
+error[borrow-conflict]: cannot change `SEEN` while iterator `a` borrows it
+  --> iterators_of_module_values.py:21:20
+   |
+21 |     print(next(a), next(b), next(a))
+   |                    ^^^^^^^
+   = help: finish with `a` first, or give it a copy
+
+2 errors

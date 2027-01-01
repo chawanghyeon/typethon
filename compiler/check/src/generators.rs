@@ -23,6 +23,13 @@ pub(crate) struct Yields {
     pub(crate) delegates: bool,
 }
 
+impl Yields {
+    fn waiting(parts: Option<(Type, Type)>) -> Self {
+        let result = parts.map_or(Type::None, |(_, result)| result);
+        Self { gives: Some(Type::None), result, delegates: false }
+    }
+}
+
 impl World<'_> {
     pub(crate) fn iterated(&self, of: &Type) -> Option<(Type, Type)> {
         let class = of.class().filter(|_| self.classes.is_iterator(of))?;
@@ -46,25 +53,38 @@ impl World<'_> {
 impl<'a> FnCx<'_, 'a> {
     pub(crate) fn generator(&mut self) -> Option<Yields> {
         let func = self.world.func(self.id);
+        let parts = func.result.as_ref().and_then(|result| self.world.iterated(result));
+        if func.waits {
+            return Some(Yields::waiting(parts));
+        }
         let decl = func.decl?;
         let (exprs, name, result) = (self.exprs, func.name.clone(), func.result.clone());
         let mut has_yield = false;
         each_expr(exprs, self.body, &mut |id| {
             has_yield |= matches!(exprs[id].kind, Ast::Yield(_) | Ast::YieldFrom(_));
         });
-        let parts = result.as_ref().and_then(|result| self.world.iterated(result));
-        let span = decl.result.map_or(func.span, |id| exprs[id].span);
         if let (true, true, Some(gives)) =
             (decl.is_async, has_yield, result.as_ref().and_then(|result| self.world.waited_items(result)))
         {
             return Some(Yields { gives: Some(gives), result: Type::None, delegates: false });
         }
         if decl.is_async {
-            let result = parts.map_or(Type::None, |(_, result)| result);
-            return Some(Yields { gives: Some(Type::None), result, delegates: false });
+            return Some(Yields::waiting(parts));
         }
+        self.yields_by_hand((has_yield, parts, result), &name, decl)
+    }
+
+    fn yields_by_hand(
+        &mut self,
+        (has_yield, parts, result): (bool, Option<(Type, Type)>, Option<Type>),
+        name: &str,
+        decl: &ast::Function,
+    ) -> Option<Yields> {
+        let (exprs, unit) = (self.exprs, self.scope.unit);
+        let span = decl.result.map_or(self.world.func(self.id).span, |id| exprs[id].span);
+        let gives_kept = decl.result.is_some_and(|id| unit > 0 && exprs[id].name().is_some());
         match (has_yield, parts, result) {
-            (true, Some((Type::None, _)), _) if func.scope.unit == 0 => {
+            (true, Some((Type::None, _)), _) if unit == 0 => {
                 let text = format!("`{name}` yields values; an `Iterator[None]` yields nothing");
                 let span = decl.result.map_or(span, |id| self.item_span(id));
                 self.world.error(Code::InvalidGenerator, span, text);
@@ -80,8 +100,8 @@ impl<'a> FnCx<'_, 'a> {
                 }
                 Some(Yields { gives: Some(Type::Unknown), result: Type::Unknown, delegates: false })
             }
-            (false, Some((gives, result)), _) => {
-                self.needs_yield(&name, span);
+            (false, Some((gives, result)), _) if !gives_kept => {
+                self.needs_yield(name, span);
                 Some(Yields { gives: Some(gives), result, delegates: true })
             }
             _ => None,

@@ -30,6 +30,7 @@ fn shown_class(name: &Name, args: &[Type], (is_counted, is_iterator): (bool, boo
         [gives] if is_iterator => format!("AsyncIterator[{gives}]").into(),
         [of] if is_counted && &**name == "tuple" => format!("{name}[{of}, ...]").into(),
         [Type::Func(func)] => func.to_string().into(),
+        [Type::None, result] if is_iterator => format!("Awaitable[{result}]").into(),
         [gives, Type::None] if is_iterator => format!("Iterator[{gives}]").into(),
         [gives, result] if is_iterator => format!("Generator[{gives}, None, {result}]").into(),
         _ => format!("{name}[{}]", written.join(", ")).into(),

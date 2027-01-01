@@ -125,6 +125,26 @@ impl<'a> FnCx<'_, 'a> {
         Ok(Some(FuncType { params: own.map(|param| (param.mode, param.kind)).collect(), result }))
     }
 
+    pub(crate) fn keeps_unchanged(
+        &mut self,
+        aim: &Aim,
+        func: &FuncType,
+        (id, lends): (ast::ExprId, bool),
+    ) -> Checked<()> {
+        let changed = aim.front.iter().find(|(_, mode)| *mode == Mode::Change);
+        let Some((value, _)) = changed.filter(|_| !lends && self.world.waits(&func.result)) else {
+            return Ok(());
+        };
+        let shown = self.world.text(self.scope.unit, id);
+        let name = self.shown_read(*value);
+        let text = format!(
+            "`{shown}` is kept and changes `{name}`, and two of its coroutines that wait at once would both hold `{name}` to change it"
+        );
+        let help =
+            Fix::help(format!("move `{name}` to the top of the file, as tasks share module values only"));
+        self.fail_with(Code::SharedReference, self.exprs[id].span, text, help)
+    }
+
     fn places_of(&self, own: &[ParamType], count: usize) -> Vec<ParamType> {
         let by_place = own.iter().take_while(|param| !is_gathered(param) && !is_by_name(param)).cloned();
         let mut places: Vec<ParamType> = by_place.collect();
@@ -135,6 +155,16 @@ impl<'a> FnCx<'_, 'a> {
         places
     }
 
+    fn gives_as(&self, got: &Type, wanted: &Type) -> bool {
+        match (self.world.iterated(got), self.world.iterated(wanted)) {
+            (Some((Type::None, got)), Some((Type::None, wanted))) => {
+                wanted == Type::None || self.world.fits(&got, &wanted)
+            }
+            (Some((Type::None, _)), None) => false,
+            _ => *wanted == Type::None || self.world.fits(got, wanted),
+        }
+    }
+
     fn fits_func(&self, own: &[ParamType], got: &FuncType, wanted: &FuncType) -> bool {
         let takes = |(given, param): (&(Mode, Type), &ParamType)| {
             let is_kept = param.mode == Mode::Keep && self.world.classes.is_shared(&param.kind);
@@ -143,7 +173,7 @@ impl<'a> FnCx<'_, 'a> {
         };
         let places = self.places_of(own, wanted.params.len());
         let is_long = wanted.params.len() >= got.params.len() && wanted.params.len() <= places.len();
-        let gives = wanted.result == Type::None || self.world.fits(&got.result, &wanted.result);
+        let gives = self.gives_as(&got.result, &wanted.result);
         is_long && gives && wanted.params.iter().zip(&places).all(takes)
     }
 

@@ -24,7 +24,26 @@ fn made_in(body: &Body, known: &Summaries) -> BTreeMap<LocalId, Vec<FuncId>> {
             made.entry(local).or_default().extend(known.called(*callee));
         }
     }
+    while passes_on(body, &mut made) {}
     made
+}
+
+fn passes_on(body: &Body, made: &mut BTreeMap<LocalId, Vec<FuncId>>) -> bool {
+    let mut grew = false;
+    for step in body.blocks.iter().flat_map(|block| &block.steps) {
+        if let StepKind::Set(into, Value::Use(Operand::Move(from))) = &step.kind
+            && let (Some(into), Some(from)) = (into.whole_local(), from.whole_local())
+            && let Some(more) = made.get(&from).cloned()
+        {
+            let known = made.entry(into).or_default();
+            let count = known.len();
+            known.extend(more);
+            known.sort_unstable();
+            known.dedup();
+            grew |= known.len() > count;
+        }
+    }
+    grew
 }
 
 fn handed_on(body: &Body, known: &Summaries) -> BTreeSet<FuncId> {

@@ -17,7 +17,8 @@ pub(crate) fn check(body: &Body, program: &Program) -> Vec<Diagnostic> {
     };
     let lent: BTreeMap<LocalId, LocalId> =
         (0..body.params.len()).filter(is_lent).map(|at| (LocalId(small(at)), LocalId(small(at)))).collect();
-    if lent.is_empty() || program.signatures[large(body.id.0)].span.file > 0 {
+    let signature = &program.signatures[large(body.id.0)];
+    if lent.is_empty() || signature.is_adapter || signature.span.file > 0 {
         return Vec::new();
     }
     let mut kept = Kept { body, program, lent };

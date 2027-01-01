@@ -1,5 +1,5 @@
 use resolve::Bound;
-use types::syntax::diagnostics::{Code, Span};
+use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{Binary, ExprId, ExprKind, Literal, Name};
 use types::{FuncType, Mode, Type};
 
@@ -257,12 +257,9 @@ fn form(world: &mut World, scope: &Scope, (name, id): (&Name, ExprId), inside: E
         return class(world, scope.unit, (decl, args), span);
     }
     let what = world.special(scope.unit, name).unwrap_or_else(|| name.clone());
-    if let "Iterator" | "Generator" | "AsyncIterator" | "AsyncGenerator" = &*what {
-        if scope.unit > 0 {
-            return iterator(world, scope, id).unwrap_or(Err(Failed));
-        }
-        let text = format!("`{what}[...]` is only the return type of a generator function");
-        return world.pinned(span, &text);
+    if let "Iterator" | "Generator" | "AsyncIterator" | "AsyncGenerator" | "Awaitable" | "Coroutine" = &*what
+    {
+        return stepped(world, scope, (&what, id), span);
     }
     match &*what {
         "Unlent" if scope.unit > 0 => annotated(world, scope, inside).map(|of| world.unlent(&of)),
@@ -277,6 +274,20 @@ fn form(world: &mut World, scope: &Scope, (name, id): (&Name, ExprId), inside: E
         "Literal" => literal_form(world, scope, inside),
         _ => unknown_form(world, scope, id),
     }
+}
+
+fn stepped(world: &mut World, scope: &Scope, (what, id): (&str, ExprId), span: Span) -> Checked<Type> {
+    if let "Iterator" | "Generator" | "AsyncIterator" | "AsyncGenerator" = what {
+        if scope.unit > 0 {
+            return iterator(world, scope, id).unwrap_or(Err(Failed));
+        }
+        let text = format!("`{what}[...]` is only the return type of a generator function");
+        return world.pinned(span, &text);
+    }
+    let text = format!("`{what}[...]` is only the result of a `Callable[...]`");
+    let help = Fix::help("pass the function, not the coroutine it makes: `Callable[[], Awaitable[...]]`");
+    world.error_with(Code::InvalidTypeForm, span, text, help);
+    Err(Failed)
 }
 
 fn tuple(world: &mut World, scope: &Scope, inside: ExprId) -> Checked<Type> {
@@ -296,6 +307,19 @@ fn callable(world: &mut World, scope: &Scope, inside: ExprId) -> Checked<Type> {
     world.callable(func)
 }
 
+fn answered(world: &mut World, scope: &Scope, result: ExprId) -> Checked<Type> {
+    let exprs = &world.units[scope.unit].module.exprs;
+    if let ExprKind::Subscript(of, inside) = &exprs[result].kind
+        && let ExprKind::Name(name) = &exprs[*of].kind
+        && matches!(world.special(scope.unit, name).as_deref(), Some("Awaitable" | "Coroutine"))
+        && let Some(gives) = inner(world, scope.unit, *inside).last()
+    {
+        let gives = annotated(world, scope, *gives)?;
+        return world.iterator(Type::None, gives);
+    }
+    annotated(world, scope, result)
+}
+
 pub(crate) fn function_form(world: &mut World, scope: &Scope, inside: ExprId) -> Checked<FuncType> {
     let [params, result] = inner(world, scope.unit, inside)[..] else {
         unknown_form(world, scope, inside)?;
@@ -305,6 +329,6 @@ pub(crate) fn function_form(world: &mut World, scope: &Scope, inside: ExprId) ->
     for id in inner(world, scope.unit, params) {
         given.push(contract(world, scope, id)?);
     }
-    let result = annotated(world, scope, result)?;
+    let result = answered(world, scope, result)?;
     Ok(FuncType { params: given, result })
 }

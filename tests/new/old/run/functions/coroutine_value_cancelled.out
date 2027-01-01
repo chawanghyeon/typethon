@@ -1,0 +1,9 @@
+left ['x', 'x!']
+timeout
+again 0 www
+again 1 www
+-1
+left ['bye', 'bye!']
+cancelled
+False
+left ['left at exit', 'left at exit!']

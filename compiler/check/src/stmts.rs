@@ -5,6 +5,7 @@ use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 use crate::context::FnCx;
 use crate::flow::{each_expr, never_empty};
 use crate::given::stored;
+use crate::nested::LAMBDA;
 use crate::sources::Source;
 use crate::{Checked, Failed};
 
@@ -327,7 +328,7 @@ impl<'a> FnCx<'_, 'a> {
         }
         let answers = self.yields.as_ref().map(|yields| yields.result.clone());
         let wanted = answers.clone().or_else(|| self.world.func(self.id).result.clone());
-        let made = value.map(|id| self.expected(id, wanted.as_ref())).transpose()?;
+        let made = value.map(|id| self.answer_read(id, wanted.as_ref(), span)).transpose()?;
         let got = made.map_or(Type::None, |id| self.of(id));
         let func = self.world.func_mut(self.id);
         let wanted =
@@ -349,6 +350,17 @@ impl<'a> FnCx<'_, 'a> {
             return Err(failed);
         }
         self.wrong_result((value, span), &name, &wanted, (&got, answers.is_some()))
+    }
+
+    fn answer_read(&mut self, id: ast::ExprId, wanted: Option<&Type>, span: Span) -> Checked<ExprId> {
+        let func = self.world.func(self.id);
+        if func.waits {
+            return self.awaited(id, span);
+        }
+        self.iterates = &*func.name == LAMBDA;
+        let made = self.expected(id, wanted)?;
+        self.lambda_waits(id, &self.of(made))?;
+        Ok(made)
     }
 
     fn wrong_result(

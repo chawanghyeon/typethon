@@ -126,6 +126,12 @@ impl Binding<'_> {
         let given = match (got, &**name) {
             (Type::Tuple(all), "tuple") => all.to_vec(),
             (Type::Raw(of), "Raw") => vec![(**of).clone()],
+            _ if let Some((_, result)) = world.iterated(got)
+                && parts.len() == 1
+                && world.special(self.unit, name).as_deref() == Some("Awaitable") =>
+            {
+                vec![result]
+            }
             _ if let Some((gives, result)) = world.iterated(got) => vec![gives, Type::None, result],
             _ if let Some(func) = world.func_type(got) => return self.of_function(world, &parts, &func),
             _ => self.args_of(world, name, got),
@@ -147,7 +153,7 @@ impl FnCx<'_, '_> {
         let unit = binding.unit;
         let wraps = annotation.and_then(|annotation| self.world.wrapper(unit, annotation));
         if let (Ast::Star(all), Some(annotation)) = (&self.exprs[id].kind, annotation) {
-            let list = self.started(*all, wraps)?;
+            let list = self.started(*all, wraps, call.callee)?;
             let class = self.of(list).class().ok_or(Failed)?;
             let of = self.world.infos[large(class.0)].args.first().cloned().ok_or(Failed)?;
             binding.bind(self.world, annotation, &of);
@@ -157,7 +163,7 @@ impl FnCx<'_, '_> {
         let is_open = self.world.takes_items(unit, annotation);
         let mut value = if is_open { self.items_for(id, None)? } else { self.expr(id)? };
         if let Some(wraps) = wraps {
-            self.told_task(call, &self.of(value), value)?;
+            self.told_task(call.callee, &self.of(value), value)?;
             value = self.wrapped_wait(wraps, value)?;
         }
         if let Some(annotation) = annotation {
@@ -200,6 +206,7 @@ impl FnCx<'_, '_> {
         if let Some(class) = of {
             binding.found = self.world.told_by_fields(class, &values);
         }
+        self.start_together(&mut made, span);
         binding.prefer(self.world, hoped);
         for (inside, id) in waiting {
             self.bind_function((&mut binding, &known), inside, id)?;

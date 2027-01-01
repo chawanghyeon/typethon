@@ -4,7 +4,7 @@ use resolve::Bound;
 use types::syntax::diagnostics::{Code, Fix, Span, large, small};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{
-    Class, ClassId, ExprId, ExprKind, Field, FuncId, FuncType, LocalId, Mode, ParamType, Stmt, StmtKind, Type,
+    Class, ClassId, ExprId, ExprKind, Field, FuncId, FuncType, LocalId, Mode, ParamType, StmtKind, Type,
 };
 
 use crate::aims::is_by_name;
@@ -35,8 +35,8 @@ pub(crate) struct Aim {
 
 #[derive(Clone)]
 pub(crate) struct Adapt {
-    target: Target,
-    pointed: Vec<bool>,
+    pub(crate) target: Target,
+    pub(crate) pointed: Vec<bool>,
 }
 
 fn param(name: &str, kind: Type, mode: Mode) -> ParamType {
@@ -111,6 +111,7 @@ impl World<'_> {
         let (params, result) = self.call_params(own.clone(), of);
         (made.params, made.result) = (Some(params), Some(result));
         made.adapts = Some(adapt);
+        made.waits = made.result.as_ref().is_some_and(|result| self.waits(result));
         let calls = self.push(Key::Adapter { owner: at.2, class: id }, made);
         self.infos[large(id.0)].calls = Some(calls);
         self.function(calls);
@@ -144,6 +145,7 @@ impl<'a> FnCx<'_, 'a> {
         self.gives_nothing(&aim, &func, id)?;
         let lends = lends && (self.scope.unit > 0 || *wanted == of);
         let (fields, parts, pointed) = self.parts_held(&aim, id, lends)?;
+        self.keeps_unchanged(&aim, &func, (id, lends))?;
         let name = self.world.text(self.scope.unit, id).into();
         let name = if matches!(exprs[id].kind, Ast::Lambda(_)) { LAMBDA.into() } else { name };
         let class =
@@ -350,48 +352,6 @@ impl<'a> FnCx<'_, 'a> {
         let own = self.world.own_type(class);
         let made = self.add(ExprKind::Make(parts), own, span);
         Ok(self.opened(made))
-    }
-
-    pub(crate) fn adapted(&mut self, adapt: &Adapt) -> Vec<Stmt> {
-        let span = self.world.func(self.id).span;
-        self.reached = false;
-        let made = self.adapted_body(adapt, span);
-        made.unwrap_or_default().into_iter().map(|kind| Stmt { kind, span }).collect()
-    }
-
-    fn adapted_body(&mut self, adapt: &Adapt, span: Span) -> Checked<Vec<StmtKind>> {
-        let mut args = Vec::new();
-        let own = self.local_read(LocalId(0), span);
-        for (at, points) in adapt.pointed.iter().enumerate() {
-            let class = self.of(own).class().ok_or(Failed)?;
-            let kind = self.world.classes[class].fields[at + 1].kind.clone();
-            let field = self.add(ExprKind::Field(own, at + 1), kind.clone(), span);
-            args.push(match kind {
-                Type::Raw(of) if *points => {
-                    let of = (*of).clone();
-                    let zero = self.literal_int(0, span);
-                    let reads = self.world.library_for("raw_at", vec![of.clone()])?;
-                    self.called((reads, false), vec![field, zero], of, span)
-                }
-                _ => field,
-            });
-        }
-        for at in 1..self.locals.len() {
-            args.push(self.local_read(LocalId(small(at)), span));
-        }
-        let made = self.aimed(&adapt.target, args, span)?;
-        let wanted = self.world.func(self.id).result.clone().unwrap_or(Type::None);
-        if wanted == Type::None {
-            return Ok(vec![StmtKind::Expr(made), StmtKind::Return(None)]);
-        }
-        let got = self.of(made);
-        match self.fitted(made, &wanted) {
-            Some(made) => Ok(vec![StmtKind::Return(Some(made))]),
-            None => {
-                let text = format!("this function gives {got}, but its place takes one that gives {wanted}");
-                self.fail(Code::InvalidArgumentType, span, text)
-            }
-        }
     }
 
     pub(crate) fn local_read(&mut self, LocalId(at): LocalId, span: Span) -> ExprId {

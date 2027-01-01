@@ -107,7 +107,7 @@ impl FnCx<'_, '_> {
         args.iter().copied().filter(holds).collect()
     }
 
-    fn is_lent_function(&self, made: ExprId) -> bool {
+    pub(crate) fn is_lent_function(&self, made: ExprId) -> bool {
         let expr = &self.tree[made];
         self.world.classes.is_closure(&expr.of)
             && matches!(expr.kind, ExprKind::Local(local) if self.modes.get(large(local.0)) == Some(&Mode::Read) || self.is_borrowed(local))

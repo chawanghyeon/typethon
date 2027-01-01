@@ -225,26 +225,17 @@ impl FnCx<'_, '_> {
         self.gathered(Many::List, step, None, span)
     }
 
-    pub(crate) fn started(&mut self, items: ast::ExprId, wraps: Option<usize>) -> Checked<ExprId> {
-        let span = self.exprs[items].span;
-        let step = match &self.exprs[items].kind {
-            Ast::Many { how: Many::Each | Many::List, made, over, .. } => {
-                self.wraps = wraps;
-                let step = self.inside(over, &[*made], &[]);
-                self.wraps = None;
-                step?
-            }
-            _ => self.steps_over(items, span)?,
-        };
-        self.gathered(Many::List, step, None, span)
-    }
-
     fn item_made(&mut self, id: ast::ExprId, held: Option<&Type>) -> Checked<ExprId> {
         let made = self.expected(id, held)?;
         self.has_value(id, made)
     }
 
-    fn inside(&mut self, over: &[ast::Over], made: &[ast::ExprId], held: &[Type]) -> Checked<Step> {
+    pub(crate) fn inside(
+        &mut self,
+        over: &[ast::Over],
+        made: &[ast::ExprId],
+        held: &[Type],
+    ) -> Checked<Step> {
         let tests = over.iter().flat_map(|one| one.tests.iter().copied().chain([one.items]));
         let changed = given_by(self.exprs, &tests.chain(made.iter().copied()).collect::<Vec<_>>());
         self.forget(&changed);
@@ -267,9 +258,11 @@ impl FnCx<'_, '_> {
             }
         }
         let mut values = Vec::new();
-        if let (Some(wraps), [id]) = (self.wraps.take(), made) {
+        if let (Some((runner, wraps)), [id]) = (self.starting.take(), made) {
             let made = self.iterating(*id)?;
-            return Ok(Step { around, made: vec![self.wrapped_wait(wraps, made)?], is_whole: false });
+            self.told_task(runner, &self.of(made), made)?;
+            let made = wraps.map_or(Ok(made), |wraps| self.wrapped_wait(wraps, made))?;
+            return Ok(Step { around, made: vec![made], is_whole: false });
         }
         for (at, id) in made.iter().enumerate() {
             values.push(self.item_made(*id, held.get(at))?);

@@ -75,6 +75,7 @@ pub(crate) struct Func<'a> {
     pub(crate) is_broken: bool,
     pub(crate) is_vague: bool,
     pub(crate) adapts: Option<Adapt>,
+    pub(crate) waits: bool,
     pub(crate) loads: Vec<Name>,
     pub(crate) asked: Option<Span>,
 }
@@ -102,6 +103,7 @@ impl<'a> Func<'a> {
             is_broken: false,
             is_vague: false,
             adapts: None,
+            waits: false,
             loads: Vec::new(),
             asked: None,
         }
@@ -115,6 +117,10 @@ impl<'a> Func<'a> {
         func.result = None;
         func.passed = vec![Vec::new(); decl.params.len()];
         func
+    }
+
+    pub(crate) fn is_async(&self) -> bool {
+        self.waits || self.decl.is_some_and(|decl| decl.is_async)
     }
 
     pub(crate) fn makes(&self) -> bool {
@@ -338,10 +344,11 @@ impl<'a> World<'a> {
         let asked = func.asked.filter(|_| func.scope.unit > 0);
         let asking = std::mem::replace(&mut self.asking, asked);
         let before = self.errors.len();
-        if !self.is_raw(id)
-            && let Some(done) = FnCx::checked(self, id)
-        {
-            self.done.push(done);
+        if !self.is_raw(id) {
+            match FnCx::checked(self, id) {
+                Some(done) => self.done.push(done),
+                None => self.note_lost(id),
+            }
         }
         self.asking = asking;
         if let Some(asked) = asked {
@@ -351,6 +358,11 @@ impl<'a> World<'a> {
             self.last(before);
         }
         self.func_mut(id).state = State::Done;
+    }
+
+    fn note_lost(&mut self, id: FuncId) {
+        let span = self.func(id).span;
+        self.lost.get_or_insert(span);
     }
 
     fn told_where_asked(&mut self, before: usize, asked: Span) {

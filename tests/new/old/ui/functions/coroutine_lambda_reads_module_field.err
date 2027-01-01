@@ -1,0 +1,8 @@
+error[invalid-async]: CPython works out `SETTINGS.url` when this lambda is called, before its coroutine is awaited
+  --> coroutine_lambda_reads_module_field.py:23:36
+   |
+23 |     print(await call(lambda: fetch(SETTINGS.url)))
+   |                                    ^^^^^^^^^^^^
+   = help: write an `async def` that works it out, and pass its name
+
+1 error

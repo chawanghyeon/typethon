@@ -125,7 +125,7 @@ impl FnCx<'_, '_> {
         all.params = all.params.take().and(self.world.func(all.id).params.clone());
         let param = all.params.as_ref().and_then(|params| params.get(place));
         if let (Some(param), false) = (param, self.runs_whole(all.id)) {
-            self.told_task(sent.call, &param.kind, value)?;
+            self.told_task(sent.call.callee, &param.kind, value)?;
         }
         let value = match param {
             Some(param) => self.takes(&all.name, param, (number, given), value)?,

@@ -5,13 +5,14 @@ use types::{ExprId, ExprKind, FuncId, Mode, Stmt, StmtKind, Type};
 use crate::context::FnCx;
 use crate::flow::each_expr;
 use crate::flow::given_again;
-use crate::funcs::has;
+use crate::funcs::{Derive, has};
+use crate::nested::LAMBDA;
 use crate::sources::{Gives, Source};
 use crate::world::World;
 use crate::{Checked, Failed};
 
 const AWAIT: &str = "__await__";
-const WRAP: &str = "__wrap__";
+pub(crate) const WRAP: &str = "__wrap__";
 
 impl World<'_> {
     pub(crate) fn waits(&self, of: &Type) -> bool {
@@ -54,7 +55,7 @@ impl World<'_> {
 
 impl FnCx<'_, '_> {
     fn is_async(&self) -> bool {
-        self.world.func(self.id).decl.is_some_and(|decl| decl.is_async)
+        self.world.func(self.id).is_async()
     }
 
     pub(crate) fn awaited(&mut self, of: ast::ExprId, span: Span) -> Checked<ExprId> {
@@ -176,20 +177,28 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn wrapped_wait(&mut self, decl: usize, made: ExprId) -> Checked<ExprId> {
-        let of = self.of(made);
-        let Some((Type::None, result)) = self.world.iterated(&of) else {
+        self.wrapped_by((decl, WRAP), &self.of(made), made)
+    }
+
+    pub(crate) fn wrapped_by(
+        &mut self,
+        (decl, by): (usize, &str),
+        frame: &Type,
+        made: ExprId,
+    ) -> Checked<ExprId> {
+        let Some((Type::None, result)) = self.world.iterated(frame) else {
             return Ok(made);
         };
         let class = self.world.class(decl, vec![result]);
-        let func = self.world.method(class, WRAP).ok_or(Failed)?;
+        let func = self.world.method(class, by).ok_or(Failed)?;
         let span = self.tree[made].span;
         let result = self.result_of(func, span)?;
         Ok(self.add(ExprKind::Call(func, vec![made]), result, span))
     }
 
-    pub(crate) fn told_task(&mut self, call: &ast::Call, param: &Type, made: ExprId) -> Checked<()> {
+    pub(crate) fn told_task(&mut self, runner: ast::ExprId, param: &Type, made: ExprId) -> Checked<()> {
         let is_task = self.world.waits(param);
-        let ExprKind::Call(func, args) = &self.tree[made].kind else {
+        let (ExprKind::Call(func, args) | ExprKind::Virtual(func, args)) = &self.tree[made].kind else {
             return Ok(());
         };
         if !is_task {
@@ -197,38 +206,99 @@ impl FnCx<'_, '_> {
         }
         let (func, args) = (*func, args.clone());
         self.world.as_tasks.insert(func);
-        let known = self.world.func(func);
-        let mut lent: Vec<Name> = Vec::new();
-        for (param, arg) in known.params.iter().flatten().zip(args) {
-            if param.mode != Mode::Keep
-                && !self.world.classes.is_shared(&param.kind)
-                && !self.is_module_part(arg)
-            {
-                lent.push(param.name.clone());
-            }
+        let is_value = matches!(self.world.func(func).derived, Some((Derive::Call, _)));
+        let runner = self.world.text(self.scope.unit, runner).to_owned();
+        let span = self.tree[made].span;
+        if let Some(own) = args.first().filter(|own| is_value && self.is_lent_function(**own)) {
+            return self.lent_to_task(*own, &runner, span);
         }
-        let Some(first) = lent.first() else {
+        let lent = self.lent_args(func, &args, is_value);
+        let (Some(first), func) = (lent.first(), self.world.func(func)) else {
             return Ok(());
         };
-        let home = known.home.map(|home| format!("{}.", self.world.class_decls[home].decl.name));
-        let shown = format!("{}{}", home.unwrap_or_default(), known.name);
-        let runner = self.world.text(self.scope.unit, call.callee);
         let names: Vec<String> = lent.iter().map(|name| format!("`{name}`")).collect();
+        let home = func.home.map(|home| format!("{}.", self.world.class_decls[home].decl.name));
+        let (shown, help) = if is_value {
+            let shown = self.world.input.sources.text(span).split('(').next().unwrap_or_default();
+            let help =
+                format!("write `own[...]` in the `Callable[...]` of `{shown}`, and hand `{first}` over");
+            (shown.to_owned(), help)
+        } else {
+            let help = format!(
+                "tasks share module values only: move `{first}` to the top of the file, or, when only this task uses it, take it as `{first}: own[...]`"
+            );
+            (format!("{}{}", home.unwrap_or_default(), func.name), help)
+        };
         let text = format!(
             "`{runner}` runs `{shown}` as a task of its own, which cannot borrow {}: the caller could change it while the task waits",
             names.join(" and ")
         );
-        let help = format!(
-            "tasks share module values only: move `{first}` to the top of the file, or, when only this task uses it, take it as `{first}: own[...]`"
-        );
-        self.fail_with(Code::InvalidAsync, self.tree[made].span, text, Fix::help(help))
+        self.fail_with(Code::InvalidAsync, span, text, Fix::help(help))
     }
 
-    fn is_module_part(&self, made: ExprId) -> bool {
+    fn lent_args(&self, func: FuncId, args: &[ExprId], is_value: bool) -> Vec<Name> {
+        let classes = &self.world.classes;
+        let params = self.world.func(func).params.iter().flatten().zip(args).skip(usize::from(is_value));
+        let lent = params.filter(|(param, arg)| {
+            let is_free = classes.is_shared(&param.kind) && !classes.is_closure(&param.kind);
+            param.mode != Mode::Keep && !is_free && !self.always_stands(**arg)
+        });
+        lent.map(|(param, arg)| if is_value { self.shown_read(*arg) } else { param.name.clone() }).collect()
+    }
+
+    fn lent_to_task(&mut self, own: ExprId, runner: &str, span: Span) -> Checked<()> {
+        let name = self.shown_read(own);
+        let text = format!(
+            "`{runner}` runs `{name}` as a task of its own, which may outlive the function that the caller lends"
+        );
+        let help = || Fix::help(format!("take it as `{name}: own[...]`, so the caller hands it over"));
+        let fix = self.world.contract(self.id, &name, "own").unwrap_or_else(help);
+        self.fail_with(Code::InvalidAsync, span, text, fix)
+    }
+
+    pub(crate) fn shown_read(&self, made: ExprId) -> Name {
+        match self.tree[made].kind {
+            ExprKind::Local(local) => self.locals[large(local.0)].name.clone(),
+            _ => self.world.input.sources.text(self.tree[made].span).into(),
+        }
+    }
+
+    pub(crate) fn lambda_waits(&mut self, value: ast::ExprId, got: &Type) -> Checked<()> {
+        let func = self.world.func(self.id);
+        let is_lambda = &*func.name == LAMBDA;
+        if !is_lambda || func.waits || !self.world.waits(got) {
+            return Ok(());
+        }
+        let exprs = self.exprs;
+        let args = match &exprs[value].kind {
+            ast::ExprKind::Call(call) => call.args.as_slice(),
+            _ => &[],
+        };
+        let values = &self.world.units[self.scope.unit].found;
+        let is_plain = |id: &&ast::ExprId| match &exprs[**id].kind {
+            ast::ExprKind::Lambda(_) => true,
+            ast::ExprKind::Name(name) => self.names.contains_key(name) || values.value(name).is_none(),
+            _ => self.is_constant(**id),
+        };
+        if let Some(worked) = args.iter().find(|id| !is_plain(id)) {
+            let text = format!(
+                "CPython works out `{}` when this lambda is called, before its coroutine is awaited",
+                self.world.text(self.scope.unit, *worked)
+            );
+            let help = Fix::help("write an `async def` that works it out, and pass its name");
+            return self.fail_with(Code::InvalidAsync, exprs[*worked].span, text, help);
+        }
+        self.world.func_mut(self.id).waits = true;
+        self.answer = Some(got.clone());
+        self.learned = true;
+        Err(Failed)
+    }
+
+    fn always_stands(&self, made: ExprId) -> bool {
         match &self.tree[made].kind {
-            ExprKind::Global(_) => true,
-            ExprKind::Field(of, _) | ExprKind::Member(of) | ExprKind::Refer(of, _) => {
-                self.is_module_part(*of)
+            ExprKind::Global(_) | ExprKind::Literal(_) => true,
+            ExprKind::Into(of) | ExprKind::Field(of, _) | ExprKind::Member(of) | ExprKind::Refer(of, _) => {
+                self.always_stands(*of)
             }
             _ => false,
         }

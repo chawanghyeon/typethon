@@ -60,7 +60,7 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) returning: bool,
     pub(crate) iterates: bool,
     pub(crate) sought: Option<(crate::narrow::Spot, Type)>,
-    pub(crate) wraps: Option<usize>,
+    pub(crate) starting: Option<(ast::ExprId, Option<usize>)>,
     pub(crate) only_waits: bool,
     pub(crate) unpacks: bool,
     pub(crate) alone: Option<ast::ExprId>,
@@ -129,7 +129,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             returning: false,
             iterates: false,
             sought: None,
-            wraps: None,
+            starting: None,
             only_waits: false,
             unpacks: false,
             alone: None,
@@ -255,7 +255,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             whole.push(Stmt { kind: StmtKind::Yield(None, None), span: self.world.func(self.id).span });
         }
         whole.extend(body);
-        let is_async = self.world.func(self.id).decl.is_some_and(|decl| decl.is_async);
+        let is_async = self.world.func(self.id).is_async();
         let stops =
             gives.as_ref().map(|gives| self.world.stops(is_async, *gives == Type::None)).unwrap_or_default();
         let span = self.world.func(self.id).span;
@@ -368,7 +368,8 @@ impl<'w, 'a> FnCx<'w, 'a> {
 
     fn outlives(&self, of: &Type, mode: Mode) -> bool {
         let classes = &self.world.classes;
-        let is_kept = classes.is_shared(of) && !classes.is_closure(of);
+        let is_own = self.modes.is_empty() && self.world.func(self.id).adapts.is_some();
+        let is_kept = classes.is_shared(of) && (is_own || !classes.is_closure(of));
         self.yields.is_some() && mode == Mode::Read && is_kept && classes.needs_drop(of)
     }
 

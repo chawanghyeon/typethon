@@ -535,6 +535,7 @@ run/functions/async_docstrings.py
 run/functions/async_for_source_replaced.py
 run/functions/async_gather_cancelled_late.py
 run/functions/async_gather_lists.py
+run/functions/async_gather_starts_together.py
 run/functions/async_gather_waits_only.py
 run/functions/async_gathered_then_awaited.py
 run/functions/async_generator_yields_while_closed.py
@@ -574,6 +575,8 @@ run/functions/callable_checks.py
 run/functions/callables_with_contracts.py
 run/functions/closures_read_numbers.py
 run/functions/coroutine_starts_itself.py
+run/functions/coroutine_value_cancelled.py
+run/functions/coroutine_value_nested.py
 run/functions/default_arguments.py
 run/functions/empty_defaults.py
 run/functions/empty_list_arguments.py
@@ -1250,6 +1253,8 @@ ui/functions/async_wait_for_extra.py
 ui/functions/awaitable_outside_callable.py
 ui/functions/callable_contracts_broken.py
 ui/functions/checks_before_a_returned_iterator.py
+ui/functions/coroutine_lambda_reads_module_field.py
+ui/functions/coroutine_value_changes_capture.py
 ui/functions/default_list.py
 ui/functions/default_names_local.py
 ui/functions/default_type.py

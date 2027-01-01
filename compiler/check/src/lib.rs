@@ -1,4 +1,5 @@
 mod absent;
+mod adapters;
 mod ahead;
 mod aims;
 mod aliases;
@@ -104,6 +105,7 @@ mod sides;
 mod signatures;
 mod sources;
 mod spreads;
+mod started;
 mod stmts;
 mod stopped;
 mod stores;
