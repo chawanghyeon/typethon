@@ -1,0 +1,31 @@
+0 6 6 b'second\n' 13
+13 b'thi' 17 b'd\n' 19
+100 b'' 100 0 b'first' 3 b'st'
+b'\n' 6
+b'second\n' 13
+b'third\n' 19
+19 7 26 26
+b'fourth\n' 0 26
+[Errno 22] Invalid argument
+whence value 5 unsupported
+seek of closed file
+0 '가나\n' 7 'abc\n'
+last 15 11 last
+3 '나\n' 0 '가나\n' 7 15 ''
+가나 telling position disabled by next() call
+abc telling position disabled by next() call
+last telling position disabled by next() call
+15
+can't do nonzero cur-relative seeks
+can't do nonzero end-relative seeks
+negative seek position -1
+invalid whence (7, should be 0, 1 or 2)
+'utf-8' codec can't decode byte 0xb0 in position 0: invalid start byte
+'a\nb\nc' 0 'a\n' 3 'b\nc'
+6 7 0 1 1 7 3
+10 9 9 8 9
+b'J\xc3\xa9llo\ne'
+[0, 0, 1, 3] 4 2 10 6
+b'xxxxyz\x00\x00\x00\x00'
+10 1 12
+[Errno 22] Invalid argument

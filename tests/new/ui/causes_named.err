@@ -26,12 +26,6 @@ error[unresolved-reference]: `iter(...)` is looped over, or kept in a variable o
    |             ^^^^
    = help: make a list of its items first: `list(...)`
 
-error[unresolved-reference]: typethon does not have the builtin `open` here
-  --> causes_named.py:44:12
-   |
-44 |     text = open("a.txt")
-   |            ^^^^
-
 error[invalid-call]: `dict(name=value, **other)` stops in CPython where a name stands in both
   --> causes_named.py:46:11
    |
@@ -46,4 +40,4 @@ error[invalid-call]: nothing here tells what `K` of `str.maketrans` is
    |                         ^^^^^^^^^^^^^^^^^^
    = help: give the variable that takes the result its type
 
-7 errors
+6 errors

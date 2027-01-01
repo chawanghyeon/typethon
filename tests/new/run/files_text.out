@@ -1,0 +1,21 @@
+22
+66 7
+'one\n' 6
+4 one
+4 two
+14 héllo wörld ✓
+5 tail
+7 a-b-3!
+23 one;two;héllo wörld ✓;
+9 appended
+'a\nb\nc\n'
+['a\n', 'b\n', 'c\n']
+not found [Errno 2] No such file or directory: '/tmp/typethon_no_such_dir/none.txt'
+os [Errno 2] No such file or directory: '/tmp/typethon_no_such_dir/none.txt'
+directory [Errno 21] Is a directory: '/tmp'
+exists [Errno 17] File exists: 'target/xtask/text.txt'
+closed I/O operation on closed file.
+6
+direct
+printed
+direct again

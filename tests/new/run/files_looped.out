@@ -1,0 +1,20 @@
+[[1]]
+other
+
+b
+c
+24 False
+use target/xtask/looped_y.txt other s
+b z s
+end s
+use target/xtask/looped_y.txt
+ 30
+other
+ 6
+['use target/xtask/looped_y.txt\n', 'b\n', 'c\n']
+use target/xtask/looped_y.txt
+['b\n', 'c\n', 'use target/xtask/looped_y.txt\n']
+use target/xtask/looped_y.txt
+ ['b\n', 'c\n'] {0: 'other\n', 1: 'z\n'} {'other\n': 1, 'z\n': 1}
+us
+True

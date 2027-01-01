@@ -1,0 +1,22 @@
+error[invalid-argument-type]: the mode of `open` tells whether the file gives str or bytes, so it is written where the compiler can read it
+ --> open_mode_unknown.py:2:21
+  |
+2 |     with open(path, mode) as f:
+  |                     ^^^^
+  = help: write it in the call, or give its parameter the type `Literal["a", "w"]` with the modes it may have
+
+error[invalid-argument-type]: one of these modes opens a text file and another a binary one, which are two types
+ --> open_mode_unknown.py:8:21
+  |
+8 |     with open(path, mode) as f:
+  |                     ^^^^
+  = help: write one `open` for each of them
+
+error[invalid-argument-type]: the mode of `open` tells whether the file gives str or bytes, so it is written where the compiler can read it
+  --> open_mode_unknown.py:16:21
+   |
+16 |     with open(path, mode) as f:
+   |                     ^^^^
+   = help: write it in the call, or give its parameter the type `Literal["a", "w"]` with the modes it may have
+
+3 errors

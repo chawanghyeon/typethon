@@ -64,7 +64,7 @@ impl Loans<'_> {
             }
             return (format!("`{name}` is borrowed by another argument of this call"), TWO_FIRST.to_owned());
         }
-        let help = "gather the changes in a list and make them after the loop, or loop over a copy";
+        let help = "make the changes after the loop, loop over a copy, or give a new value a name of its own";
         (format!("cannot {how} `{name}` while looping over it"), help.to_owned())
     }
 }

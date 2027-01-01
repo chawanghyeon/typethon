@@ -3,6 +3,6 @@ error[borrow-conflict]: cannot change `self` while looping over it
    |
 13 |         self.grid[0][self.tick()] = self.tick()
    |                      ^^^^^^^^^^^
-   = help: gather the changes in a list and make them after the loop, or loop over a copy
+   = help: make the changes after the loop, loop over a copy, or give a new value a name of its own
 
 1 error

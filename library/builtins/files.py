@@ -1,0 +1,654 @@
+from typing import Self
+
+from typethon import inout, own
+
+__all__ = ["open"]
+
+CHUNK = 8192
+CLOSED = "I/O operation on closed file"
+
+
+def file_open(path: str, how: str) -> int: ...
+
+
+def file_check(file: int) -> int: ...
+
+
+def file_read(file: int, into: str, at: int, room: int) -> int: ...
+
+
+def file_write(file: int, data: str, at: int, count: int) -> int: ...
+
+
+def file_seek(file: int, by: int, whence: int) -> int: ...
+
+
+def file_rest(file: int) -> int: ...
+
+
+def file_truncate(file: int, size: int) -> int: ...
+
+
+def file_close(file: int) -> int: ...
+
+
+def file_is_terminal(file: int) -> bool: ...
+
+
+class UnsupportedOperation(OSError, ValueError):
+    pass
+
+
+def done(count: int) -> int:
+    if count < 0:
+        raise os_error(-count, os_error_text(-count), None)
+    return count
+
+
+def file_opened(file: str | int, how: str) -> int:
+    if isinstance(file, int):
+        if file < 0:
+            raise ValueError("negative file descriptor")
+        return file if file_check(file) == 0 else done(file_check(file))
+    if "\0" in file:
+        raise ValueError("embedded null byte")
+    found = file_open(file, how)
+    if found < 0:
+        raise os_error(-found, os_error_text(-found), file)
+    return found
+
+
+class OpenFile:
+    def __init__(self, file: str | int, how: str, buffering: int, closes: bool) -> None:
+        self.file: int = file_opened(file, how)
+        self.name: str = f"{file}"
+        self.shown: str = f"{file!r}"
+        self.reads: bool = "r" in how or "+" in how
+        self.writes: bool = "r" not in how or "+" in how
+        self.closes: bool = closes
+        self.is_closed: bool = False
+        self.ahead: bytes = b""
+        self.at: int = 0
+        self.out: bytearray = bytearray()
+        self.room: int = 0 if buffering == 0 else max(buffering, CHUNK)
+        if "a" in how:
+            file_seek(self.file, 0, 2)
+
+    def __del__(self: inout[Self]) -> None:
+        try:
+            self.close()
+        except OSError:
+            pass
+
+    def must_be_open(self, text: str) -> None:
+        if self.is_closed:
+            raise ValueError(text)
+
+    def must_read(self, text: str) -> None:
+        if not self.reads:
+            raise UnsupportedOperation(text)
+
+    def must_write(self, text: str) -> None:
+        if not self.writes:
+            raise UnsupportedOperation(text)
+
+    def flush(self: inout[Self]) -> None:
+        sent = 0
+        size = len(self.out)
+        while sent < size:
+            count = file_write(self.file, self.out.text, sent, size - sent)
+            if count < 0:
+                del self.out[:sent]
+                done(count)
+            sent += count
+        self.out.size = 0
+
+    def close(self: inout[Self]) -> None:
+        if self.is_closed:
+            return
+        self.is_closed = True
+        self.ahead = b""
+        try:
+            self.flush()
+        finally:
+            failed = file_close(self.file) if self.closes else 0
+        done(failed)
+
+    def forget(self: inout[Self]) -> None:
+        unread = len(self.ahead) - self.at
+        if unread > 0:
+            done(file_seek(self.file, -unread, 1))
+        self.ahead = b""
+        self.at = 0
+
+    def write(self: inout[Self], data: bytes) -> None:
+        self.forget()
+        self.out.add_bytes(data)
+        if len(self.out) >= self.room:
+            self.flush()
+
+    def taken(self: inout[Self], count: int) -> bytes:
+        part = self.ahead.cut(self.at, count)
+        self.at += count
+        return part
+
+    def chunk(self: inout[Self], count: int) -> bytes:
+        unread = len(self.ahead) - self.at
+        if unread > 0:
+            return self.taken(min(unread, count))
+        self.flush()
+        block = raw_text_new(count)
+        size = done(file_read(self.file, block, 0, count))
+        return bytes(raw_text_end(block, size, size)) if size > 0 else b""
+
+    def fill(self: inout[Self]) -> bool:
+        if self.at == len(self.ahead):
+            self.ahead = self.chunk(CHUNK)
+            self.at = 0
+        return len(self.ahead) > 0
+
+    def all(self: inout[Self]) -> bytes:
+        whole = bytearray()
+        whole.add_bytes(self.taken(len(self.ahead) - self.at))
+        self.flush()
+        whole.reserve(len(whole) + file_rest(self.file) + 1)
+        while True:
+            whole.reserve(len(whole) + 1)
+            size = len(whole)
+            count = done(file_read(self.file, whole.text, size, whole.room - size))
+            if count == 0:
+                return whole.seen()
+            whole.size = size + count
+
+    def read(self: inout[Self], count: int) -> bytes:
+        whole = bytearray()
+        while len(whole) < count and self.fill():
+            part = self.taken(min(count - len(whole), len(self.ahead) - self.at))
+            if len(part) == count:
+                return part
+            whole.add_bytes(part)
+        return whole.seen()
+
+    def readline(self: inout[Self], limit: int) -> bytes:
+        whole = bytearray()
+        while (limit < 0 or len(whole) < limit) and self.fill():
+            stop = len(self.ahead) if limit < 0 else min(len(self.ahead), self.at + limit - len(whole))
+            found = bytes_first(self.ahead.held, "\n", self.at, stop)
+            part = self.taken((stop if found < 0 else found + 1) - self.at)
+            if found >= 0 and len(whole) == 0:
+                return part
+            whole.add_bytes(part)
+            if found >= 0:
+                break
+        return whole.seen()
+
+    def tell(self) -> int:
+        return done(file_seek(self.file, 0, 1)) - (len(self.ahead) - self.at) + len(self.out)
+
+    def seek(self: inout[Self], by: int, whence: int) -> int:
+        self.forget()
+        self.flush()
+        return done(file_seek(self.file, by, whence))
+
+    def truncate(self: inout[Self], size: int | None) -> int:
+        self.flush()
+        long = self.tell() if size is None else size
+        done(file_truncate(self.file, long))
+        return long
+
+
+class BinaryIO:
+    def __init__(self, raw: own[OpenFile], mode: str) -> None:
+        self.__raw: OpenFile = raw
+        self.__mode: str = mode
+
+    def __repr__(self) -> str:
+        raw = self.__raw
+        kind = "Random" if raw.reads and raw.writes else "Reader" if raw.reads else "Writer"
+        return f"<_io.Buffered{kind} name={raw.shown}>"
+
+    @property
+    def name(self) -> str:
+        return self.__raw.name
+
+    @property
+    def mode(self) -> str:
+        return self.__mode
+
+    @property
+    def closed(self) -> bool:
+        return self.__raw.is_closed
+
+    def __enter__(self) -> Self:
+        self.__raw.must_be_open(f"{CLOSED}.")
+        return self
+
+    def __exit__(self: inout[Self], *exc: object) -> None:
+        self.close()
+
+    def __iter__(self) -> Self:
+        self.__raw.must_be_open(f"{CLOSED}.")
+        return self
+
+    def __next__(self: inout[Self]) -> bytes:
+        line = self.readline()
+        if len(line) == 0:
+            raise StopIteration
+        return line
+
+    def close(self: inout[Self]) -> None:
+        self.__raw.close()
+
+    def flush(self: inout[Self]) -> None:
+        self.__raw.must_be_open(f"{CLOSED}.")
+        self.__raw.flush()
+
+    def fileno(self) -> int:
+        self.__raw.must_be_open(CLOSED)
+        return self.__raw.file
+
+    def isatty(self) -> bool:
+        return file_is_terminal(self.fileno())
+
+    def readable(self) -> bool:
+        self.__raw.must_be_open(CLOSED)
+        return self.__raw.reads
+
+    def writable(self) -> bool:
+        self.__raw.must_be_open(CLOSED)
+        return self.__raw.writes
+
+    def seekable(self) -> bool:
+        return file_seek(self.fileno(), 0, 1) >= 0
+
+    def read(self: inout[Self], size: int = -1) -> bytes:
+        self.__raw.must_read("read")
+        if size < -1:
+            raise ValueError("read length must be non-negative or -1")
+        self.__raw.must_be_open("read of closed file")
+        return self.__raw.all() if size < 0 else self.__raw.read(size)
+
+    def read1(self: inout[Self], size: int = -1) -> bytes:
+        self.__raw.must_read("read1")
+        self.__raw.must_be_open("read of closed file")
+        return b"" if size == 0 else self.__raw.chunk(CHUNK if size < 0 else size)
+
+    def readinto(self: inout[Self], buffer: inout[bytearray]) -> int:
+        part = self.read(len(buffer))
+        buffer.replace_part(0, len(part), part)
+        return len(part)
+
+    def readline(self: inout[Self], size: int = -1) -> bytes:
+        self.__raw.must_read("read")
+        self.__raw.must_be_open("readline of closed file")
+        return self.__raw.readline(size)
+
+    def readlines(self: inout[Self], hint: int = -1) -> list[bytes]:
+        lines: list[bytes] = []
+        size = 0
+        while hint <= 0 or size < hint:
+            line = self.readline()
+            if len(line) == 0:
+                break
+            size += len(line)
+            lines.append(line)
+        return lines
+
+    def write(self: inout[Self], data: bytes | bytearray) -> int:
+        self.__raw.must_write("write")
+        self.__raw.must_be_open("write to closed file")
+        part = bytes_seen(data)
+        self.__raw.write(part)
+        return len(part)
+
+    def writelines(self: inout[Self], lines: list[bytes]) -> None:
+        for line in lines:
+            self.write(line)
+
+    def tell(self) -> int:
+        self.__raw.must_be_open(CLOSED)
+        return self.__raw.tell()
+
+    def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
+        if whence < 0 or whence > 2:
+            raise ValueError(f"whence value {whence} unsupported")
+        self.__raw.must_be_open("seek of closed file")
+        return self.__raw.seek(offset, whence)
+
+    def truncate(self: inout[Self], size: int | None = None) -> int:
+        self.__raw.must_write("truncate")
+        self.__raw.must_be_open("truncate of closed file")
+        return self.__raw.truncate(size)
+
+
+def tail_start(data: bytes) -> int:
+    size = len(data)
+    for back in range(1, min(size, 3) + 1):
+        byte = data[size - back]
+        if byte < 128:
+            break
+        if byte >= 192:
+            at = size - back
+            return at if utf8_good(data.held, at) == at and utf8_wrong(data.held, at) == 0 else size
+    return size
+
+
+class TextIO:
+    def __init__(
+        self, raw: own[OpenFile], mode: str, encoding: str, errors: str, newline: str | None, by_line: bool
+    ) -> None:
+        self.__raw: OpenFile = raw
+        self.__mode: str = mode
+        self.__encoding: str = encoding
+        self.__errors: str = errors
+        self.__line_buffering: bool = by_line
+        self.__codec: int = codec_of(encoding)
+        self.__newline: str | None = newline
+        self.__chunk: bytes = b""
+        self.__tail: bytes = b""
+        self.__text: str = ""
+        self.__at: int = 0
+        self.__is_plain: bool = True
+        self.__tells: bool = True
+
+    def __repr__(self) -> str:
+        return f"<_io.TextIOWrapper name={self.__raw.shown} mode={self.__mode!r} encoding={self.__encoding!r}>"
+
+    @property
+    def name(self) -> str:
+        return self.__raw.name
+
+    @property
+    def mode(self) -> str:
+        return self.__mode
+
+    @property
+    def encoding(self) -> str:
+        return self.__encoding
+
+    @property
+    def errors(self) -> str:
+        return self.__errors
+
+    @property
+    def line_buffering(self) -> bool:
+        return self.__line_buffering
+
+    @property
+    def closed(self) -> bool:
+        return self.__raw.is_closed
+
+    @inner
+    def __is_open(self) -> None:
+        self.__raw.must_be_open(f"{CLOSED}.")
+
+    def __enter__(self) -> Self:
+        self.__is_open()
+        return self
+
+    def __exit__(self: inout[Self], *exc: object) -> None:
+        self.close()
+
+    def __iter__(self) -> Self:
+        self.__is_open()
+        return self
+
+    def __next__(self: inout[Self]) -> str:
+        self.__tells = False
+        line = self.readline()
+        if line == "":
+            self.__tells = True
+            raise StopIteration
+        return line
+
+    def close(self: inout[Self]) -> None:
+        self.__raw.close()
+
+    def flush(self: inout[Self]) -> None:
+        self.__is_open()
+        self.__raw.flush()
+
+    def fileno(self) -> int:
+        self.__raw.must_be_open(CLOSED)
+        return self.__raw.file
+
+    def isatty(self) -> bool:
+        return file_is_terminal(self.fileno())
+
+    def readable(self) -> bool:
+        self.__raw.must_be_open(CLOSED)
+        return self.__raw.reads
+
+    def writable(self) -> bool:
+        self.__raw.must_be_open(CLOSED)
+        return self.__raw.writes
+
+    def seekable(self) -> bool:
+        return file_seek(self.fileno(), 0, 1) >= 0
+
+    @inner
+    def __can_read(self) -> None:
+        self.__is_open()
+        self.__raw.must_read("not readable")
+
+    @inner
+    def __take(self: inout[Self], new: bytes, is_last: bool) -> None:
+        data = self.__tail + new if len(self.__tail) > 0 else new
+        end = len(data)
+        newline = self.__newline
+        joins = newline is None or newline == "" or newline == "\r\n"
+        if not is_last:
+            if self.__codec == 0:
+                end = tail_start(data)
+            if joins and end > 0 and end == len(data) and data[end - 1] == 13:
+                end -= 1
+        self.__chunk = data.cut(0, end)
+        self.__tail = data.cut(end, len(data) - end)
+        text = self.__chunk.decode(self.__encoding, self.__errors)
+        self.__is_plain = raw_text_bytes(text) == end and self.__errors == "strict"
+        if newline is None and "\r" in text:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+            self.__is_plain = False
+        self.__text = text
+        self.__at = 0
+
+    @inner
+    def __fill(self: inout[Self]) -> bool:
+        while self.__at == raw_text_bytes(self.__text):
+            new = self.__raw.chunk(CHUNK)
+            is_last = len(new) == 0
+            if is_last and len(self.__tail) == 0:
+                return False
+            self.__take(new, is_last)
+            if is_last:
+                return self.__text != ""
+        return True
+
+    @inner
+    def __taken(self: inout[Self], end: int) -> str:
+        start = self.__at
+        self.__at = end
+        if start == 0 and end == raw_text_bytes(self.__text):
+            return self.__text
+        return bytes_text(self.__text, start, end)
+
+    def read(self: inout[Self], size: int = -1) -> str:
+        self.__can_read()
+        if size < 0:
+            first = self.__taken(raw_text_bytes(self.__text))
+            self.__take(self.__raw.all(), True)
+            return first + self.__taken(raw_text_bytes(self.__text))
+        return self.__letters(size, None)
+
+    @inner
+    def __letters(self: inout[Self], count: int, newline: str | None) -> str:
+        maker = TextMaker()
+        left = count
+        while left != 0 and self.__fill():
+            end = raw_text_bytes(self.__text)
+            stop = -1 if newline is None else line_end(self.__text, self.__at, newline)
+            if stop > 0:
+                end = stop
+            if left > 0:
+                letters = raw_text_letters(self.__text) == raw_text_bytes(self.__text)
+                place = min(end, self.__at + left) if letters else letters_on(self.__text, self.__at, left, end)
+                left -= place - self.__at if letters else letters_in(self.__text, self.__at, place)
+                stop = stop if place == end else -1
+                end = place
+            part = self.__taken(end)
+            if stop > 0 and maker.size == 0:
+                return part
+            maker.add(part)
+            if stop > 0:
+                break
+        return maker.done()
+
+    def readline(self: inout[Self], size: int = -1) -> str:
+        self.__can_read()
+        newline = self.__newline
+        return self.__letters(-1 if size < 0 else size, "\n" if newline is None else newline)
+
+    def readlines(self: inout[Self], hint: int = -1) -> list[str]:
+        lines: list[str] = []
+        size = 0
+        while hint <= 0 or size < hint:
+            line = self.readline()
+            if line == "":
+                break
+            size += len(line)
+            lines.append(line)
+        return lines
+
+    @inner
+    def __forget(self: inout[Self]) -> None:
+        self.__chunk = b""
+        self.__tail = b""
+        self.__text = ""
+        self.__at = 0
+
+    def write(self: inout[Self], text: str) -> int:
+        self.__is_open()
+        self.__raw.must_write("not writable")
+        newline = self.__newline
+        sent = text if newline is None or newline == "" or newline == "\n" else text.replace("\n", newline)
+        self.__raw.write(str_encode(sent, self.__encoding, self.__errors))
+        self.__forget()
+        if self.__line_buffering and ("\n" in text or "\r" in text):
+            self.__raw.flush()
+        return len(text)
+
+    def writelines(self: inout[Self], lines: list[str]) -> None:
+        for line in lines:
+            self.write(line)
+
+    def tell(self) -> int:
+        self.__is_open()
+        if not self.__tells:
+            raise OSError("telling position disabled by next() call")
+        after = self.__raw.tell() - len(self.__tail)
+        if self.__at == raw_text_bytes(self.__text):
+            return after
+        return after - len(self.__chunk) + self.__raw_place()
+
+    @inner
+    def __raw_place(self) -> int:
+        if self.__is_plain:
+            return self.__at
+        chunk = self.__chunk
+        at = 0
+        made = 0
+        while made < self.__at:
+            byte = chunk[at]
+            size = 1
+            if byte == 13 and self.__newline is None and at + 1 < len(chunk) and chunk[at + 1] == 10:
+                size = 2
+            elif byte >= 128 and self.__codec == 0:
+                size = letter_size(chunk, at)
+            part = chunk.cut(at, size).decode(self.__encoding, self.__errors)
+            made += 1 if byte == 13 else raw_text_bytes(part)
+            at += size
+        return at
+
+    def seek(self: inout[Self], cookie: int, whence: int = 0) -> int:
+        self.__is_open()
+        if whence < 0 or whence > 2:
+            raise ValueError(f"invalid whence ({whence}, should be 0, 1 or 2)")
+        if whence > 0 and cookie != 0:
+            raise UnsupportedOperation(f"can't do nonzero {'cur' if whence == 1 else 'end'}-relative seeks")
+        if cookie < 0:
+            raise ValueError(f"negative seek position {cookie}")
+        place = self.tell() if whence == 1 else cookie
+        self.__forget()
+        return self.__raw.seek(place, 2 if whence == 2 else 0)
+
+    def truncate(self: inout[Self], size: int | None = None) -> int:
+        self.__is_open()
+        self.__raw.must_write("truncate")
+        return self.__raw.truncate(size)
+
+
+def letter_size(data: bytes, at: int) -> int:
+    first = data[at]
+    size = min(2 if first < 224 else 3 if first < 240 else 4, len(data) - at)
+    part = data.cut(at, size)
+    if utf8_good(part.held, 0) == size:
+        return size
+    wrong = utf8_wrong(part.held, 0)
+    return wrong if wrong > 0 else size
+
+
+def letters_on(text: str, start: int, count: int, end: int) -> int:
+    at = start
+    left = count
+    while at < end and left > 0:
+        at += 1
+        while at < end and raw_text_byte(text, at) & 192 == 128:
+            at += 1
+        left -= 1
+    return at
+
+
+def letters_in(text: str, start: int, end: int) -> int:
+    count = 0
+    for at in range(start, end):
+        if raw_text_byte(text, at) & 192 != 128:
+            count += 1
+    return count
+
+
+def line_end(text: str, start: int, newline: str) -> int:
+    size = raw_text_bytes(text)
+    wanted = "\n" if newline == "" else newline
+    found = bytes_first(text, wanted, start, size)
+    end = found + raw_text_bytes(wanted) if found >= 0 else -1
+    if newline != "":
+        return end
+    lone = bytes_first(text, "\r", start, size if found < 0 else found)
+    if lone < 0:
+        return end
+    return lone + 2 if lone + 1 == found else lone + 1
+
+
+def open(
+    file: str | int,
+    mode: str = "r",
+    buffering: int = -1,
+    encoding: str | None = None,
+    errors: str | None = None,
+    newline: str | None = None,
+    closefd: bool = True,
+) -> TextIO:
+    if newline not in (None, "", "\n", "\r", "\r\n"):
+        raise ValueError(f"illegal newline value: {newline}")
+    if buffering == 0:
+        raise ValueError("can't have unbuffered text I/O")
+    name = "UTF-8" if encoding is None else encoding
+    raw = OpenFile(file, mode, buffering, closefd)
+    by_line = buffering == 1 or buffering < 0 and file_is_terminal(raw.file)
+    return TextIO(raw, mode, name, "strict" if errors is None else errors, newline, by_line)
+
+
+def open_bytes(file: str | int, mode: str, buffering: int = -1, closefd: bool = True) -> BinaryIO:
+    if buffering == 1:
+        return BinaryIO(OpenFile(file, mode, -1, closefd), mode)
+    return BinaryIO(OpenFile(file, mode, buffering, closefd), mode)

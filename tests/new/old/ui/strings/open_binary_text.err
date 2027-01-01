@@ -1,0 +1,20 @@
+error[invalid-argument-type]: argument 1 of `write` must be bytes | bytearray, got str
+ --> open_binary_text.py:3:17
+  |
+3 |         f.write("text")
+  |                 ^^^^^^
+
+error[invalid-assignment]: cannot assign str to `data` of type bytes
+ --> open_binary_text.py:5:23
+  |
+5 |         data: bytes = g.read()
+  |                       ^^^^^^^^
+  = help: annotate `data: str`, or give it a value of type bytes
+
+error[invalid-argument-type]: `rbt` is no mode of `open`: a file is text or binary, not both
+ --> open_binary_text.py:8:27
+  |
+8 |     with open("data.bin", "rbt") as k:
+  |                           ^^^^^
+
+3 errors

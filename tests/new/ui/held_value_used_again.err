@@ -17,6 +17,6 @@ error[borrow-conflict]: cannot change `b` while looping over it
    |
 30 |             for name in b.taken():
    |                         ^^^^^^^^^
-   = help: gather the changes in a list and make them after the loop, or loop over a copy
+   = help: make the changes after the loop, loop over a copy, or give a new value a name of its own
 
 3 errors

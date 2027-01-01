@@ -1,0 +1,9 @@
+'a�b\nc�\né'
+'ab\n'
+'c\n'
+'é'
+['a�b\r\n', 'c�\n', 'é']
+'utf-8' codec can't decode byte 0xff in position 1: invalid start byte
+strict by default
+'' [] ''
+b'\xc3\xa9\nend'

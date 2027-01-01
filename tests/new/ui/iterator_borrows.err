@@ -17,7 +17,7 @@ error[borrow-conflict]: cannot change `xs` while looping over it
    |
 35 |         xs.append(x)
    |         ^^^^^^^^^^^^
-   = help: gather the changes in a list and make them after the loop, or loop over a copy
+   = help: make the changes after the loop, loop over a copy, or give a new value a name of its own
 
 error[borrow-conflict]: cannot change `n` while iterator `more` borrows it
   --> iterator_borrows.py:41:5

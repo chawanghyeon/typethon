@@ -4,6 +4,7 @@ mod clock;
 mod copy;
 mod deep;
 mod digits;
+mod files;
 mod formats;
 mod heap;
 mod letters;

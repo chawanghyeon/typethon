@@ -3,7 +3,9 @@ use types::syntax::{self as ast, ExprKind as Ast, Literal, StmtKind as AstStmt};
 use types::{ExprId, ExprKind, FuncId, Handler, Hold, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::given::given_by;
+use crate::flow::each_stmt;
+use crate::given::{given_by, stored};
+use crate::narrow::Start;
 use crate::sources::{Gives, Source};
 use crate::world::World;
 use crate::{Checked, Failed};
@@ -62,12 +64,36 @@ impl FnCx<'_, '_> {
             return if is_iterator { self.iterator_source(made, span).map(Some) } else { Ok(None) };
         }
         let mut before = Vec::new();
-        let read = self.held_first(made, &mut before);
+        let read = if self.may_change_hands(made, span) {
+            let (local, kept) = self.lent(made);
+            before.push(self.starts(local, made));
+            kept
+        } else {
+            self.held_first(made, &mut before)
+        };
         before.push(StmtKind::Expr(self.send(func, read, Vec::new(), span)?));
         let mut source = self.asked_each(read, span, false)?;
         before.append(&mut source.before);
         source.before = before;
         Ok(Some(source))
+    }
+
+    fn may_change_hands(&self, made: ExprId, span: Span) -> bool {
+        let Some(spot) = self.spot(made) else {
+            return false;
+        };
+        let Start::Local(local) = spot.start else {
+            return true;
+        };
+        let name = &self.locals[large(local.0)].name;
+        let mut is_given = !spot.fields.is_empty();
+        each_stmt(self.body, &mut |stmt| match &stmt.kind {
+            AstStmt::For { items, inside, .. } if self.exprs[*items].span == span => {
+                is_given |= stored(self.exprs, &inside.body).contains(name);
+            }
+            _ => {}
+        });
+        is_given
     }
 
     pub(crate) fn asked_each(&mut self, made: ExprId, span: Span, is_async: bool) -> Checked<Source> {

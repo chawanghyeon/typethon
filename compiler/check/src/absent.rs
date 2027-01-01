@@ -71,6 +71,15 @@ impl World<'_> {
         Some(Edit { span: first.span.at_start(), text: format!("{line}\n") })
     }
 
+    fn is_open_file(&self, of: &Type) -> bool {
+        let decl = of.class().map(|class| self.infos[large(class.0)].decl);
+        decl.is_some() && decl == self.library_class("OpenFile")
+    }
+
+    pub(crate) fn holds_open(&self, all: &[Type]) -> bool {
+        self.classes.reaches(all.to_vec(), |one| self.is_open_file(one))
+    }
+
     pub(crate) fn copied(&self) -> Copied {
         let is_plain = |class: &ClassId| {
             let info = &self.infos[large(class.0)];
@@ -83,6 +92,7 @@ impl World<'_> {
         let is_ending = |one: &Type| {
             let class = one.class().map(|class| &self.class_decls[self.infos[large(class.0)].decl]);
             class.is_some_and(|class| class.unit == 0 && class.method("__del__").is_some())
+                || self.is_open_file(one)
         };
         let ends = |class: &ClassId| {
             let of = Type::Class(*class, self.classes[*class].name.clone());

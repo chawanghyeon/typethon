@@ -1,0 +1,22 @@
+error[borrow-conflict]: cannot change `f` while looping over it
+ --> file_opened_again_while_looping.py:7:13
+  |
+7 |             f = open(word[4:])
+  |             ^^^^^^^^^^^^^^^^^^
+  = help: make the changes after the loop, loop over a copy, or give a new value a name of its own
+
+error[borrow-conflict]: cannot change `f` while looping over it
+ --> file_opened_again_while_looping.py:8:24
+  |
+8 |             out.append(f.readline())
+  |                        ^^^^^^^^^^^^
+  = help: make the changes after the loop, loop over a copy, or give a new value a name of its own
+
+error[borrow-conflict]: cannot change `f` while looping over it
+  --> file_opened_again_while_looping.py:19:22
+   |
+19 |             n += len(f.read())
+   |                      ^^^^^^^^
+   = help: make the changes after the loop, loop over a copy, or give a new value a name of its own
+
+3 errors

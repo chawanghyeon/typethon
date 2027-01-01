@@ -178,7 +178,62 @@ class NameError(Exception):
 
 
 class OSError(Exception):
-    pass
+    errno: int | None
+    strerror: str | None
+    filename: str | None
+
+    def __init__(
+        self, errno: int | str | None = None, strerror: str | None = None, filename: str | None = None
+    ) -> None:
+        self.errno = None
+        self.strerror = strerror
+        self.filename = filename
+        if strerror is not None:
+            if isinstance(errno, int):
+                self.errno = errno
+            self._BaseException__quoted = f"({errno!r}, {strerror!r})"
+            place = "" if filename is None else f": {filename!r}"
+            self._BaseException__text = f"[Errno {errno}] {strerror}{place}"
+
+
+def os_error_text(code: int) -> str: ...
+
+
+def os_error_kind(code: int) -> int: ...
+
+
+def os_error(code: int, text: str, name: str | None = None) -> OSError:
+    match os_error_kind(code):
+        case 1:
+            return FileNotFoundError(code, text, name)
+        case 2:
+            return PermissionError(code, text, name)
+        case 3:
+            return FileExistsError(code, text, name)
+        case 4:
+            return IsADirectoryError(code, text, name)
+        case 5:
+            return NotADirectoryError(code, text, name)
+        case 6:
+            return InterruptedError(code, text, name)
+        case 7:
+            return BrokenPipeError(code, text, name)
+        case 8:
+            return BlockingIOError(code, text, name)
+        case 9:
+            return ConnectionAbortedError(code, text, name)
+        case 10:
+            return ConnectionRefusedError(code, text, name)
+        case 11:
+            return ConnectionResetError(code, text, name)
+        case 12:
+            return TimeoutError(code, text, name)
+        case 13:
+            return ChildProcessError(code, text, name)
+        case 14:
+            return ProcessLookupError(code, text, name)
+        case _:
+            return OSError(code, text, name)
 
 
 class RuntimeError(Exception):

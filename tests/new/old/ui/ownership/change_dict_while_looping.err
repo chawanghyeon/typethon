@@ -3,6 +3,6 @@ error[borrow-conflict]: cannot change `d` while looping over it
   |
 4 |         d["b"] = 2
   |         ^
-  = help: gather the changes in a list and make them after the loop, or loop over a copy
+  = help: make the changes after the loop, loop over a copy, or give a new value a name of its own
 
 1 error

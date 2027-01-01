@@ -68,14 +68,8 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         match bound {
-            (unit, Bound::Function(at)) => self.function((unit, at), call, wanted, span),
-            (unit, Bound::Class(at)) => {
-                if let (true, Some(made)) = (unit > 0, self.folded(name, call, wanted, span)?) {
-                    return Ok(made);
-                }
-                let decl = self.world.units[unit].classes + at;
-                self.construct_as(decl, call, wanted, span)
-            }
+            (unit, Bound::Function(at)) => self.function_or_open((unit, at), call, wanted, span),
+            (unit, Bound::Class(at)) => self.object_called((unit, at), (name, call), wanted, span),
             (_, Bound::Value(_)) => self.not_called(call, span),
             (_, Bound::From(home, what)) if &*home == "dataclasses" => {
                 match self.data_call(&what, call, span)? {
@@ -85,6 +79,23 @@ impl FnCx<'_, '_> {
             }
             _ if self.world.is_lacked(self.scope.unit, name) => Err(Failed),
             _ => self.refused_call(name, call, span),
+        }
+    }
+
+    fn object_called(
+        &mut self,
+        (unit, at): (usize, usize),
+        (name, call): (&Name, &ast::Call),
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        if let (true, Some(made)) = (unit > 0, self.folded(name, call, wanted, span)?) {
+            return Ok(made);
+        }
+        let decl = self.world.units[unit].classes + at;
+        match self.picks_by_number(decl, call) {
+            Some(func) => self.function(func, call, wanted, span),
+            None => self.construct_as(decl, call, wanted, span),
         }
     }
 

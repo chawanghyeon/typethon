@@ -1,0 +1,11 @@
+target/xtask/t.csv:3: invalid literal for int() with base 10: 'x' ['name', 'size']
+[Row(name='é', size=2), Row(name='c', size=3)] ['name,size', 'é,2', 'b,x', 'c,3'] b'name,size\n\xc3\xa9,2\nb,x\nc,3\n'
+23
+name,size
+one
+two
+
+cannot read absent.csv: No such file or directory FileNotFoundError
+b'abc?\r\n'
+'ascii' codec can't encode character '\xe9' in position 0: ordinal not in range(128)
+'utf-8' codec can't decode byte 0xff in position 808: invalid start byte 808

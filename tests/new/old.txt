@@ -768,6 +768,7 @@ run/optionals/number_that_may_be_none_compared.py
 run/optionals/optional_bool_truth.py
 run/optionals/optional_empty_literal.py
 run/optionals/optional_into_union.py
+run/optionals/optional_membership.py
 run/optionals/optional_read_borrows.py
 run/optionals/optional_read_temporary.py
 run/optionals/optionals.py
@@ -1223,6 +1224,7 @@ ui/exceptions/except_nested_tuple.py
 ui/exceptions/except_star_break.py
 ui/exceptions/except_star_group.py
 ui/exceptions/except_star_return.py
+ui/exceptions/exception_args_not_text.py
 ui/exceptions/exception_attribute_unknown.py
 ui/exceptions/exception_base_defined_later.py
 ui/exceptions/exception_compared.py
@@ -1370,6 +1372,8 @@ ui/modules/module_generic_class_exported.py
 ui/modules/module_inout_list.py
 ui/modules/module_polymorphic_export.py
 ui/modules/old_alias_in_quotes.py
+ui/modules/open_mode_unknown.py
+ui/modules/open_newline_crlf.py
 ui/modules/quoted_annotation_syntax.py
 ui/modules/recursive_alias.py
 ui/modules/self_not_imported.py
@@ -1440,6 +1444,7 @@ ui/ownership/dict_entry_changed_in_index.py
 ui/ownership/dict_get_borrow_then_store.py
 ui/ownership/field_of_borrowed_items.py
 ui/ownership/field_replaced_through_lent_result.py
+ui/ownership/file_opened_again_while_looping.py
 ui/ownership/finalized_not_copied.py
 ui/ownership/function_value_borrows.py
 ui/ownership/generic_bound_moves.py
@@ -1533,11 +1538,16 @@ ui/strings/bytes_percent.py
 ui/strings/format_index.py
 ui/strings/fstring_list_field.py
 ui/strings/number_joined_to_a_text.py
+ui/strings/open_binary.py
+ui/strings/open_binary_text.py
+ui/strings/open_encoding.py
+ui/strings/open_update_mode.py
 ui/strings/percent_count.py
 ui/strings/percent_float_d.py
 ui/strings/percent_grammar.py
 ui/strings/percent_sign_with_width.py
 ui/strings/percent_tuple.py
+ui/strings/print_file_separator.py
 ui/strings/split_arguments.py
 ui/strings/str_search_arguments.py
 ui/strings/string_slice_step_type.py

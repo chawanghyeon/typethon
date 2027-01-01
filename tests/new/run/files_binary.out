@@ -1,0 +1,27 @@
+19
+39 4 b'one\ntw'
+True
+b'one' b'' b'\ntwo'
+b'\n'
+b'h\xc3\xa9ll'
+26
+b'' b'' b'' b''
+b'one\n' 4 b'tail without newline'
+4 b'one\n'
+4 b'two\n'
+7 b'h\xc3\xa9llo\n'
+4 b'\x00\x01\xff\n'
+20 b'tail without newline'
+[b'ONE\n', b'TWO\n', b'H\xc3\xa9LLO\n', b'\x00\x01\xff\n', b'TAIL WITHOUT NEWLINE']
+b'one\n'
+b'two\n'
+b'h\xc3\xa9llo\n'
+b'\x00\x01\xff\n'
+b'tail without newline'
+[0, 255, 13, 10, 13, 128, 10]
+[b'\x00\xff\r\n', b'\r\x80\n']
+not found [Errno 2] No such file or directory: '/tmp/typethon_no_such_dir/none.bin'
+exists [Errno 17] File exists: 'target/xtask/binary.txt'
+closed read of closed file
+not readable
+done

@@ -1,0 +1,45 @@
+['a', '|', '1', '|', '2.5', '|', '[1]', '!', '1', ' ', '2', ' ', 'z', '\n', 'flushed']
+none
+first
+secondTrue
+# title
+-----
+
+1 x
+2 y
+
+first
+ secondTrue
+ ['# title', '-----', '', '1 x', '2 y'] none
+['first', 'secondTrue', '# title', '-----', '', '1 x', '2 y'] 7 7
+0 OSError 2 No such file or directory  FileNotFoundError(2, 'No such file or directory') [Errno 2] No such file or directory: ''
+1 ValueError ValueError('negative file descriptor')
+2 OSError 9 Bad file descriptor None OSError(9, 'Bad file descriptor') [Errno 9] Bad file descriptor
+3 ValueError ValueError('embedded null byte')
+4 OSError 21 Is a directory / IsADirectoryError(21, 'Is a directory') [Errno 21] Is a directory: '/'
+5 OSError 17 File exists / FileExistsError(17, 'File exists') [Errno 17] File exists: '/'
+6 LookupError LookupError('unknown encoding: zz')
+7 OSError 17 File exists target/xtask/everyday.txt FileExistsError(17, 'File exists') [Errno 17] File exists: 'target/xtask/everyday.txt'
+8 OSError None None None UnsupportedOperation('not writable') not writable
+9 OSError None None None UnsupportedOperation('not readable') not readable
+10 OSError None None None UnsupportedOperation('read') read
+11 OSError 2 No such file or directory /no/such/file FileNotFoundError(2, 'No such file or directory') [Errno 2] No such file or directory: '/no/such/file'
+<_io.TextIOWrapper name='target/xtask/everyday.txt' mode='r' encoding='utf-8'> True r utf-8 False True False True False
+True
+0 I/O operation on closed file.
+1 I/O operation on closed file.
+2 I/O operation on closed file.
+3 I/O operation on closed file
+4 I/O operation on closed file
+5 I/O operation on closed file.
+6 I/O operation on closed file.
+7 I/O operation on closed file.
+8 I/O operation on closed file.
+248890 248890 268890 268890 True True
+61 True
+268890
+'abc\n' 4
+'abc\ndef\nX'
+['ab']
+b'a' 2 3 0 b'aZZ'
+2 bytearray(b'ZZ')

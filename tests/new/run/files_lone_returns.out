@@ -1,0 +1,10 @@
+'a\r' 'b\r\nc\n\rdé\r'
+'a\r' ['b\r\n', 'c\n', '\r', 'dé\r']
+['a\rb\r\n', 'c\n', '\rdé\r']
+['a\r', 'b\r\n', 'c\n', '\r', 'dé\r']
+['a\r', 'b\r\n', 'c\n', '\r', 'dÃ©\r']
+'a\r' 'b' '\r\n' 'c\n\rdé\r'
+['a\n', 'b\n', 'c\n', '\n', 'dé\n']
+['a\r', 'b\r\n', 'c\n', '\r', 'dÃ©\r']
+'a\r' 'b' '\r\n' 'c\n\rdé\r'
+[b'x\ry\r\n']

@@ -141,12 +141,28 @@ impl FnCx<'_, '_> {
         self.fail_with(Code::SharedReference, span, text, Fix::help(help))
     }
 
+    fn copies_no_file(
+        &mut self,
+        (unit, func): (usize, &types::syntax::Function),
+        args: &[Type],
+        span: Span,
+    ) -> Checked<()> {
+        let copies = |name| crate::funcs::has(&self.world.units[unit].module.exprs, &func.decorators, name);
+        if unit > 0 && (copies("shares") || copies("separates")) && self.world.holds_open(args) {
+            let text = format!("`{}` cannot copy an open file", func.name);
+            let fix = Fix::help("hand on the file itself, or open it again");
+            return self.fail_with(Code::InvalidArgumentType, span, text, fix);
+        }
+        Ok(())
+    }
+
     pub(crate) fn separated(
         &mut self,
         (unit, func): (usize, &types::syntax::Function),
         args: &[Type],
         span: Span,
     ) -> Checked<()> {
+        self.copies_no_file((unit, func), args, span)?;
         let is_shared = args.iter().any(|of| {
             let is_one = of.class().is_some_and(|class| self.world.classes[class].counts.is_some());
             !is_one && self.world.classes.has_counted(of)

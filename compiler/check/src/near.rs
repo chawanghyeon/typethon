@@ -8,7 +8,7 @@ use crate::world::World;
 const STRICT: &str = "write the type the value has: `Any` for a JSON value, a union such as `int | str`, a class, or a type variable \
 of a generic function";
 const LOOPS: [&str; 7] = ["iter", "map", "filter", "zip", "enumerate", "reversed", "range"];
-const ABSENT: [&str; 23] = [
+const ABSENT: [&str; 22] = [
     "NotImplemented",
     "Ellipsis",
     "eval",
@@ -23,7 +23,6 @@ const ABSENT: [&str; 23] = [
     "memoryview",
     "breakpoint",
     "id",
-    "open",
     "input",
     "object",
     "type",

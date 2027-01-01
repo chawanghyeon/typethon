@@ -1,0 +1,8 @@
+error[invalid-arguments]: a binary file gives bytes as they are, so it takes no `encoding`, `errors` or `newline`
+ --> open_binary.py:2:42
+  |
+2 |     with open("data.bin", "rb", encoding="utf-8") as f:
+  |                                          ^^^^^^^
+  = help: leave it out, or open the file as text
+
+1 error

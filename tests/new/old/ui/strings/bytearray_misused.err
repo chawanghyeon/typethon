@@ -17,7 +17,7 @@ error[borrow-conflict]: cannot change `buf` while looping over it
    |
 24 |         buf.append(byte)
    |         ^^^^^^^^^^^^^^^^
-   = help: gather the changes in a list and make them after the loop, or loop over a copy
+   = help: make the changes after the loop, loop over a copy, or give a new value a name of its own
 
 error[borrow-conflict]: `buf` is passed as inout and also passed again in this call
   --> bytearray_misused.py:29:5

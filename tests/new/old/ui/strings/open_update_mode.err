@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `r+w` is no mode of `open`: it holds exactly one of `r`, `w`, `a` and `x`
+ --> open_update_mode.py:2:27
+  |
+2 |     with open("data.txt", "r+w") as f:
+  |                           ^^^^^
+
+1 error

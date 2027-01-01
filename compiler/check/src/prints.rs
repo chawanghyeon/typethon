@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Span};
+use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Many, Name};
 use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
@@ -7,6 +7,7 @@ use crate::context::FnCx;
 use crate::sources::wrapped;
 
 struct Printing {
+    into: Option<ExprId>,
     between: Option<ExprId>,
     begun: Option<(LocalId, ExprId)>,
     is_first: bool,
@@ -38,7 +39,7 @@ impl FnCx<'_, '_> {
         let mut kept = Vec::new();
         let mut reads = Vec::new();
         for value in values.into_iter().chain(options.iter().map(|(_, value)| *value)) {
-            if self.is_read_in_place(value) {
+            if self.is_read_in_place(value) || self.is_file(value, &options) {
                 reads.push(value);
                 continue;
             }
@@ -49,8 +50,8 @@ impl FnCx<'_, '_> {
         let named = reads.split_off(spreads.len());
         let read =
             |name: &str| options.iter().zip(&named).find(|((n, _), _)| **n == *name).map(|(_, read)| *read);
-        let (between, end, flush) = (read("sep"), read("end"), read("flush"));
-        let mut printing = Printing { between, begun: None, is_first: true, span };
+        let (into, between, end, flush) = (read("file"), read("sep"), read("end"), read("flush"));
+        let mut printing = Printing { into, between, begun: None, is_first: true, span };
         let mut writes = Vec::new();
         for (value, is_spread) in reads.into_iter().zip(spreads) {
             if is_spread {
@@ -58,13 +59,16 @@ impl FnCx<'_, '_> {
                 continue;
             }
             writes.extend(self.parted(&printing)?);
-            writes.push(self.written(value, span)?);
+            writes.push(self.written(value, into, span)?);
             printing = Printing { begun: None, is_first: false, ..printing };
         }
-        writes.push(self.separator(end, "\n", span)?);
+        writes.push(self.separator(end, "\n", into, span)?);
         if let Some(flush) = flush {
             let test = self.truth(flush)?;
-            let done = self.library("flush_output", Vec::new(), span)?;
+            let done = match into {
+                Some(into) => self.part_of(into, "flush", Vec::new(), span)?,
+                None => self.library("flush_output", Vec::new(), span)?,
+            };
             let nothing = self.literal(&Literal::None, span)?;
             writes.push(self.add(ExprKind::Choice(test, done, nothing), Type::None, span));
         }
@@ -86,7 +90,7 @@ impl FnCx<'_, '_> {
         if printing.is_first {
             return Ok(None);
         }
-        let mark = self.separator(printing.between, " ", span)?;
+        let mark = self.separator(printing.between, " ", printing.into, span)?;
         let Some((_, begun)) = printing.begun else {
             return Ok(Some(mark));
         };
@@ -106,7 +110,7 @@ impl FnCx<'_, '_> {
         let source = self.object_source(list, span)?;
         let step = self.step_of(source, span);
         let mut each: Vec<StmtKind> = self.parted(printing)?.map(StmtKind::Expr).into_iter().collect();
-        each.push(StmtKind::Expr(self.written(step.only()?, span)?));
+        each.push(StmtKind::Expr(self.written(step.only()?, printing.into, span)?));
         if let Some((local, _)) = printing.begun {
             let yes = self.literal(&Literal::Bool(true), span)?;
             each.push(StmtKind::Set(local, yes));
@@ -117,16 +121,51 @@ impl FnCx<'_, '_> {
         Ok(self.add(ExprKind::Block(body, nothing), Type::None, span))
     }
 
-    fn separator(&mut self, given: Option<ExprId>, other: &str, span: Span) -> Checked<ExprId> {
+    fn separator(
+        &mut self,
+        given: Option<ExprId>,
+        other: &str,
+        into: Option<ExprId>,
+        span: Span,
+    ) -> Checked<ExprId> {
         let value = match given {
             Some(value) => value,
             None => self.literal(&Literal::Str(Name::from(other)), span)?,
         };
-        self.written(value, span)
+        self.written(value, into, span)
     }
 
-    fn written(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {
+    fn is_file(&self, value: ExprId, options: &[(Name, ExprId)]) -> bool {
+        options.iter().any(|(name, one)| &**name == "file" && *one == value)
+    }
+
+    fn file_given(&mut self, file: ast::ExprId, flushes: bool) -> Checked<Option<ExprId>> {
+        let (made, span) = (self.expr(file)?, self.exprs[file].span);
+        let of = self.of(made);
+        if of == Type::None {
+            return Ok(None);
+        }
+        let has = |cx: &mut Self, name: &str| cx.method_of(made, name).is_some();
+        if !has(self, "write") || flushes && !has(self, "flush") {
+            let text =
+                format!("`file` of `print` is an object with the methods `write` and `flush`, got {of}");
+            return self.fail(Code::InvalidArgumentType, span, text);
+        }
+        if self.spot(made).is_none() {
+            let text = "`print` writes into a file that a variable or a field holds";
+            let help = Fix::help("give the file a name on the line before, with `with open(...) as f:`");
+            return self.fail_with(Code::InvalidArgumentType, span, text, help);
+        }
+        self.changeable(made)?;
+        Ok(Some(made))
+    }
+
+    fn written(&mut self, value: ExprId, into: Option<ExprId>, span: Span) -> Checked<ExprId> {
         let of = self.of(value);
+        if let Some(into) = into {
+            let text = if of == Type::Str { value } else { self.shown_text(value, span)? };
+            return self.part_of(into, "write", vec![text], span);
+        }
         if matches!(of, Type::Int | Type::Float | Type::Bool | Type::Str) {
             return self.library(&format!("write_{of}"), vec![value], span);
         }
@@ -144,7 +183,9 @@ impl FnCx<'_, '_> {
                 return self.fail(Code::InvalidArguments, span, text);
             }
             if &*name == "file" {
-                return self.unsupported("the `file` of `print`", span);
+                let flushes = call.keywords.iter().any(|one| one.name.as_deref() == Some("flush"));
+                found.extend(self.file_given(keyword.value, flushes)?.map(|made| (name, made)));
+                continue;
             }
             let made = self.expr(keyword.value)?;
             let of = self.tree[made].of.clone();
