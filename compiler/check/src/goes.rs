@@ -45,7 +45,7 @@ pub(crate) fn falls_off(exprs: &Exprs, body: &[Stmt]) -> bool {
     !body.iter().any(|stmt| stops(exprs, stmt))
 }
 
-fn has_yield(exprs: &Exprs, body: &[Stmt]) -> bool {
+pub(crate) fn has_yield(exprs: &Exprs, body: &[Stmt]) -> bool {
     let mut found = false;
     each_expr(exprs, body, &mut |id| {
         found |= matches!(exprs[id].kind, ExprKind::Yield(_) | ExprKind::YieldFrom(_));

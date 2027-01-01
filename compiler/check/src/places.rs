@@ -182,7 +182,17 @@ impl FnCx<'_, '_> {
             let text = format!("property `{name}` has no setter");
             return self.fail(Code::InvalidAssignment, span, text);
         }
-        self.fail(Code::UnresolvedAttribute, span, format!("`{of}` has no field `{name}`"))
+        if let Some(class) = of.class().filter(|class| self.has_constant(*class, name)) {
+            let is_member = self.world.is_members(self.world.infos[large(class.0)].decl);
+            let text = if is_member {
+                format!("the `{name}` of an enum member cannot be changed")
+            } else {
+                format!("`{name}` is a class constant, and no code assigns it")
+            };
+            return self.fail(Code::InvalidAssignment, span, text);
+        }
+        let help = Fix::help(format!("assign `self.{name}` in `__init__` first"));
+        self.fail_with(Code::UnresolvedAttribute, span, format!("`{of}` has no field `{name}`"), help)
     }
 
     pub(crate) fn field(&mut self, of: ExprId, name: &Name, span: Span) -> Checked<Option<ExprId>> {

@@ -229,8 +229,8 @@ impl FnCx<'_, '_> {
             let at = fields.iter().position(|field| Some(&field.name) == word.name.as_ref());
             let Some(at) = at.filter(|at| rules[*at].is_given) else {
                 let shown = word.name.as_deref().unwrap_or("**");
-                let text = format!("`{of}` takes no `{shown}`");
-                return self.fail(Code::InvalidArguments, self.exprs[word.value].span, text);
+                let text = format!("`{of}` has no field `{shown}`");
+                return self.fail(Code::InvalidArguments, word.span, text);
             };
             let value = self.expected(word.value, Some(&fields[at].kind))?;
             let shown = fields[at].name.clone();

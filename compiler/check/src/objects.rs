@@ -265,6 +265,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn shown_text(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {
+        self.can_show(value, span, true)?;
         match self.of(value) {
             Type::Str => return Ok(value),
             Type::Int => return self.library("int_text", vec![value], span),
@@ -290,6 +291,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn shows(&mut self, value: ExprId, maker: ExprId, span: Span) -> Checked<ExprId> {
+        self.can_show(value, span, false)?;
         if let Some(text) = self.args_shown(value, span)? {
             return self.puts(maker, text, span);
         }

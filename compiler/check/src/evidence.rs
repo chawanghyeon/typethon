@@ -3,6 +3,7 @@ use types::syntax::diagnostics::{Edit, Fix};
 use types::syntax::{ExprId, ExprKind, Exprs, Literal, Stmt, StmtKind, Unary};
 
 use crate::flow::{each_expr, each_stmt};
+use crate::goes::{falls_off, has_yield};
 use crate::signatures::literal_type;
 use crate::world::World;
 
@@ -90,7 +91,9 @@ pub(crate) fn literal_result(exprs: &Exprs, body: &[Stmt], whole: bool) -> Optio
             kinds.push(value.map_or(Some(Type::None), |id| plain_type(exprs, id)));
         }
     });
-    if whole && kinds.contains(&None) {
+    let (gives, falls) = (kinds.iter().any(|kind| *kind != Some(Type::None)), falls_off(exprs, body));
+    let is_mixed = gives && (falls || kinds.iter().any(|kind| matches!(kind, None | Some(Type::None))));
+    if whole && (is_mixed || has_yield(exprs, body) || (kinds.is_empty() && !falls)) {
         return None;
     }
     let mut known = kinds.into_iter().flatten();

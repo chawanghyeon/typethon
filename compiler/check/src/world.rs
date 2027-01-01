@@ -56,9 +56,11 @@ pub(crate) struct World<'a> {
     pub(crate) recursive: BTreeSet<(usize, AstId)>,
     pub(crate) told_alias: BTreeSet<(usize, AstId)>,
     pub(crate) refused: BTreeSet<usize>,
+    pub(crate) loose: BTreeMap<usize, Vec<Name>>,
     pub(crate) lost: Option<Span>,
     pub(crate) changing: BTreeSet<(Span, Name)>,
     pub(crate) again: BTreeSet<FuncId>,
+    pub(crate) as_tasks: BTreeSet<FuncId>,
     pub(crate) told: BTreeMap<(FuncId, Name), Type>,
     pub(crate) plain: BTreeMap<ClassId, ClassId>,
     pub(crate) has_parts: bool,
@@ -91,9 +93,11 @@ pub fn check(input: Input) -> (Option<Program>, Vec<Diagnostic>) {
         recursive: BTreeSet::new(),
         told_alias: BTreeSet::new(),
         refused: BTreeSet::new(),
+        loose: BTreeMap::new(),
         lost: None,
         changing: BTreeSet::new(),
         again: BTreeSet::new(),
+        as_tasks: BTreeSet::new(),
         told: BTreeMap::new(),
         plain: BTreeMap::new(),
         has_parts: false,
@@ -308,6 +312,7 @@ impl<'a> World<'a> {
         self.check_stored();
         self.declare_globals_together();
         self.told_unset();
+        self.told_lent_parts();
         self.errors.append(&mut self.lasting);
         if let (Some(span), true) = (self.lost, self.errors.is_empty()) {
             self.error(Code::UnsupportedSyntax, span, "typethon cannot compile this yet");
@@ -337,6 +342,7 @@ impl<'a> World<'a> {
         }
         let values = self.values.iter().map(|value| self.value(value)).collect();
         let copied = self.copied();
+        let owned = self.owned_instead();
         let (functions, classes, errors) = (self.done, self.classes, self.errors);
         let ends = Ends::default();
         let program = Program {
@@ -351,6 +357,7 @@ impl<'a> World<'a> {
             error,
             own,
             copied,
+            owned,
         };
         (Some(program), errors)
     }

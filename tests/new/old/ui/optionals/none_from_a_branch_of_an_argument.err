@@ -1,0 +1,50 @@
+error[missing-annotation]: function `Entry.__init__` needs a return annotation
+ --> none_from_a_branch_of_an_argument.py:2:5
+  |
+2 |     def __init__(self, day, pid, text):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `day` needs a type annotation
+ --> none_from_a_branch_of_an_argument.py:2:24
+  |
+2 |     def __init__(self, day, pid, text):
+  |                        ^^^
+  = help: write its type after the name, as `day: TYPE`
+
+error[missing-annotation]: parameter `pid` needs a type annotation
+ --> none_from_a_branch_of_an_argument.py:2:29
+  |
+2 |     def __init__(self, day, pid, text):
+  |                             ^^^
+  = help: write its type after the name, as `pid: TYPE`
+
+error[missing-annotation]: parameter `text` needs a type annotation
+ --> none_from_a_branch_of_an_argument.py:2:34
+  |
+2 |     def __init__(self, day, pid, text):
+  |                                  ^^^^
+  = help: write its type after the name, as `text: TYPE`
+
+error[missing-annotation]: field `self.repeats` needs a type annotation
+ --> none_from_a_branch_of_an_argument.py:6:9
+  |
+6 |         self.repeats = 1
+  |         ^^^^^^^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+error[missing-annotation]: parameter `lines` needs a type annotation
+ --> none_from_a_branch_of_an_argument.py:9:11
+  |
+9 | def parse(lines):
+  |           ^^^^^
+  = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> none_from_a_branch_of_an_argument.py:17:1
+   |
+17 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+7 errors

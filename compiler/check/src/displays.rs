@@ -159,10 +159,14 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn is_empty_display(&self, id: ast::ExprId) -> bool {
+    pub(crate) fn is_empty_display(&self, id: ast::ExprId) -> bool {
         match &self.exprs[id].kind {
             Ast::List(all) => all.is_empty(),
             Ast::Dict(all) => all.is_empty(),
+            Ast::Call(call) => {
+                let made = self.exprs[call.callee].name().map(|name| &**name);
+                call.args.is_empty() && matches!(made, Some("list" | "dict" | "set"))
+            }
             _ => false,
         }
     }

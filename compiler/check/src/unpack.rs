@@ -35,7 +35,12 @@ impl FnCx<'_, '_> {
                 Ast::Star(inner) => inner,
                 _ => *target,
             };
-            out.extend(self.set_to(target, part, written)?);
+            let before = self.world.errors.len();
+            let set = self.set_to(target, part, written);
+            let (from, to) = (self.exprs[written].span, self.exprs[target].span);
+            let moved = self.world.errors[before..].iter_mut().filter(|error| error.span == from);
+            moved.for_each(|error| error.span = to);
+            out.extend(set?);
         }
         Ok(out)
     }

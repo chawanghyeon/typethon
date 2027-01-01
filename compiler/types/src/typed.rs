@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Index;
 
 use syntax::diagnostics::{Edit, Fix, Span, large, small};
@@ -189,6 +189,7 @@ pub struct Program {
     pub error: Type,
     pub own: usize,
     pub copied: Copied,
+    pub owned: BTreeMap<(FuncId, usize), Fix>,
 }
 
 #[derive(Debug, Clone, Default)]

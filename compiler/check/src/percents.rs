@@ -133,7 +133,7 @@ impl FnCx<'_, '_> {
                     let fix = Fix::help(
                         "pass one value per field, as `% (a, b)`, or `% (pair,)` to show the tuple",
                     );
-                    return self.fail_with(Code::InvalidFormat, span, text, fix);
+                    return self.fail_with(Code::InvalidFormat, self.exprs[values].span, text, fix);
                 }
                 let is_table = ["list", "dict"].iter().any(|name| !self.held_by(Some(&of), name).is_empty());
                 if is_table { Given::Table(read) } else { Given::Row(vec![read]) }

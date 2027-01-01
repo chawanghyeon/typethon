@@ -309,13 +309,18 @@ pub(crate) fn missing(world: &mut World) {
             if param.annotation.is_none() {
                 let fix = evidence::for_param(world, at, index);
                 let text = format!("parameter `{}` needs a type annotation", param.name);
-                world.error_with(Code::MissingAnnotation, param.span, text, fix);
+                let stars =
+                    world.input.sources.text(param.span).chars().take_while(|one| *one == '*').count();
+                let span = Span { start: param.span.start + small(stars), ..param.span };
+                world.error_with(Code::MissingAnnotation, span, text, fix);
             }
         }
         let shown = if open { world.shown_result(id) } else { asked_result(world, at) };
         if let (None, Some(result)) = (decl.result, shown) {
             let span = world.func(id).span;
-            let text = format!("function `{}` needs a return annotation", decl.name);
+            let home = world.func(id).home.map(|home| format!("{}.", world.class_decls[home].decl.name));
+            let name = format!("{}{}", home.unwrap_or_default(), world.func(id).name);
+            let text = format!("function `{name}` needs a return annotation");
             world.error_with(Code::MissingAnnotation, span, text, result_fix(decl.signature_end, &result));
         }
     }
@@ -326,7 +331,7 @@ fn asked_result(world: &World, at: usize) -> Option<Type> {
     if func.makes() {
         return Some(Type::None);
     }
-    if func.is_broken {
+    if func.is_broken || func.is_vague {
         return evidence::shown_result(world, at);
     }
     func.result.clone().filter(|r| *r != Type::Unknown)

@@ -360,6 +360,10 @@ impl<'a> FnCx<'_, 'a> {
         given: &Given,
     ) -> Checked<ExprId> {
         let before = self.world.errors.len();
+        let seen = self.of(given.made);
+        if self.world.classes.borrows(&seen) && self.world.unlent(&seen) == *wanted {
+            return self.cannot_share(name, target);
+        }
         let made = self.fits(name, wanted, given);
         let got = self.of(given.made);
         if self.world.errors[before..].last().is_some_and(|error| error.fix.is_none()) {

@@ -141,7 +141,11 @@ impl FnCx<'_, '_> {
             }
             _ => None,
         };
+        let part = part.filter(|_| shown.starts_with(['[', '{', '(']));
         let span = part.map_or(span, |part| self.tree[part].span);
+        if self.returning && matches!(got, Type::Union(_)) {
+            return Some(self.add(ExprKind::Member(made), wanted.clone(), span));
+        }
         if self.returning {
             let name = &self.world.func(self.id).name;
             let text = format!("`{name}` returns a new list whose items it only borrows");
@@ -252,6 +256,12 @@ impl FnCx<'_, '_> {
             Some(local) => self.locals[large(local.0)].name.to_string(),
             None => String::new(),
         };
+        if let Some(from) = self.looped_over(span) {
+            let of = self.world.input.sources.text(from);
+            let text = format!("cannot change `{of}`; its items belong to the lists it borrows from");
+            let fix = Fix::help("collect `copy.deepcopy` of each item into a list of its own");
+            return self.fail_with(Code::BorrowedMutation, from, text, fix);
+        }
         let text = if shown.is_empty() {
             "cannot change this; it belongs to the list it is borrowed from".to_owned()
         } else {
@@ -264,7 +274,29 @@ impl FnCx<'_, '_> {
                 self.world.copied().fix((&self.of(made), &written), value, "copy it")
             },
         );
+        if let Some(local) = self.owner_of(made) {
+            self.locals[large(local.0)].kind = Type::Unknown;
+        }
         self.fail_with(Code::BorrowedMutation, span, text, fix)
+    }
+
+    fn looped_over(&self, changed: Span) -> Option<Span> {
+        let text = self.world.input.sources.text(changed);
+        let name = text.split(|one: char| !one.is_alphanumeric() && one != '_').next()?;
+        let mut found = None;
+        each_stmt(self.body, &mut |stmt| {
+            if let Written::For { target, items, .. } = &stmt.kind
+                && stmt.span.start <= changed.start
+                && changed.end <= stmt.span.end
+            {
+                let mut names = std::collections::BTreeSet::new();
+                crate::given::names_in(self.exprs, *target, &mut names);
+                if names.iter().any(|one| **one == *name) {
+                    found = Some(self.exprs[*items].span);
+                }
+            }
+        });
+        found
     }
 
     fn is_whole_local(&self, made: ExprId) -> bool {

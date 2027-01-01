@@ -30,6 +30,7 @@ impl<'a> FnCx<'_, 'a> {
         let is_open = self.scope.vars.iter().any(|(_, kind)| kind.is_unknown());
         if !self.learned && !is_open {
             self.world.lost.get_or_insert(stmt.span);
+            self.world.func_mut(self.id).is_vague = true;
         }
         for name in stored(self.exprs, std::slice::from_ref(stmt)) {
             if !self.globals.contains(&name) && !self.names.contains_key(&name) {

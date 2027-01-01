@@ -3,14 +3,14 @@ error[readonly-parameter]: this keeps `f`, which the caller only lends
    |
 11 |     return f
    |            ^
-   = help: declare it `own[...]`, so the caller hands it over
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
 
 error[readonly-parameter]: this keeps `xs`, which the caller only lends
   --> function_keeps_lent.py:15:12
    |
 15 |     return lambda: len(xs)
    |            ^^^^^^^^^^^^^^^
-   = help: declare it `own[...]`, so the caller hands it over
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
 
 error[moved-value]: `ys` is used after it was moved
   --> function_keeps_lent.py:23:16

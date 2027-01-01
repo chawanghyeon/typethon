@@ -128,7 +128,7 @@ impl FnCx<'_, '_> {
         self.add(ExprKind::Field(read, at), keyed.fields[at].kind.clone(), span)
     }
 
-    pub(crate) fn key_named(&mut self, keyed: &Keyed, key: ast::ExprId) -> Checked<usize> {
+    pub(crate) fn key_named(&mut self, keyed: &Keyed, key: ast::ExprId, whole: Span) -> Checked<usize> {
         let span = self.exprs[key].span;
         let Some(text) = self.literal_text(key) else {
             let text = format!(
@@ -138,7 +138,7 @@ impl FnCx<'_, '_> {
             let fix = Fix::help(
                 "to visit every key, loop over `m.items()` where all the values share a type, or read each key by name",
             );
-            return self.fail_with(Code::InvalidIndex, span, text, fix);
+            return self.fail_with(Code::InvalidIndex, whole, text, fix);
         };
         match keyed.at(&text) {
             Some(at) => Ok(at),
@@ -154,7 +154,7 @@ impl FnCx<'_, '_> {
         let Some(keyed) = self.world.keyed(&self.of(made)) else {
             return Ok(None);
         };
-        let at = self.key_named(&keyed, key)?;
+        let at = self.key_named(&keyed, key, span)?;
         let place = self.key_place(made, &keyed, at, span);
         let read = self.read(place);
         if keyed.may_lack[at] && self.of(read).members().contains(&Type::None) {

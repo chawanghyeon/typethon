@@ -35,10 +35,10 @@ error[invalid-format]: unsupported format character 'y' (0x79) at index 1
   |                       ^^^^^^^^
 
 error[invalid-format]: `%` formats the items of a tuple, not the tuple
- --> templates_wrong.py:4:33
+ --> templates_wrong.py:4:40
   |
 4 |     print("%x" % 2.5, "%y" % 1, "%s" % pair, "%(a)s" % {"b": 1}, "{0} {}".format(1, 2), "}".format(1))
-  |                                 ^^^^^^^^^^^
+  |                                        ^^^^
   = help: pass one value per field, as `% (a, b)`, or `% (pair,)` to show the tuple
 
 error[invalid-format]: the template reads `a`, which the dict does not hold

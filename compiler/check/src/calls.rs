@@ -244,9 +244,8 @@ impl FnCx<'_, '_> {
             let shown: Vec<String> = args.iter().map(ToString::to_string).collect();
             let runner = self.world.text(self.scope.unit, call.callee);
             let text = format!("`{runner}` of {} gives a list of mixed types in CPython", shown.join(", "));
-            let whole = self.exprs[call.callee].span.to(span);
             let help = Fix::help("unpack the results, as in `a, b = await asyncio.gather(f(), g())`");
-            return self.fail_with(Code::InvalidAsync, whole, text, help);
+            return self.fail_with(Code::InvalidAsync, span, text, help);
         }
         let id = if is_same {
             self.world.instance(unit, base, args[..1].to_vec())?

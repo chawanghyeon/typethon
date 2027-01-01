@@ -81,10 +81,13 @@ impl<'a> World<'a> {
             self.base_rules(&of);
             self.data_rules(&of);
             self.method_rules(&of);
+            self.told_start(&of);
+            self.told_slots(&of);
             if self.errors.len() > known {
                 self.refused.insert(at);
             }
             self.told_init(&of);
+            self.told_body_values(&of);
             self.told_base_part(&of);
         }
     }

@@ -71,6 +71,7 @@ pub(crate) struct Func<'a> {
     pub(crate) is_met: bool,
     pub(crate) is_told: bool,
     pub(crate) is_broken: bool,
+    pub(crate) is_vague: bool,
     pub(crate) adapts: Option<Adapt>,
 }
 
@@ -95,6 +96,7 @@ impl<'a> Func<'a> {
             is_met: false,
             is_told: false,
             is_broken: false,
+            is_vague: false,
             adapts: None,
         }
     }

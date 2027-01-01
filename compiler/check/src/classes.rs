@@ -200,6 +200,9 @@ impl<'a> World<'a> {
         let info = &mut self.infos[large(id.0)];
         info.data = data.or(info.data);
         self.shape_fields(id, &scope, decl, (is_data, by_name));
+        for name in self.loose.get(&decl_at).cloned().unwrap_or_default() {
+            self.field(id, &name, Type::Unknown, Rule::new(exprs, scope.unit, None, false));
+        }
         if let Some((_, init, _)) = self.class_decls[decl_at].method("__init__")
             && !self.is_members(decl_at)
         {
@@ -220,7 +223,7 @@ impl<'a> World<'a> {
             if let StmtKind::Annotated { target, annotation, value } = &stmt.kind
                 && let ExprKind::Name(name) = &exprs[*target].kind
                 && (is_data || value.is_none())
-                && !self.is_shared_value(scope, *annotation)
+                && !self.is_shared_value(scope.unit, *annotation)
                 && let Ok(kind) = self.field_kind(scope, *annotation)
             {
                 rest |= matches!(kind, Type::None) && &**name == "_";
@@ -264,14 +267,14 @@ impl<'a> World<'a> {
         }
     }
 
-    fn is_shared_value(&self, scope: &Scope, annotation: ast::ExprId) -> bool {
-        let exprs = &self.units[scope.unit].module.exprs;
+    pub(crate) fn is_shared_value(&self, unit: usize, annotation: ast::ExprId) -> bool {
+        let exprs = &self.units[unit].module.exprs;
         let of = match &exprs[annotation].kind {
             ExprKind::Subscript(of, _) => *of,
             _ => annotation,
         };
         matches!(&exprs[of].kind, ExprKind::Name(name)
-            if self.special(scope.unit, name).as_deref() == Some("ClassVar"))
+            if matches!(self.special(unit, name).as_deref(), Some("ClassVar" | "Final")))
     }
 
     pub(crate) fn field(&mut self, id: ClassId, name: &Name, kind: Type, rule: Rule) {

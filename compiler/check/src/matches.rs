@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
 use types::syntax::{self as ast, Case, Compare, ExprKind as Ast, Literal, Name, Pattern, PatternKind};
-use types::{Constant, ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
+use types::{ClassId, Constant, ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::narrow::{Known, Narrowed, Sides, either};
@@ -321,7 +321,7 @@ impl<'a> FnCx<'_, 'a> {
             if !found.binds.is_empty() {
                 let fix = Fix::help("write one case per alternative");
                 let text = "a pattern joined by `|` cannot bind a name yet";
-                return self.fail_with(Code::UnsupportedSyntax, span, text, fix);
+                return self.fail_with(Code::UnsupportedSyntax, one.span, text, fix);
             }
             if let Some(no) = &found.no {
                 self.narrow(no);
@@ -425,6 +425,16 @@ impl<'a> FnCx<'_, 'a> {
             }
             return Ok(whole);
         };
+        self.field_patterns(whole, (id, wanted, seen), (args, named), span)
+    }
+
+    fn field_patterns(
+        &mut self,
+        mut whole: Matched,
+        (id, wanted, seen): (ClassId, Type, ExprId),
+        (args, named): (&[Pattern], &[(Name, Pattern)]),
+        span: Span,
+    ) -> Checked<Matched> {
         let fields = self.world.classes[id].fields.clone();
         let places = if args.is_empty() { Some(Vec::new()) } else { self.match_names(id) };
         let Some(places) = places else {
@@ -438,10 +448,14 @@ impl<'a> FnCx<'_, 'a> {
         let by_place = args.iter().enumerate().map(|(at, pattern)| (place(places.get(at)), pattern));
         let by_name =
             named.iter().map(|(name, pattern)| (fields.iter().position(|f| f.name == *name), pattern));
+        if let Some((name, _)) = named.iter().find(|(name, _)| place(Some(name)).is_none()) {
+            let text = format!("`{wanted}` has no field `{name}`");
+            return self.fail(Code::InvalidPattern, span, text);
+        }
         for (at, pattern) in by_place.chain(by_name).collect::<Vec<_>>() {
             let Some((at, field)) = at.and_then(|at| fields.get(at).map(|field| (at, field))) else {
                 let text = format!("`{wanted}` takes at most {} positional patterns", places.len());
-                return self.fail(Code::InvalidPattern, pattern.span, text);
+                return self.fail(Code::InvalidPattern, span, text);
             };
             let part = self.add(ExprKind::Field(seen, at), field.kind.clone(), span);
             let inner = self.pattern(pattern, part)?;

@@ -32,7 +32,7 @@ pub(crate) fn is_docstring(exprs: &Exprs, stmt: &Stmt) -> bool {
     }
 }
 
-fn is_named(exprs: &Exprs, id: ExprId, name: &str) -> bool {
+pub(crate) fn is_named(exprs: &Exprs, id: ExprId, name: &str) -> bool {
     exprs[id].name().is_some_and(|one| **one == *name)
 }
 
@@ -40,7 +40,7 @@ fn is_class_of(exprs: &Exprs, id: ExprId) -> bool {
     matches!(&exprs[id].kind, ExprKind::Call(call) if is_named(exprs, call.callee, "type"))
 }
 
-fn part_of<'a>(exprs: &'a Exprs, id: ExprId, own: &str) -> Option<&'a Name> {
+pub(crate) fn part_of<'a>(exprs: &'a Exprs, id: ExprId, own: &str) -> Option<&'a Name> {
     match &exprs[id].kind {
         ExprKind::Attribute(of, name) if is_named(exprs, *of, own) => Some(name),
         _ => None,
@@ -68,7 +68,7 @@ fn stores_in<'a>(exprs: &'a Exprs, id: ExprId, found: &mut Vec<(ExprId, &'a Name
     }
 }
 
-fn stores<'a>(exprs: &'a Exprs, body: &[Stmt]) -> Vec<(ExprId, &'a Name)> {
+pub(crate) fn stores<'a>(exprs: &'a Exprs, body: &[Stmt]) -> Vec<(ExprId, &'a Name)> {
     let mut found = Vec::new();
     each_stmt(body, &mut |stmt| {
         targets(stmt).into_iter().for_each(|id| stores_in(exprs, id, &mut found));
@@ -415,7 +415,7 @@ impl<'a> World<'a> {
     }
 }
 
-fn each_inside<'a>(body: &'a [Stmt], visit: &mut dyn FnMut(&'a Stmt)) {
+pub(crate) fn each_inside<'a>(body: &'a [Stmt], visit: &mut dyn FnMut(&'a Stmt)) {
     for stmt in body {
         visit(stmt);
         match &stmt.kind {

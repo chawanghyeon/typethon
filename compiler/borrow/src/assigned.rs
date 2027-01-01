@@ -84,17 +84,18 @@ impl Moves<'_> {
         self.moved_through(place, span);
     }
 
+    fn moved_global(&mut self, at: usize, (place, span): (&Place, Span)) {
+        let value = &self.program.values[at].name;
+        let text = format!(
+            "`{value}` is a module-level value built once before `main()` runs and is read-only, so it cannot be moved out"
+        );
+        self.found.push(self.copied(Code::ReadonlyGlobal, (place, span), text));
+    }
+
     fn moved_through(&mut self, place: &Place, span: Span) {
-        let Root::Local(local) = place.root else {
-            let Root::Global(at) = place.root else {
-                return;
-            };
-            let (name, value) =
-                (&self.program.signatures[large(self.body.id.0)].name, &self.program.values[at].name);
-            let text = format!(
-                "`{value}` is a module-level value built once before `{name}` runs and is read-only, so it cannot be moved out"
-            );
-            return self.found.push(self.copied(Code::ReadonlyGlobal, (place, span), text));
+        let local = match place.root {
+            Root::Local(local) => local,
+            Root::Global(at) => return self.moved_global(at, (place, span)),
         };
         let held = &self.body.locals[large(local.0)];
         let is_through = place.path.iter().any(|step| matches!(step, Inside::Deref | Inside::Lent));
@@ -102,27 +103,32 @@ impl Moves<'_> {
             return;
         }
         let name = &held.name;
-        let is_param = self.body.params.get(large(local.0)) == Some(&Mode::Read);
         let is_whole = place.path.iter().all(|step| matches!(step, Inside::Deref | Inside::Lent));
-        let error = if is_param && is_whole {
-            let text = format!("this keeps `{name}`, which the caller only lends");
-            let help = Fix::help("declare it `own[...]`, so the caller hands it over");
-            Diagnostic::new(Code::ReadonlyParameter, span, text).with(help)
-        } else if is_whole && !name.is_empty() {
-            let text = if self.is_loop_variable(held.span) {
-                format!("cannot move out of loop variable `{name}`")
-            } else {
-                format!("cannot move out of `{name}`; it borrows a field or a list element")
-            };
-            self.copied(Code::MoveOutOfBorrow, (place, span), text)
+        let kept = if is_whole { self.kept_param(local, (place, span)) } else { None };
+        let text = if !is_whole || name.is_empty() {
+            "cannot move out of a field or a list element".to_owned()
+        } else if self.is_loop_variable(held.span) {
+            format!("cannot move out of loop variable `{name}`")
         } else {
-            self.copied(
-                Code::MoveOutOfBorrow,
-                (place, span),
-                "cannot move out of a field or a list element".to_owned(),
-            )
+            format!("cannot move out of `{name}`; it borrows a field or a list element")
         };
+        let error = kept.unwrap_or_else(|| self.copied(Code::MoveOutOfBorrow, (place, span), text));
         self.found.push(error);
+    }
+
+    fn kept_param(&self, local: LocalId, (place, span): (&Place, Span)) -> Option<Diagnostic> {
+        let (at, name) = (large(local.0), &self.body.locals[large(local.0)].name);
+        let owned = self.program.owned.get(&(self.body.id, at)).cloned();
+        if self.body.params.get(at)? == &Mode::Change {
+            let text = format!("cannot move out of inout parameter `{name}`");
+            return Some(match owned {
+                Some(fix) => Diagnostic::new(Code::MoveOutOfBorrow, span, text).with(fix),
+                None => self.copied(Code::MoveOutOfBorrow, (place, span), text),
+            });
+        }
+        let fix = owned.unwrap_or_else(|| Fix::help("declare it `own[...]`, so the caller hands it over"));
+        let text = format!("this keeps `{name}`, which the caller only lends");
+        Some(Diagnostic::new(Code::ReadonlyParameter, span, text).with(fix))
     }
 
     fn is_loop_variable(&self, span: Span) -> bool {
@@ -220,6 +226,13 @@ impl Moves<'_> {
         told.with(self.program.copied.fix((&of, shown), moved.span, "keep a copy"))
     }
 
+    fn is_untyped(&self, one: &Use) -> bool {
+        let class = self.body.locals[large(one.local.0)].kind.class();
+        let fields = class.map(|class| &self.program.classes[class].fields);
+        let field = fields.zip(one.unset).and_then(|(fields, at)| fields.get(at));
+        field.is_some_and(|field| field.kind.is_unknown())
+    }
+
     fn never_set(&self, one: &Use) -> Option<Diagnostic> {
         let signature = &self.program.signatures[large(self.body.id.0)];
         let (is_start, held) = (signature.name.ends_with("__init__"), &self.body.locals[large(one.local.0)]);
@@ -250,6 +263,9 @@ impl Moves<'_> {
             if one.state & MOVED != 0 {
                 let told = self.told_moved(&one);
                 self.found.push(told);
+                continue;
+            }
+            if self.is_untyped(&one) {
                 continue;
             }
             if let Some(told) = self.never_set(&one) {

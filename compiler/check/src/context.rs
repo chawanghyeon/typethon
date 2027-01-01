@@ -154,6 +154,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             cx.inside = told_inside(cx.exprs, cx.body);
             cx.apart = apart(cx.exprs, cx.body, &cx.inside);
             cx.params();
+            cx.world.func_mut(id).is_vague = false;
             let body = cx.whole();
             cx.falls_off();
             let is_again = cx.world.again.remove(&id);
@@ -162,7 +163,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
                 if cx.world.errors.len() == before {
                     cx.still_open();
                 }
-                let result = cx.settled();
+                let result = cx.settled(before);
                 cx.note_broken(before);
                 return cx.finished(before, body, result);
             }
@@ -347,8 +348,8 @@ impl<'w, 'a> FnCx<'w, 'a> {
         self.yields.is_some() && mode == Mode::Read && classes.is_shared(of) && classes.needs_drop(of)
     }
 
-    fn settled(&mut self) -> Type {
-        let ends = self.reached;
+    fn settled(&mut self, before: usize) -> Type {
+        let ends = self.reached && self.world.errors.len() == before;
         if self.made.is_some() {
             return self.world.func(self.id).result.clone().unwrap_or(Type::Unknown);
         }

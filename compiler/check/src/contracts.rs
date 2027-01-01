@@ -1,8 +1,9 @@
 use types::syntax::Name;
-use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::{ExprId, ExprKind, LocalId, Mode, Type};
 
 use crate::context::FnCx;
+use crate::owning::INOUT;
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
@@ -105,37 +106,13 @@ impl FnCx<'_, '_> {
             return Err(Failed);
         }
         let text = format!("cannot change read-only parameter `{name}`");
-        match self.declared_as(&name, "inout") {
+        match self.declared_as(&name, INOUT) {
             Some(fix) => self.fail_with(Code::ReadonlyParameter, span, text, fix),
             None => Err(Failed),
         }
     }
 
     pub(crate) fn declared_as(&self, name: &Name, how: &str) -> Option<Fix> {
-        let func = self.world.func(self.id);
-        let param = func.decl?.params.iter().find(|param| param.name == *name)?;
-        let why = "so the caller sees the change";
-        let written = match param.annotation {
-            Some(id) => self.world.text(self.scope.unit, id).to_owned(),
-            None => "Self".to_owned(),
-        };
-        let mut edits = match param.annotation {
-            Some(id) => {
-                vec![Edit { span: self.exprs[id].span, text: format!("{how}[{written}]") }]
-            }
-            None => vec![Edit { span: param.span.at_end(), text: format!(": {how}[{written}]") }],
-        };
-        edits.extend(self.imported("typethon", how));
-        if param.annotation.is_none() {
-            edits.extend(self.imported("typing", "Self"));
-        }
-        Some(Fix::safe(format!("declare it `{how}[...]`, {why}"), edits))
-    }
-
-    fn imported(&self, module: &str, name: &str) -> Option<Edit> {
-        if self.world.special(self.scope.unit, name).is_some() {
-            return None;
-        }
-        self.world.import_edit(self.scope.unit, &format!("from {module} import {name}"))
+        self.world.contract(self.id, name, how)
     }
 }

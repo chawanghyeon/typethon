@@ -32,7 +32,7 @@ impl FnCx<'_, '_> {
             let Some(key) = key else {
                 return self.unsupported("`**` in a display with fixed keys", self.exprs[*value].span);
             };
-            found.push((*key, self.key_named(keyed, *key)?, *value));
+            found.push((*key, self.key_named(keyed, *key, self.exprs[*key].span)?, *value));
         }
         Ok(found)
     }
@@ -135,7 +135,7 @@ impl FnCx<'_, '_> {
             return Ok(None);
         };
         self.changeable(made)?;
-        let at = self.key_named(&keyed, key)?;
+        let at = self.key_named(&keyed, key, self.exprs[key].span)?;
         let known = keyed.known(at);
         let shown = self.world.text(self.scope.unit, target).into();
         let value = self.fits(&shown, &known, given)?;
@@ -164,7 +164,7 @@ impl FnCx<'_, '_> {
         self.changeable(made)?;
         let read = self.key_kept(made, &mut out);
         let item = self.key_read(read, key, span)?.ok_or(Failed)?;
-        let at = self.key_named(&keyed, key)?;
+        let at = self.key_named(&keyed, key, span)?;
         let of = self.of(item);
         let Some(value) = self.changed_by(op, (item, by), &mut out, span)? else {
             return Ok(Some(out));
@@ -238,7 +238,7 @@ impl FnCx<'_, '_> {
             [key, other] => (*key, Some(*other)),
             _ => return self.miscounted("get", args.len(), span),
         };
-        let at = self.key_named(keyed, key)?;
+        let at = self.key_named(keyed, key, span)?;
         let place = self.key_place(made, keyed, at, span);
         let read = self.read(place);
         let Some(other) = other else {
@@ -272,7 +272,7 @@ impl FnCx<'_, '_> {
             [key, other] => (*key, Some(*other)),
             _ => return self.miscounted("pop", args.len(), span),
         };
-        let at = self.key_named(keyed, key)?;
+        let at = self.key_named(keyed, key, span)?;
         let mut out = Vec::new();
         let read = self.key_kept(made, &mut out);
         let (old, more) = self.key_removed((read, at), keyed, span)?;

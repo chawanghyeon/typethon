@@ -25,6 +25,10 @@ impl FnCx<'_, '_> {
         })
     }
 
+    pub(crate) fn has_constant(&self, class: ClassId, name: &Name) -> bool {
+        self.constant_home(self.world.infos[large(class.0)].decl, name).is_some()
+    }
+
     fn homes_below(&self, class: ClassId, name: &Name) -> Vec<ClassId> {
         let home = |id: ClassId| self.constant_home(self.world.infos[large(id.0)].decl, name);
         let mut found: Vec<ClassId> = Vec::new();

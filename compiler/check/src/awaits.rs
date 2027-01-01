@@ -63,6 +63,11 @@ impl FnCx<'_, '_> {
         }
         let made = self.iterating(of)?;
         self.only_waits = false;
+        let kind = self.of(made);
+        if self.method_of(made, AWAIT).is_none() && !self.world.waits(&kind) && !kind.is_unknown() {
+            let text = format!("cannot await {kind}");
+            return self.fail(Code::InvalidAsync, self.exprs[of].span, text);
+        }
         self.awaited_made(made, span)
     }
 
@@ -191,6 +196,7 @@ impl FnCx<'_, '_> {
             return Ok(());
         }
         let (func, args) = (*func, args.clone());
+        self.world.as_tasks.insert(func);
         let known = self.world.func(func);
         let mut lent: Vec<Name> = Vec::new();
         for (param, arg) in known.params.iter().flatten().zip(args) {

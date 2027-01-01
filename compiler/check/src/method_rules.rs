@@ -19,7 +19,7 @@ pub(crate) fn is_update(name: &str) -> bool {
     core.is_some_and(|core| PAIRED[10..].contains(&core))
 }
 
-fn wanted(name: &str) -> Option<usize> {
+pub(crate) fn wanted(name: &str) -> Option<usize> {
     let core = name.strip_prefix("__")?.strip_suffix("__")?;
     let turned = |sign: char| core.strip_prefix(sign).is_some_and(|rest| PAIRED[10..].contains(&rest));
     if ALONE.contains(&core) {
@@ -46,6 +46,7 @@ impl World<'_> {
         for (method, span) in of.methods() {
             let span = self.past_decorators(&method.decorators, span);
             let is_told = is_members && self.told_member(of, method, span);
+            let is_told = is_told || self.told_refused(of, method, span);
             if !is_told {
                 self.told_params(method, span);
                 self.told_field(of, method, span);

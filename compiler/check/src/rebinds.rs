@@ -6,6 +6,7 @@ use crate::Checked;
 use crate::ahead::{path_to, within};
 use crate::context::FnCx;
 use crate::flow::{each_expr, each_stmt};
+use crate::owning::OWN;
 use crate::unset::is_docstring;
 
 const KEEPS_TYPE: &str = "a variable keeps one type";
@@ -73,12 +74,26 @@ impl<'a> FnCx<'_, 'a> {
         self.fail_with(Code::ReadonlyParameter, span, text, fix)
     }
 
+    pub(crate) fn cannot_share(&mut self, name: &Name, target: ast::ExprId) -> Checked<types::ExprId> {
+        let span = self.exprs[target].span;
+        let text = format!("`{name}` holds a list that owns its items, and this one borrows its items");
+        let fix = match self.world.rebound(span, "new") {
+            Some(made) => {
+                let why = format!("the two lists cannot share a name; name the new value `{}`", made.name);
+                Fix::safe(why, made.edits)
+            }
+            None => Fix::help("the two lists cannot share a name; give the new one a name of its own"),
+        };
+        self.bind(name, Type::Unknown, target);
+        self.fail_with(Code::BorrowedMutation, span, text, fix)
+    }
+
     fn told_filled(&self, name: &Name, target: Span) -> Option<Fix> {
         let param = self.world.func(self.id).decl?.params.iter().find(|param| param.name == *name)?;
         let is_none = |id: ExprId| matches!(self.exprs[id].kind, ExprKind::Literal(ast::Literal::None));
         param.default.filter(|id| is_none(*id))?;
         if self.changes_or_keeps(name) {
-            return self.declared_as(name, "own");
+            return self.declared_as(name, OWN);
         }
         let whole = path_to(&self.world.units[0].module.body, target.start);
         let path = within(&whole);

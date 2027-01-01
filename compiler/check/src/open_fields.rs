@@ -54,9 +54,11 @@ impl<'a> World<'a> {
 
     pub(crate) fn told_open_fields(&mut self) {
         let mut done: Vec<Span> = Vec::new();
+        let told = self.errors.len();
         for open in std::mem::take(&mut self.open_fields) {
             let decl = self.infos[large(open.class.0)].decl;
-            if done.contains(&open.target) || self.refused.contains(&decl) {
+            let is_wrong = open.seen.is_empty() && self.starts_wrong(decl, told);
+            if done.contains(&open.target) || self.refused.contains(&decl) || is_wrong {
                 continue;
             }
             done.push(open.target);
@@ -64,6 +66,18 @@ impl<'a> World<'a> {
             let text = format!("field `self.{}` needs a type annotation", open.name);
             self.error_with(Code::MissingAnnotation, open.target, text, fix);
         }
+    }
+
+    fn starts_wrong(&self, decl: usize, told: usize) -> bool {
+        let inits = self.lineage(decl).into_iter().filter_map(|decl| {
+            self.funcs.iter().find(|func| func.home == Some(decl) && &*func.name == "__init__")?.decl
+        });
+        inits.filter_map(|init| init.params.first().zip(init.body.last())).any(|(first, last)| {
+            let (start, end) = (first.span.start, last.span.end);
+            self.errors[..told]
+                .iter()
+                .any(|one| one.span.file == 0 && start <= one.span.start && one.span.end <= end)
+        })
     }
 
     fn field_fix(&self, open: &OpenField) -> Fix {
@@ -153,7 +167,7 @@ impl FnCx<'_, '_> {
         match &stmt.kind {
             ast::StmtKind::Assign(targets, value) => match (&targets[..], &self.exprs[targets[0]].kind) {
                 ([_], ExprKind::Subscript(of, key)) => Some((*of, "dict", vec![*key, *value])),
-                ([target], _) => Some((*target, "", vec![*value])),
+                ([target], _) if !self.is_empty_display(*value) => Some((*target, "", vec![*value])),
                 _ => None,
             },
             ast::StmtKind::Expr(id) => self.part_called(*id),
