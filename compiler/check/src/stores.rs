@@ -74,7 +74,7 @@ impl<'a> FnCx<'_, 'a> {
         }
         self.unpacks = matches!(targets, [target] if self.is_parts(*target))
             && matches!(self.exprs[value].kind, AstKind::Await(of) if matches!(self.exprs[of].kind, AstKind::Call(_)));
-        let made = self.expected(value, wanted.as_ref());
+        let made = self.made_for(targets, (value, wanted.as_ref()));
         if made.is_err() {
             self.told_by_side(targets, value);
         }

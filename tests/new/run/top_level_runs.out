@@ -1,0 +1,7 @@
+bad invalid literal for int() with base 10: 'x'
+0
+1
+1
+8 12 8 high 7 2 [3] left 5 ['a', 'b', 'c']
+1 12 8 high 7 2 [3] left 5 ['b', 'c']
+end left

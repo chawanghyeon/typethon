@@ -6,6 +6,7 @@ use types::syntax::{
 };
 
 use crate::exports::exports;
+use crate::runs::{Load, is_read_outside, is_run, names_bound, names_changed};
 use crate::{File, Folded, entry, fold};
 
 const TOP_LEVEL: &str = "the top level holds def, class, imports, `NAME = value`, statements that run when the module loads \
@@ -40,6 +41,7 @@ pub struct Resolved<'a> {
     pub functions: Vec<(&'a Function, Span)>,
     pub classes: Vec<(&'a Class, Span)>,
     pub values: Vec<ModuleValue>,
+    pub loads: Vec<Load<'a>>,
     pub guard: Option<&'a [Stmt]>,
     pub exported: BTreeSet<Name>,
     pub lacking: BTreeMap<Name, Name>,
@@ -82,13 +84,14 @@ pub fn resolve<'a>(file: &mut File<'a>) -> Resolved<'a> {
         if let StmtKind::If { test, then, .. } = &stmt.kind
             && entry::tests_name(&file.module.exprs, *test)
         {
-            stored_in(&file.module.exprs, then, &mut changed);
+            then.iter().for_each(|one| changed.extend(names_changed(&file.module.exprs, one)));
         }
     }
     let found = Resolved {
         functions: Vec::new(),
         classes: Vec::new(),
         values: Vec::new(),
+        loads: Vec::new(),
         guard: None,
         exported: BTreeSet::new(),
         lacking: BTreeMap::new(),
@@ -122,22 +125,6 @@ fn globals_of(body: &[Stmt], found: &mut BTreeSet<Name>) {
             _ => stmt.blocks().into_iter().for_each(|block| globals_of(block, found)),
         }
     }
-}
-
-fn stored_in(exprs: &Exprs, body: &[Stmt], found: &mut BTreeSet<Name>) {
-    let mut keep = |target: &ExprId| {
-        if let ExprKind::Name(name) = &exprs[*target].kind {
-            found.insert(name.clone());
-        }
-    };
-    for stmt in body {
-        match &stmt.kind {
-            StmtKind::Assign(targets, _) => targets.iter().for_each(&mut keep),
-            StmtKind::Augmented(target, ..) | StmtKind::For { target, .. } => keep(target),
-            _ => {}
-        }
-    }
-    body.iter().flat_map(Stmt::blocks).for_each(|block| stored_in(exprs, block, found));
 }
 
 fn called<'a>(exprs: &'a Exprs, id: ExprId, name: &str) -> Option<&'a Call> {
@@ -212,8 +199,36 @@ impl<'a> Reader<'a, '_> {
                 self.annotated(stmt, *target, *annotation, *value);
             }
             kind if self.is_known(kind) => {}
-            _ => self.error(Diagnostic::new(Code::InvalidTopLevel, stmt.span, TOP_LEVEL)),
+            _ => self.run(stmt),
         }
+    }
+
+    fn run(&mut self, stmt: &'a Stmt) {
+        if !is_run(stmt) {
+            return self.error(Diagnostic::new(Code::InvalidTopLevel, stmt.span, TOP_LEVEL));
+        }
+        let exprs = &self.file.module.exprs;
+        let mut bound = Vec::new();
+        names_bound(exprs, stmt, &mut bound);
+        let is_shown = matches!(stmt.kind, StmtKind::Assign(..));
+        let mut gives = Vec::new();
+        for (name, target) in bound {
+            if let Some(at) = self.found.value(&name) {
+                self.found.values[at].changes |= !gives.contains(&at);
+                continue;
+            }
+            let is_defined = matches!(self.found.bound(&name), Some(Bound::Function(_) | Bound::Class(_)));
+            if is_defined || !is_shown && !is_read_outside(exprs, &name, stmt) {
+                continue;
+            }
+            let at = self.found.values.len();
+            gives.push(at);
+            let changes = self.changed.contains(&name);
+            self.found.named.insert(name.clone(), Bound::Value(at));
+            let value = ModuleValue { name, start: None, annotation: None, written: target, target, changes };
+            self.found.values.push(value);
+        }
+        self.found.loads.push(Load::Run(stmt, gives));
     }
 
     fn assigned(&mut self, stmt: &'a Stmt, target: ExprId, value: ExprId) {
@@ -316,10 +331,10 @@ impl<'a> Reader<'a, '_> {
         matches!(self.file.module.exprs[id].kind, ExprKind::Literal(Literal::Str(_)))
     }
 
-    fn value(&mut self, stmt: &Stmt, target: ExprId, annotation: Option<ExprId>, written: ExprId) {
+    fn value(&mut self, stmt: &'a Stmt, target: ExprId, annotation: Option<ExprId>, written: ExprId) {
         let exprs = &self.file.module.exprs;
         let ExprKind::Name(name) = &exprs[target].kind else {
-            return self.error(Diagnostic::new(Code::InvalidTopLevel, stmt.span, TOP_LEVEL));
+            return self.run(stmt);
         };
         if matches!(self.found.bound(name), Some(Bound::Function(_) | Bound::Class(_))) {
             let text = format!("`{name}` is already a name");
@@ -327,7 +342,10 @@ impl<'a> Reader<'a, '_> {
             return self.error(Diagnostic::new(Code::NameConflict, exprs[written].span, text).with(fix));
         }
         let found = &self.found;
-        let known = |name: &str| found.value(name).and_then(|at| found.values[at].start.clone());
+        let known = |name: &str| {
+            let value = &found.values[found.value(name)?];
+            value.start.clone().filter(|_| !value.changes)
+        };
         let folded = fold(&Folded { exprs, names: &known, allowed: CONSTANT }, written);
         if let Some(at) = self.found.value(name) {
             return self.again(at, stmt, folded.ok());
@@ -343,6 +361,7 @@ impl<'a> Reader<'a, '_> {
         let changes = self.changed.contains(name);
         self.found.named.insert(name.clone(), Bound::Value(self.found.values.len()));
         let name = name.clone();
+        self.found.loads.push(Load::Value(self.found.values.len()));
         self.found.values.push(ModuleValue { name, start, annotation, written, target, changes });
     }
 

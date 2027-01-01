@@ -153,7 +153,7 @@ impl<'a> FnCx<'_, 'a> {
         made
     }
 
-    fn seen_to_end(&self, local: LocalId) -> bool {
+    pub(crate) fn seen_to_end(&self, local: LocalId) -> bool {
         let of = self.locals[large(local.0)].kind.clone();
         self.world.classes.reaches(vec![of], |one| {
             let class = one.class().map(|id| &self.world.classes[id]);

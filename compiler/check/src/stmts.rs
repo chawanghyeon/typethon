@@ -267,6 +267,7 @@ impl<'a> FnCx<'_, 'a> {
 
     fn read_after(&self, stmt: &ast::Stmt) -> bool {
         let (names, mut is_read) = (stored(self.exprs, std::slice::from_ref(stmt)), false);
+        is_read |= self.world.func(self.id).loads.iter().any(|name| names.contains(name));
         each_expr(self.exprs, self.body, &mut |id| {
             let expr = &self.exprs[id];
             is_read |=

@@ -1,38 +1,139 @@
-use resolve::ModuleValue;
-use types::syntax::diagnostics::Code;
-use types::{ExprKind, Stmt, StmtKind, Type};
+use resolve::{Load, ModuleValue};
+use types::syntax::diagnostics::{Code, Fix, Span, small};
+use types::syntax::{self as ast, Name};
+use types::{ExprKind, FuncId, Hold, LocalId, Stmt, StmtKind, Type};
 
-use crate::Checked;
 use crate::context::FnCx;
+use crate::funcs::{Func, Scope};
+use crate::world::World;
+use crate::{Checked, Failed};
 
-impl FnCx<'_, '_> {
+impl World<'_> {
+    pub(crate) fn loaded_result(&self, id: FuncId) -> Option<Type> {
+        let func = self.func(id);
+        let is_plain = func.decl.is_some() && func.scope.vars.is_empty() && func.around.is_empty();
+        let is_own = func.scope.unit == 0 && func.home.is_none();
+        func.result.clone().filter(|of| self.loading.is_some() && is_plain && is_own && !of.is_unknown())
+    }
+}
+
+impl<'a> FnCx<'_, 'a> {
     pub(crate) fn module_values(&mut self) -> Vec<Stmt> {
         let mut out = Vec::new();
-        let (own, library): (Vec<usize>, Vec<usize>) =
-            (0..self.world.values.len()).partition(|at| self.world.values[*at].unit == 0);
-        for at in library.into_iter().chain(own) {
-            let value = &self.world.values[at];
-            let unit = &self.world.units[value.unit];
-            let written: &ModuleValue = &unit.found.values[value.at];
-            let is_plain = written
-                .start
-                .as_ref()
-                .is_some_and(|start| value.kind.as_ref() == Some(&crate::signatures::literal_type(start)));
-            if is_plain {
-                continue;
-            }
-            self.until = at;
-            self.scope.unit = value.unit;
-            self.exprs = &unit.module.exprs;
-            let span = self.exprs[written.target].span;
-            match self.module_value_made(at) {
-                Ok(kind) => out.push(Stmt { kind, span }),
-                Err(_) => {
-                    self.world.values[at].kind.get_or_insert(Type::Unknown);
+        for unit in 1..self.world.units.len() {
+            let first = self.world.units[unit].values;
+            let count = self.world.units[unit].found.values.len();
+            (first..first + count).for_each(|at| out.extend(self.value_loaded(at)));
+        }
+        let loads = std::mem::take(&mut self.world.units[0].found.loads);
+        for load in &loads {
+            match load {
+                Load::Value(at) => out.extend(self.value_loaded(*at)),
+                Load::Run(stmt, gives) => {
+                    let made = self.run_loaded(stmt, gives);
+                    let found = made.unwrap_or_default().into_iter();
+                    out.extend(found.map(|kind| Stmt { kind, span: stmt.span }));
                 }
             }
         }
+        self.world.units[0].found.loads = loads;
+        self.world.loading = None;
         out
+    }
+
+    fn value_loaded(&mut self, at: usize) -> Option<Stmt> {
+        let value = &self.world.values[at];
+        let unit = &self.world.units[value.unit];
+        let written: &ModuleValue = &unit.found.values[value.at];
+        let literal = written.start.as_ref().map(crate::signatures::literal_type);
+        if literal.is_some() && value.kind == literal {
+            return None;
+        }
+        self.until = at;
+        self.scope.unit = value.unit;
+        self.exprs = &unit.module.exprs;
+        let span = self.exprs[written.written].span;
+        self.world.loading = Some((span, Some(written.name.clone())));
+        if let Ok(kind) = self.module_value_made(at) {
+            return Some(Stmt { kind, span });
+        }
+        self.world.values[at].kind.get_or_insert(Type::Unknown);
+        None
+    }
+
+    fn run_loaded(&mut self, stmt: &'a ast::Stmt, gives: &[usize]) -> Checked<Vec<StmtKind>> {
+        self.world.loading = Some((stmt.span, None));
+        self.scope.unit = 0;
+        let mut func = Func::new(Scope::default(), "<module>".into(), stmt.span);
+        func.body = std::slice::from_ref(stmt);
+        func.symbol = format!("module.run{}", stmt.span.start).into();
+        func.loads = gives.iter().map(|at| self.world.value_name(*at)).collect();
+        let id = FuncId(small(self.world.funcs.len()));
+        self.world.funcs.push(func);
+        self.world.function(id);
+        let result = self.world.func(id).result.clone().unwrap_or(Type::Unknown);
+        let kinds = match &result {
+            Type::Tuple(all) if all.len() == gives.len() => all.to_vec(),
+            _ => vec![Type::Unknown; gives.len()],
+        };
+        for (at, kind) in gives.iter().zip(&kinds) {
+            self.world.values[*at].kind = Some(kind.clone());
+        }
+        if kinds.iter().any(Type::is_unknown) {
+            return Err(Failed);
+        }
+        let call = self.add(ExprKind::Call(id, Vec::new()), result, stmt.span);
+        if gives.is_empty() {
+            return Ok(vec![StmtKind::Expr(call)]);
+        }
+        let (local, read) = self.kept(call);
+        let mut out = vec![StmtKind::Set(local, call)];
+        for (part, (at, kind)) in gives.iter().zip(kinds).enumerate() {
+            let place = self.add(ExprKind::Global(*at), kind.clone(), stmt.span);
+            let value = self.add(ExprKind::Field(read, part), kind, stmt.span);
+            out.push(StmtKind::Store(place, value));
+        }
+        Ok(out)
+    }
+
+    pub(crate) fn loaded(&mut self) -> Option<Stmt> {
+        let func = self.world.func(self.id);
+        let (names, span) = (func.loads.clone(), func.span);
+        if &*func.name == "<module>" && func.scope.unit == 0 {
+            self.no_lasting_locals(&names);
+        }
+        if names.is_empty() || !self.reached {
+            return None;
+        }
+        let read = |cx: &mut Self, name: &Name| {
+            let local: LocalId = cx.names.get(name).copied()?;
+            Some(cx.local_read(local, span))
+        };
+        let parts = names.iter().map(|name| read(self, name)).collect::<Option<Vec<_>>>()?;
+        let kinds: Vec<Type> = parts.iter().map(|part| self.of(*part)).collect();
+        let result = Type::Tuple(kinds.into());
+        self.world.func_mut(self.id).result = Some(result.clone());
+        self.reached = false;
+        let made = self.add(ExprKind::Make(parts), result, span);
+        Some(Stmt { kind: StmtKind::Return(Some(made)), span })
+    }
+
+    fn no_lasting_locals(&mut self, given: &[Name]) {
+        let lasts = |at: &usize| {
+            let local = &self.locals[*at];
+            let is_own = local.hold == Hold::Own && !local.name.is_empty() && !given.contains(&local.name);
+            is_own && self.seen_to_end(LocalId(small(*at)))
+        };
+        let found: Vec<(Name, Span)> = (0..self.locals.len())
+            .filter(lasts)
+            .map(|at| (self.locals[at].name.clone(), self.locals[at].span))
+            .collect();
+        for (name, span) in found {
+            let text =
+                format!("`{name}` ends with this statement, but CPython keeps it until the program ends");
+            let help = Fix::help(format!("give `{name}` its value in a function"));
+            self.world.error_with(Code::InvalidTopLevel, span, text, help);
+        }
     }
 
     fn module_value_made(&mut self, at: usize) -> Checked<StmtKind> {
@@ -45,7 +146,7 @@ impl FnCx<'_, '_> {
         let got = self.slot(made);
         let kind = kind.unwrap_or(got.clone());
         self.world.values[at].kind = Some(kind.clone());
-        let span = self.exprs[id].span;
+        let span: Span = self.exprs[id].span;
         let Some(made) = self.fitted(made, &kind) else {
             if let Some(failed) = self.not_a_part(&self.told_of(made), &kind, span) {
                 return Err(failed);

@@ -1,0 +1,8 @@
+error[invalid-top-level]: `loud` ends with this statement, but CPython keeps it until the program ends
+ --> top_level_local_with_an_end.py:7:5
+  |
+7 |     loud = Loud()
+  |     ^^^^
+  = help: give `loud` its value in a function
+
+1 error

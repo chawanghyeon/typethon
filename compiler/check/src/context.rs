@@ -164,6 +164,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             cx.yields = cx.generator();
             cx.inside = told_inside(cx.exprs, cx.body);
             cx.apart = apart(cx.exprs, cx.body, &cx.inside);
+            cx.apart.retain(|name| !cx.world.funcs[large(id.0)].loads.contains(name));
             cx.params();
             cx.world.func_mut(id).is_vague = false;
             let body = cx.whole();
@@ -196,7 +197,9 @@ impl<'w, 'a> FnCx<'w, 'a> {
     fn whole(&mut self) -> Vec<Stmt> {
         if self.world.func(self.id).decl.is_none() {
             let found = &self.world.units[self.scope.unit].found;
-            self.globals = self.stored.iter().filter(|n| found.value(n).is_some()).cloned().collect();
+            let loads = &self.world.func(self.id).loads;
+            let is_global = |name: &&Name| found.value(name).is_some() && !loads.contains(name);
+            self.globals = self.stored.iter().filter(is_global).cloned().collect();
         }
         if let Some(derived) = self.world.func(self.id).derived.clone() {
             return self.derived(derived);
@@ -211,10 +214,11 @@ impl<'w, 'a> FnCx<'w, 'a> {
             let made = self.never_body(span).unwrap_or_default();
             return made.into_iter().map(|kind| Stmt { kind, span }).collect();
         }
-        let made = self.block(self.body);
+        let mut made = self.block(self.body);
         if !self.learned {
             self.check_nested();
         }
+        made.extend(self.loaded());
         made
     }
 
@@ -464,6 +468,9 @@ impl<'w, 'a> FnCx<'w, 'a> {
     }
 
     pub(crate) fn result_of(&mut self, id: FuncId, at: Span) -> Checked<Type> {
+        if let Some(result) = self.world.loaded_result(id) {
+            return Ok(result);
+        }
         let func = self.world.at_least_checked(id);
         if let Some(result) = &func.result {
             return if result.is_unknown() { Err(Failed) } else { Ok(result.clone()) };

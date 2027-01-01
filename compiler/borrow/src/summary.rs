@@ -162,7 +162,7 @@ impl<'a> Summaries<'a> {
         }
     }
 
-    fn resumed(&self, callee: Callee, names: &[&str]) -> Vec<FuncId> {
+    pub(crate) fn resumed(&self, callee: Callee, names: &[&str]) -> Vec<FuncId> {
         let (Callee::Direct(func) | Callee::Virtual(func)) = callee;
         let signature = &self.program.signatures[large(func.0)];
         let given = signature.params.first().map(|param| &param.kind);

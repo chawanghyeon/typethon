@@ -83,6 +83,16 @@ impl FnCx<'_, '_> {
         match value.kind.clone() {
             Some(Type::Unknown) => Err(Failed),
             Some(kind) => Ok(self.add(ExprKind::Global(at), kind, span)),
+            None if let Some((span, built)) = self.world.loading.clone() => {
+                let (by, does) = match built {
+                    Some(built) => (format!("`{built}`"), format!("builds `{built}`")),
+                    None => ("this statement".to_owned(), "runs it".to_owned()),
+                };
+                let text =
+                    format!("`{name}` is defined below {by}, but CPython {does} when the module loads");
+                let fix = Fix::help(format!("define `{name}` above it"));
+                self.fail_with(Code::ForwardReference, span, text, fix)
+            }
             None => {
                 let text = format!("the type of `{name}` is not known here");
                 let fix = Fix::help(format!("write its type where it is assigned, as `{name}: TYPE = ...`"));

@@ -55,7 +55,9 @@ pub(crate) fn guard<'a>(file: &mut File<'a>, found: &mut Resolved<'a>) {
     let guards = guards(file);
     let mut error = wrong(file, &guards);
     if file.is_program && error.is_none() {
-        error = absent(file, &guards, matches!(found.bound("main"), Some(crate::Bound::Function(_))));
+        let has_main = matches!(found.bound("main"), Some(crate::Bound::Function(_)));
+        let has_runs = found.loads.iter().any(|one| matches!(one, crate::Load::Run(..)));
+        error = absent(file, &guards, (has_main, has_runs));
     }
     match error {
         Some(error) => file.errors.push(error),
@@ -74,9 +76,12 @@ fn wrong(file: &File, guards: &[Guard]) -> Option<Diagnostic> {
     }
 }
 
-fn absent(file: &File, guards: &[Guard], has_main: bool) -> Option<Diagnostic> {
+fn absent(file: &File, guards: &[Guard], (has_main, has_runs): (bool, bool)) -> Option<Diagnostic> {
     let start = file.module.span.at_start();
     let is_called = |guard: &Guard| guard.body.iter().any(|s| calls_main(&file.module.exprs, s));
+    if !has_main && guards.is_empty() && has_runs {
+        return None;
+    }
     if !has_main && guards.first().is_none_or(is_called) {
         return Some(Diagnostic::new(Code::InvalidEntryPoint, start, "missing `def main() -> None`"));
     }

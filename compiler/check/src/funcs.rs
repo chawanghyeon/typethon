@@ -1,4 +1,4 @@
-use resolve::Bound;
+use resolve::{Bound, Load};
 use types::syntax::diagnostics::{Span, large, small};
 use types::syntax::{self as ast, ExprKind, Name, StmtKind};
 use types::{ClassId, FuncId, Mode, ParamType, Type};
@@ -73,6 +73,7 @@ pub(crate) struct Func<'a> {
     pub(crate) is_broken: bool,
     pub(crate) is_vague: bool,
     pub(crate) adapts: Option<Adapt>,
+    pub(crate) loads: Vec<Name>,
 }
 
 impl<'a> Func<'a> {
@@ -98,6 +99,7 @@ impl<'a> Func<'a> {
             is_broken: false,
             is_vague: false,
             adapts: None,
+            loads: Vec::new(),
         }
     }
 
@@ -268,7 +270,8 @@ impl<'a> World<'a> {
     pub(crate) fn start(&mut self) -> Option<FuncId> {
         let computed =
             |value: &crate::world::Global| self.units[value.unit].found.values[value.at].start.is_none();
-        if !self.values.iter().any(computed) {
+        let runs = self.units[0].found.loads.iter().any(|one| matches!(one, Load::Run(..)));
+        if !runs && !self.values.iter().any(computed) {
             return None;
         }
         let span = self.input.program.span;

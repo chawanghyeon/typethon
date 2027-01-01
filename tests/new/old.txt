@@ -357,6 +357,7 @@ run/collections/var_tuple_constants.py
 run/collections/var_tuple_owners.py
 run/collections/var_tuples.py
 run/collections/zip_with_dict_items.py
+run/constants/assigned_together.py
 run/constants/changed_globals_alias.py
 run/constants/constant_not.py
 run/constants/constant_powers.py
@@ -368,8 +369,10 @@ run/constants/global_rebound.py
 run/constants/module_value_key.py
 run/constants/module_values.py
 run/constants/module_values_chain.py
+run/constants/program_without_main.py
 run/constants/shadowed_constants.py
 run/constants/starts_as_none.py
+run/constants/top_level_statements.py
 run/constants/tuple_of_types.py
 run/control/and_gives_operand.py
 run/control/assigned_in_assert.py
@@ -1114,6 +1117,8 @@ ui/constants/global_alias_changed_in_loop.py
 ui/constants/global_as_field_default.py
 ui/constants/global_changed_in_place.py
 ui/constants/global_default_defined_later.py
+ui/constants/global_function_reads_later_value.py
+ui/constants/global_moved_into_global.py
 ui/constants/global_of_a_non_value.py
 ui/constants/global_read_before_definition.py
 ui/constants/global_rebound.py
@@ -1121,6 +1126,7 @@ ui/constants/global_used_before_declared.py
 ui/constants/globals_declared_once.py
 ui/constants/module_global_alias_changed.py
 ui/constants/module_value_undeclared.py
+ui/constants/together_read_early.py
 ui/control/always_true_in_comprehension.py
 ui/control/assert_never_after_tests.py
 ui/control/assign_changes_type.py

@@ -1,6 +1,7 @@
 mod again;
 mod assigned;
 mod conflicts;
+mod early;
 mod endings;
 mod held;
 mod live;
@@ -34,6 +35,7 @@ pub fn check(bodies: &[Body], program: &Program, sources: &Sources) -> (Ends, Ve
         found.extend(tested::check(body, program, &known));
         found.extend(again::check(body, program, &known));
     }
+    found.extend(early::check(bodies, program, &known));
     found.retain(|one| {
         let is_conflict = one.code == Code::BorrowConflict;
         seen.insert((one.span, if is_conflict { String::new() } else { one.message.clone() }))

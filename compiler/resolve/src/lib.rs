@@ -2,9 +2,11 @@ mod constants;
 mod entry;
 mod exports;
 mod names;
+mod runs;
 
 pub use constants::fold;
 pub use names::{Bound, ModuleValue, Resolved, resolve};
+pub use runs::Load;
 pub use types;
 
 use types::syntax::diagnostics::{Diagnostic, Sources};

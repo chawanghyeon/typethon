@@ -45,6 +45,20 @@ impl FnCx<'_, '_> {
         self.fail_with(Code::InvalidAssignment, self.exprs[id].span, NO_VALUE, fix)
     }
 
+    pub(crate) fn made_for(
+        &mut self,
+        targets: &[ast::ExprId],
+        (value, wanted): (ast::ExprId, Option<&Type>),
+    ) -> Checked<ExprId> {
+        let is_apart = |id: &ast::ExprId| matches!(self.exprs[*id].kind, Ast::Tuple(_) | Ast::List(_));
+        let is_range =
+            matches!(&self.exprs[value].kind, Ast::Call(call) if self.is_builtin(call.callee, "range"));
+        if is_range && targets.len() == 1 && targets.iter().all(is_apart) {
+            return self.collected(ast::Many::List, value, None, self.exprs[value].span);
+        }
+        self.expected(value, wanted)
+    }
+
     pub(crate) fn given_value(
         &mut self,
         targets: &[ast::ExprId],

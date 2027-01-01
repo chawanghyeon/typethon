@@ -1,0 +1,8 @@
+error[forward-reference]: `TEXTS` is defined below `LAST`, but CPython builds `LAST` when the module loads
+  --> value_read_before_it_is_set.py:25:8
+   |
+25 | LAST = [last([Label("a"), Label("b")])]
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: define `TEXTS` above it
+
+1 error
