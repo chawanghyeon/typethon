@@ -42,7 +42,11 @@ impl<'a> Builder<'a> {
     fn placed(&mut self, id: ExprId) -> Option<Place> {
         let expr = &self.tree[id];
         match &expr.kind {
-            ExprKind::Local(local) => Some(self.of_local(*local)),
+            ExprKind::Local(local) => {
+                let local = self.part(*local, (id, false));
+                self.mark_local(local, id, false);
+                Some(self.of_local(local))
+            }
             ExprKind::Global(at) => Some(Place { root: Root::Global(*at), path: Vec::new() }),
             ExprKind::Field(of, at) => Some(self.field(*of, *at, expr)),
             ExprKind::Member(of) => {
@@ -69,7 +73,8 @@ impl<'a> Builder<'a> {
 
     fn ends_with_use(&mut self, stmts: &[Stmt], place: Option<&Place>) {
         let made = place.and_then(Place::whole_local).filter(|local| {
-            let is_set = |stmt: &Stmt| matches!(stmt.kind, StmtKind::Set(one, _) if one == *local);
+            let is_set =
+                |stmt: &Stmt| matches!(stmt.kind, StmtKind::Set(one, id) if self.part(one, (id, true)) == *local);
             self.locals[types::syntax::diagnostics::large(local.0)].name.is_empty()
                 && stmts.iter().any(is_set)
         });
@@ -172,6 +177,7 @@ impl<'a> Builder<'a> {
     }
 
     pub(crate) fn bind(&mut self, local: LocalId, value: ExprId, span: Span) {
+        let local = self.part(local, (value, true));
         if self.locals[types::syntax::diagnostics::large(local.0)].hold != Hold::Ref {
             return self.assign(&Place::local(local), value, span);
         }
@@ -181,6 +187,7 @@ impl<'a> Builder<'a> {
             let ended = self.used.split_off(used);
             self.temps.extend(ended);
         }
+        self.mark_local(local, value, true);
         self.set(local, Value::Use(Operand::Refer(place, Mode::Read)), span);
     }
 
@@ -202,10 +209,13 @@ impl<'a> Builder<'a> {
             }
             _ => {
                 let is_again = self.referred.iter().filter(|(known, _)| *known == into).count() > 1;
-                let is_made = is_again && self.is_owned(id) && !self.is_named(id);
+                let is_made = is_again && self.owns(id, &|_| false) && !self.is_named(id);
                 let place = if is_made { None } else { self.place(id) };
                 let place =
                     place.unwrap_or_else(|| if is_again { self.renewed(id) } else { self.lasting(id) });
+                if let Some((_, given)) = self.referred.iter().rev().find(|(known, _)| *known == into) {
+                    self.mark_local(into, *given, true);
+                }
                 self.set(into, Value::Use(Operand::Refer(place, Mode::Read)), expr.span);
             }
         }

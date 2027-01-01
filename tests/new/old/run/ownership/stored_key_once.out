@@ -1,0 +1,6 @@
+key 3
+Item(n=2) {3: Item(n=2)}
+key 1
+Item(n=6) {1: [Item(n=6)]}
+free 0
+8 {1: Item(n=8)}

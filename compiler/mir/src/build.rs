@@ -1,8 +1,12 @@
+use std::collections::BTreeMap;
+
 use types::syntax::diagnostics::{Span, large, small};
 use types::syntax::{Literal, Name};
 use types::{ClassId, Classes, ExprId, FuncId, Function, Hold, Local, LocalId, Program, Stmt, Tree, Type};
 
 use crate::body::kind_of;
+use crate::owners::Owners;
+use crate::webs::{Mark, Role};
 use crate::{Block, BlockId, Body, Callee, End, Operand, Place, Step, StepKind, Value};
 
 pub(crate) const NOWHERE: Span = Span { file: u32::MAX, start: 0, end: 0 };
@@ -26,6 +30,8 @@ pub(crate) struct Builder<'a> {
     pub(crate) ended_here: Vec<LocalId>,
     pub(crate) lasting: Vec<LocalId>,
     pub(crate) referred: Vec<(LocalId, ExprId)>,
+    pub(crate) marks: Vec<Mark>,
+    pub(crate) parted: Parted,
     pub(crate) depth: usize,
     pub(crate) answer: Option<LocalId>,
     pub(crate) exit: BlockId,
@@ -36,19 +42,19 @@ pub(crate) struct Builder<'a> {
 }
 
 pub fn build(program: &Program, function: &Function) -> Body {
-    let mut locals = function.locals.clone();
+    let (mut locals, mut parted) = (function.locals.clone(), BTreeMap::new());
     loop {
-        let (body, owners) = built(program, function, locals.clone());
+        let (body, owners) = built(program, function, (locals.clone(), parted.clone()));
         if owners.is_empty() {
             return body;
         }
-        for owner in owners {
-            locals[large(owner.0)].hold = Hold::Own;
-        }
+        owners.apply(&mut locals, &mut parted);
     }
 }
 
-fn built(program: &Program, function: &Function, locals: Vec<Local>) -> (Body, Vec<LocalId>) {
+type Parted = BTreeMap<Role, LocalId>;
+
+fn built(program: &Program, function: &Function, (locals, parted): (Vec<Local>, Parted)) -> (Body, Owners) {
     let mut builder = Builder {
         program,
         tree: &function.tree,
@@ -62,6 +68,8 @@ fn built(program: &Program, function: &Function, locals: Vec<Local>) -> (Body, V
         ended_here: Vec::new(),
         lasting: Vec::new(),
         referred: Vec::new(),
+        marks: Vec::new(),
+        parted,
         depth: 0,
         answer: None,
         exit: BlockId(1),

@@ -775,6 +775,7 @@ run/ownership/lent_tuple_unpacked.py
 run/ownership/links_taken_and_put_back.py
 run/ownership/list_filtered_into_its_name.py
 run/ownership/local_borrows.py
+run/ownership/local_objects_stay_apart.py
 run/ownership/loop_changes_any_element.py
 run/ownership/match_captures.py
 run/ownership/module_values_end_as_object.py
@@ -785,6 +786,8 @@ run/ownership/module_values_end_in_order.py
 run/ownership/moved_fields.py
 run/ownership/moves.py
 run/ownership/mutable_loop.py
+run/ownership/name_of_two_loops.py
+run/ownership/names_exchanged.py
 run/ownership/narrowed_parameter_changed_and_kept.py
 run/ownership/nested_loops_change_items.py
 run/ownership/optional_union_moves.py
@@ -799,6 +802,7 @@ run/ownership/returned_views.py
 run/ownership/returned_views_async.py
 run/ownership/sorted_lends_across_waits.py
 run/ownership/spread_copied_items.py
+run/ownership/stored_key_once.py
 run/ownership/swap_of_fields_by_index.py
 run/ownership/swaps.py
 run/ownership/temporary_ends_before_store.py

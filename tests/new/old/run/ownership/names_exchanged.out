@@ -1,0 +1,9 @@
+Card(name='new', marks=[9]) Card(name='x', marks=[8])
+Card(name='x', marks=[8]) Card(name='a', marks=[1])
+[Card(name='a', marks=[1]), Card(name='b', marks=[2])]
+spare made [0] spare second [2] spare second [2]
+[Card(name='first', marks=[1]), Card(name='second', marks=[2])]
+Card(name='one', marks=[1]) Card(name='two', marks=[2]) Card(name='one', marks=[1])
+([-2, 0, 2, 4], [-1, 1, 3]) ([-1], [-2])
+Card(name='old', marks=[3])
+Box(held=Card(name='next', marks=[4]))

@@ -57,15 +57,14 @@ impl<'a> Builder<'a> {
         let span = stmt.span;
         match &stmt.kind {
             StmtKind::Expr(id) => self.done(*id),
-            StmtKind::Set(local, id) | StmtKind::Refer(local, id)
-                if self.locals[large(local.0)].hold != Hold::Ref =>
-            {
-                self.assign(&Place::local(*local), *id, span);
-            }
             StmtKind::Set(local, id) | StmtKind::Refer(local, id) => {
-                self.referred.push((*local, *id));
+                let local = self.part(*local, (*id, true));
+                if self.locals[large(local.0)].hold != Hold::Ref {
+                    return self.assign(&Place::local(local), *id, span);
+                }
+                self.referred.push((local, *id));
                 let (kept, ended, used) = (self.temps.len(), self.ended_here.len(), self.used.len());
-                self.refer_into(*local, *id);
+                self.refer_into(local, *id);
                 self.temps.truncate(kept);
                 self.used.truncate(used);
                 self.ended_here.truncate(ended);
@@ -187,6 +186,7 @@ impl<'a> Builder<'a> {
         let ExprKind::Local(local) = expr.kind else {
             return None;
         };
+        let local = self.part(local, (id, false));
         let runs_after = self.around.iter().any(|around| matches!(around, Around::Finally { .. }));
         let is_counted = self.classes().is_shared(&expr.of) && self.classes().needs_drop(&expr.of);
         let is_owned = self.locals[large(local.0)].hold == Hold::Own;

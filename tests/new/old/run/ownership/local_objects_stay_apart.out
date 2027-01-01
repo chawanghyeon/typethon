@@ -1,0 +1,4 @@
+3
+7
+Node(n=3, next=Node(n=7, next=Node(n=1, next=None)))
+[Node(n=3, next=None), Node(n=5, next=None)]
