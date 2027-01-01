@@ -1,6 +1,8 @@
-use mir::Place;
+use std::collections::BTreeSet;
+
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
 use mir::types::{Hold, LocalId, Type};
+use mir::{Place, Step, StepKind};
 
 use crate::held::State;
 use crate::loans::Loans;
@@ -24,7 +26,7 @@ impl Loans<'_> {
             .find(|name| !name.is_empty() && !name.starts_with('$'));
         let name = name.unwrap_or_default();
         let named = self.conflict_with_name(&name, how, holder);
-        let (text, help) = named.unwrap_or_else(|| self.conflict_with_hidden(&name, how, holder));
+        let (text, help) = named.unwrap_or_else(|| self.conflict_with_hidden(&name, how, (holder, span)));
         self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
     }
 
@@ -55,7 +57,33 @@ impl Loans<'_> {
         Some((format!("cannot {how} `{name}` while `{by}` borrows it"), advice))
     }
 
-    fn conflict_with_hidden(&self, name: &str, how: &str, holder: LocalId) -> (String, String) {
+    fn goes_round(&self, holder: LocalId, span: Span) -> bool {
+        let blocks = &self.body.blocks;
+        let gives =
+            |step: &Step| matches!(&step.kind, StepKind::Set(into, _) if into.whole_local() == Some(holder));
+        let is_start = |at: usize| blocks[at].steps.iter().any(gives);
+        let is_here =
+            |at: usize| blocks[at].span == span || blocks[at].steps.iter().any(|step| step.span == span);
+        (0..blocks.len()).filter(|at| is_here(*at)).any(|here| {
+            let (mut left, mut seen) = (blocks[here].next(), BTreeSet::new());
+            while let Some(at) = left.pop().map(|at| large(at.0)) {
+                if at == here {
+                    return true;
+                }
+                if !is_start(at) && seen.insert(at) {
+                    left.extend(blocks[at].next());
+                }
+            }
+            false
+        })
+    }
+
+    fn conflict_with_hidden(
+        &self,
+        name: &str,
+        how: &str,
+        (holder, span): (LocalId, Span),
+    ) -> (String, String) {
         let of = &self.body.locals[large(holder.0)].kind;
         if self.body.hold(holder) != Hold::Ref && !self.program.classes.is_iterator(of) {
             if name.is_empty() {
@@ -63,6 +91,12 @@ impl Loans<'_> {
                 return (text.to_owned(), "keep the value in a variable first".to_owned());
             }
             return (format!("`{name}` is borrowed by another argument of this call"), TWO_FIRST.to_owned());
+        }
+        if !self.goes_round(holder, span) {
+            let text =
+                format!("cannot {how} `{name}` while this statement, or a `with` around it, still uses it");
+            let help = "make the change in a statement of its own, before the value is read or after it";
+            return (text, help.to_owned());
         }
         let help = "make the changes after the loop, loop over a copy, or give a new value a name of its own";
         (format!("cannot {how} `{name}` while looping over it"), help.to_owned())

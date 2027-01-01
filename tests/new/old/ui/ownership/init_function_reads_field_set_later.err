@@ -1,0 +1,25 @@
+error[moved-value]: `__init__` gives the new object away before it ends, and an object has one owner
+  --> init_function_reads_field_set_later.py:8:5
+   |
+ 8 |     def __init__(self, name: str) -> None:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+11 |         self.show: Callable[[], str] = lambda: f"{self.name} at {self.count}"
+   |                                        -------------------------------------- moved here
+
+error[moved-value]: `__init__` gives the new object away before it ends, and an object has one owner
+  --> init_function_reads_field_set_later.py:18:5
+   |
+18 |     def __init__(self, text: str) -> None:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+20 |         self.show: Callable[[], str] = lambda: self.text.upper()
+   |                                        ------------------------- moved here
+
+error[moved-value]: `__init__` gives the new object away before it ends, and an object has one owner
+  --> init_function_reads_field_set_later.py:24:5
+   |
+24 |     def __init__(self) -> None:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+26 |         self.show: Callable[[], str] = lambda: self.state
+   |                                        ------------------ moved here
+
+3 errors

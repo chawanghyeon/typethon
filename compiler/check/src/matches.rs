@@ -417,6 +417,13 @@ impl<'a> FnCx<'_, 'a> {
         }
         let seen = self.seen_as(subject, wanted.clone());
         let Some(id) = wanted.class().filter(|id| !self.is_self_matched(*id)) else {
+            let first = named.first().map(|(_, one)| one).or_else(|| args.get(1));
+            if let Some(one) = first.filter(|_| span.file == 0) {
+                let name = self.world.text(self.scope.unit, class);
+                let text =
+                    format!("the pattern `{name}(...)` takes one pattern, for the whole value, and no names");
+                return self.fail(Code::InvalidPattern, one.span, text);
+            }
             if let [only] = args {
                 let inner = self.pattern(only, seen)?;
                 self.joined_pattern(&mut whole, inner, span);

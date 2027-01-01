@@ -3,7 +3,6 @@ use types::syntax::{self as ast, Literal, Name, Passing};
 use types::{ExprId, ExprKind, FuncId, Mode, ParamType, Type};
 
 use crate::context::FnCx;
-use crate::displays::Step;
 use crate::funcs::Func;
 use crate::near::near;
 use crate::signatures::{as_float, literal_type};
@@ -134,41 +133,6 @@ impl FnCx<'_, '_> {
         };
         all.made.push((place, value));
         Ok(())
-    }
-
-    fn packed(
-        &mut self,
-        param: &ParamType,
-        given: Vec<(ast::ExprId, Option<ExprId>)>,
-        span: Span,
-    ) -> Checked<ExprId> {
-        let of = self.world.many_of(&param.kind).ok_or(Failed)?;
-        let mut steps = Vec::new();
-        for (id, made) in given {
-            steps.push(match (&self.exprs[id].kind, made) {
-                (ast::ExprKind::Star(_), Some(made)) => {
-                    let source = self.object_source(made, span)?;
-                    self.step_of(source, span)
-                }
-                (_, Some(made)) => Step::of(made),
-                (ast::ExprKind::Star(all), _) => self.steps_over(*all, span)?,
-                _ => Step::of(self.expected(id, Some(&of))?),
-            });
-        }
-        self.packed_steps(param, steps, span)
-    }
-
-    pub(crate) fn packed_steps(
-        &mut self,
-        param: &ParamType,
-        mut steps: Vec<Step>,
-        span: Span,
-    ) -> Checked<ExprId> {
-        let of = self.world.many_of(&param.kind).ok_or(Failed)?;
-        let (before, of) = self.lent_steps(&mut steps, param.mode, of);
-        let list = self.filled(ast::Many::List, steps, vec![of], span)?;
-        let made = self.many_from(list, span)?;
-        Ok(if before.is_empty() { made } else { self.blocked(before, made, span) })
     }
 
     fn argument(&mut self, id: FuncId, given: ast::ExprId, param: Option<&ParamType>) -> Checked<ExprId> {
@@ -421,7 +385,8 @@ impl FnCx<'_, '_> {
             return named.map_or_else(|| self.unsupported("`**` in a call", span), Ok);
         };
         let is_other = |p: &(Name, Passing, bool)| p.1 == Passing::Named;
-        let own = params.iter().position(|p| p.0 == *word && !is_other(p));
+        let takes = |p: &(Name, Passing, bool)| !is_other(p) && p.1 != Passing::Rest;
+        let own = params.iter().position(|p| p.0 == *word && takes(p));
         match own.or_else(|| params.iter().position(is_other)) {
             Some(at) if params[at].1 == Passing::Position => {
                 let text = format!("`{name}` takes `{word}` by position only");
@@ -429,7 +394,8 @@ impl FnCx<'_, '_> {
             }
             Some(at) => Ok(at),
             None => {
-                let known: Vec<String> = params.iter().map(|param| param.0.to_string()).collect();
+                let known = params.iter().filter(|p| takes(p)).map(|param| param.0.to_string());
+                let known: Vec<String> = known.collect();
                 let near = near(word, &known, (4, 5));
                 let fix = near.map(|near| Fix::help(format!("did you mean `{near}`?")));
                 let text = format!("`{name}` has no parameter `{word}`");

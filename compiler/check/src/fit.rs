@@ -246,6 +246,7 @@ impl FnCx<'_, '_> {
         &mut self,
         (name, made): (&str, &[ExprId]),
         args: &[Type],
+        is_told: bool,
     ) -> Checked<Vec<ExprId>> {
         let mut given = Vec::new();
         for (at, (made, arg)) in made.iter().zip(args).enumerate() {
@@ -263,7 +264,10 @@ impl FnCx<'_, '_> {
                 ("set", _) => "set items",
                 _ => "list elements",
             };
-            let text = format!("{what} must share one type, got {arg} and {got}");
+            let text = match is_told {
+                true => format!("the {what} here must be {arg}, got {got}"),
+                false => format!("{what} must share one type, got {arg} and {got}"),
+            };
             return self.fail(Code::MismatchedTypes, span, text);
         }
         Ok(given)

@@ -3,5 +3,6 @@ error[unresolved-attribute]: `ValueError` has no field `__traceback__`
   |
 5 |         print(e.__traceback__)
   |               ^^^^^^^^^^^^^^^
+  = help: an exception keeps no traceback: the one that nothing catches prints where it was raised
 
 1 error

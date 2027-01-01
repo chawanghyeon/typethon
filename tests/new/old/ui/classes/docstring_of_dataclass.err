@@ -3,5 +3,6 @@ error[unresolved-attribute]: `Size` has no attribute `__doc__`
    |
 11 |     print(Size.__doc__)
    |           ^^^^^^^^^^^^
+   = help: a docstring is not kept: write the text in a class constant
 
 1 error

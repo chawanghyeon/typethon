@@ -1,8 +1,8 @@
-error[borrow-conflict]: cannot change `d` while looping over it
+error[borrow-conflict]: cannot change `d` while this statement, or a `with` around it, still uses it
   --> dict_entry_changed_in_index.py:11:10
    |
 11 |     d[3][wipe(d)] = 9
    |          ^^^^^^^
-   = help: make the changes after the loop, loop over a copy, or give a new value a name of its own
+   = help: make the change in a statement of its own, before the value is read or after it
 
 1 error

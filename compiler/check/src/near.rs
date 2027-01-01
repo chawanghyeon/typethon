@@ -82,6 +82,18 @@ pub(crate) fn near(name: &str, known: &[String], (times, parts): (usize, usize))
         .map(|(_, _, other)| other.clone())
 }
 
+pub(crate) fn not_kept(name: &str) -> Option<Fix> {
+    let text = match name {
+        "__traceback__" => {
+            "an exception keeps no traceback: the one that nothing catches prints where it was raised"
+        }
+        "__dict__" => "read the fields by their names, or make a dict of them with `dataclasses.asdict`",
+        "__doc__" => "a docstring is not kept: write the text in a class constant",
+        _ => return None,
+    };
+    Some(Fix::help(text))
+}
+
 impl World<'_> {
     pub(crate) fn last_word_as(&self, span: Span, old: &str, new: &str, told: String) -> Fix {
         let text = self.input.sources.text(span);
@@ -138,6 +150,9 @@ impl World<'_> {
     pub(crate) fn near_member(&self, of: &Type, name: &str, span: Span) -> Option<Fix> {
         if VIEWS.contains(&name) && self.args_as(of, "dict").is_some() {
             return Some(Fix::help("it is looped over, or made a `list(...)` or a `set(...)` first"));
+        }
+        if let Some(fix) = not_kept(name) {
+            return Some(fix);
         }
         let known = match of.class() {
             Some(class) => self.members_named(class),

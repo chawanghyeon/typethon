@@ -1,7 +1,8 @@
-error[unsupported-operator]: unsupported operand types bytes and int
+error[unsupported-operator]: `%` fills a `str`, and here `bytes` has no such operator
  --> bytes_percent.py:3:11
   |
 3 |     print(head % 3)
   |           ^^^^^^^^
+  = help: fill a text and encode it: `(text % value).encode()`
 
 1 error

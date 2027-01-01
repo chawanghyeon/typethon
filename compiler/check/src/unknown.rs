@@ -1,5 +1,5 @@
 use types::Type;
-use types::syntax::diagnostics::{Code, Edit, Fix, Span};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
 use types::syntax::{self as ast, Name};
 
 use crate::Checked;
@@ -69,12 +69,33 @@ impl FnCx<'_, '_> {
                     "annotate set[{held}] to change it in place, or build a new frozenset"
                 ))),
             )
-        } else if owners.is_empty() {
+        } else if let Some(text) = self.told_apart(of, name) {
+            (text, self.world.near_member(of, name, span))
+        } else if owners.is_empty() || self.is_own_object(of) {
             (format!("unknown method `{name}`"), self.world.near_member(of, name, span))
         } else {
             (format!("`{name}` needs a {}, got {of}", owners.join(" or ")), None)
         };
         self.fail_near(Code::UnresolvedAttribute, span, text, fix)
+    }
+
+    fn is_own_object(&self, of: &Type) -> bool {
+        of.class()
+            .is_some_and(|class| self.world.class_decls[self.world.infos[large(class.0)].decl].unit == 0)
+    }
+
+    fn told_apart(&self, of: &Type, name: &Name) -> Option<String> {
+        let is_iterator = self.world.iterated(of).is_some() || self.world.waited_items(of).is_some();
+        let text = match &**name {
+            "send" | "asend" | "throw" | "athrow" if is_iterator => {
+                format!("`{name}` hands something to a generator, and here a generator only gives values")
+            }
+            "keys" | "values" | "items" if self.world.args_as(of, "dict").is_some() => {
+                format!("the view that `.{name}()` gives is read where it stands, and not kept as a value")
+            }
+            _ => return None,
+        };
+        Some(text)
     }
 
     pub(crate) fn fail_near<T>(

@@ -2,7 +2,7 @@ from typing import Self
 
 from typethon import inout
 
-__all__ = ["UnicodeDecodeError", "UnicodeEncodeError", "bytes"]
+__all__ = ["UnicodeDecodeError", "UnicodeEncodeError", "UnicodeTranslateError", "bytes"]
 
 
 def bytes_first(whole: str, part: str, start: int, stop: int) -> int: ...
@@ -583,6 +583,23 @@ class UnicodeEncodeError(UnicodeError):
             place = f"character {escaped_letter(ord(object[start]), True)} in position {start}"
         super().__init__(f"'{encoding}' codec can't encode {place}: {reason}")
         self.encoding = encoding
+        self.object = object
+        self.start = start
+        self.end = end
+        self.reason = reason
+
+
+class UnicodeTranslateError(UnicodeError):
+    object: str
+    start: int
+    end: int
+    reason: str
+
+    def __init__(self, object: str, start: int, end: int, reason: str) -> None:
+        place = f"characters in position {start}-{end - 1}"
+        if end == start + 1:
+            place = f"character {escaped_letter(ord(object[start]), True)} in position {start}"
+        super().__init__(f"can't translate {place}: {reason}")
         self.object = object
         self.start = start
         self.end = end

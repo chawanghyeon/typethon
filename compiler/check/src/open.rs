@@ -29,8 +29,17 @@ impl World<'_> {
     fn joined_rows(&self, one: &Type, other: &Type) -> Option<Type> {
         match (one, other) {
             (Type::Tuple(_), Type::Tuple(_)) => self.joined_parts(one, other),
+            (Type::None, of) | (of, Type::None) if *of != Type::None && !self.is_open_type(of) => {
+                Some(Type::union([of.clone(), Type::None]))
+            }
             _ => (one == other).then(|| one.clone()),
         }
+    }
+
+    fn is_apart(&self, known: &[Type], new: &[Type]) -> bool {
+        let is_settled = |of: &&Type| !of.is_unknown() && !self.is_open_type(of);
+        known.iter().all(|one| is_settled(&one))
+            && known.iter().zip(new).any(|(one, other)| !self.fits(one, other))
     }
 
     fn joined_parts(&self, one: &Type, other: &Type) -> Option<Type> {
@@ -283,6 +292,7 @@ impl FnCx<'_, '_> {
             return true;
         }
         let known = self.told_before(made).filter(|known| self.learned && known.len() == args.len());
+        let is_apart = known.as_ref().is_some_and(|known| self.world.is_apart(known, &args));
         let joined = known.and_then(|known| {
             known
                 .iter()
@@ -290,6 +300,9 @@ impl FnCx<'_, '_> {
                 .map(|(one, other)| self.world.joined_rows(one, other))
                 .collect::<Option<_>>()
         });
+        if joined.is_none() && is_apart {
+            return true;
+        }
         let kind = joined.map_or(kind, |args| self.world.class_type(decl, args));
         self.learn_from(made, &kind)
     }

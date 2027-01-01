@@ -84,7 +84,7 @@ impl FnCx<'_, '_> {
                 let (left, right) = (self.widened(left, &wanted), self.widened(right, &wanted));
                 self.library(name, vec![left, right], span)
             }
-            None => self.not_combined(left, right, span),
+            None => self.not_combined(op, (left, right), span),
         }
     }
 
@@ -128,11 +128,16 @@ impl FnCx<'_, '_> {
         Ok(self.fitted(left, &row))
     }
 
-    fn not_combined<T>(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<T> {
+    fn not_combined<T>(&mut self, op: Binary, (left, right): (ExprId, ExprId), span: Span) -> Checked<T> {
         if let Some(held) = [left, right].into_iter().find(|held| self.maybe_none(*held).is_some()) {
             return self.is_none_here(held, span);
         }
         let (a, b) = (self.of(left), self.of(right));
+        if op == Binary::Mod && a.to_string() == "bytes" {
+            let text = "`%` fills a `str`, and here `bytes` has no such operator";
+            let help = Fix::help("fill a text and encode it: `(text % value).encode()`");
+            return self.fail_with(Code::UnsupportedOperator, span, text, help);
+        }
         if a == b {
             return self.fail(Code::UnsupportedOperator, span, format!("unsupported operator for {a}"));
         }

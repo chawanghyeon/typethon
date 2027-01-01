@@ -22,7 +22,7 @@ impl<'a> FnCx<'_, 'a> {
                 if let Some(nested) = self.nested_named(name) {
                     return self.aim_inside(&nested, None, span).map(Some);
                 }
-                if self.is_variable(name) { Ok(None) } else { self.aim_name(name, span) }
+                if self.is_variable(name) { Ok(None) } else { self.aim_name(name, given, span) }
             }
             Ast::Attribute(of, name) => self.aim_method(*of, name, span),
             _ => Ok(None),
@@ -35,10 +35,14 @@ impl<'a> FnCx<'_, 'a> {
         Ok(Aim { target: Target::Function(func), front })
     }
 
-    fn aim_name(&mut self, name: &Name, span: Span) -> Checked<Option<Aim>> {
+    fn aim_name(&mut self, name: &Name, given: Option<&FuncType>, span: Span) -> Checked<Option<Aim>> {
         let target = match self.world.bound(self.scope.unit, name) {
             Some((unit, Bound::Function(at))) => {
                 if self.world.is_generic(unit, self.world.units[unit].found.functions[at].0) {
+                    if let Some(args) = given.and_then(|given| self.world.told_by_place((unit, at), given)) {
+                        let func = self.world.instance(unit, at, args)?;
+                        return Ok(Some(Aim { target: Target::Function(func), front: Vec::new() }));
+                    }
                     let text = format!(
                         "`{name}` is generic, so typethon compiles a copy only for the types a call passes"
                     );

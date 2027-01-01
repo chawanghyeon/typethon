@@ -1,9 +1,9 @@
-error[borrow-conflict]: cannot change `self` while looping over it
+error[borrow-conflict]: cannot change `self` while this statement, or a `with` around it, still uses it
   --> list_replaced_by_its_index.py:15:24
    |
 15 |         return self.xs[self.replaced()]
    |                        ^^^^^^^^^^^^^^^
-   = help: make the changes after the loop, loop over a copy, or give a new value a name of its own
+   = help: make the change in a statement of its own, before the value is read or after it
 
 error[borrow-conflict]: cannot change `rows` while `row` borrows it
   --> list_replaced_by_its_index.py:21:9

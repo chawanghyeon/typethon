@@ -367,6 +367,11 @@ impl FnCx<'_, '_> {
         if !self.world.classes[protocol].is_protocol {
             return None;
         }
+        if self.world.func_type(got).is_some() {
+            let text = format!("only an object fits the protocol `{wanted}`, and this is a function");
+            let help = Fix::help(format!("write `{got}` as the type of the place, in place of `{wanted}`"));
+            return self.fail_with::<()>(Code::InvalidArgumentType, span, text, help).err();
+        }
         let lacks = self.world.misfit(class, protocol)?;
         let text = format!("`{got}` does not fit the protocol `{wanted}`: {lacks}");
         self.fail::<()>(Code::InvalidArgumentType, span, text).err()

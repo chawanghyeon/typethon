@@ -1,0 +1,29 @@
+error[borrow-conflict]: cannot change `d` while this statement, or a `with` around it, still uses it
+  --> lookup_receiver_changed.py:31:24
+   |
+31 |     found = d["a"].get(drop(d))
+   |                        ^^^^^^^
+   = help: make the change in a statement of its own, before the value is read or after it
+
+error[borrow-conflict]: cannot change `d` while this statement, or a `with` around it, still uses it
+  --> lookup_receiver_changed.py:37:29
+   |
+37 |     found = d["a"].get("x", dropped(d))
+   |                             ^^^^^^^^^^
+   = help: make the change in a statement of its own, before the value is read or after it
+
+error[borrow-conflict]: this call changes the module-level `XS` while it is still borrowed here
+  --> lookup_receiver_changed.py:42:14
+   |
+42 |     print(XS[swap_in()])
+   |              ^^^^^^^^^
+   = help: copy what it needs of `XS` into a local first
+
+error[borrow-conflict]: this call changes the module-level `TABLE` while it is still borrowed here
+  --> lookup_receiver_changed.py:46:21
+   |
+46 |     print(TABLE.get(retable()))
+   |                     ^^^^^^^^^
+   = help: copy what it needs of `TABLE` into a local first
+
+4 errors

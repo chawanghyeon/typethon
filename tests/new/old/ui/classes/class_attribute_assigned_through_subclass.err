@@ -1,0 +1,15 @@
+error[invalid-assignment]: an assignment to `Loader.made` gives `Loader` a value of its own in CPython, beside the one it inherits
+  --> class_attribute_assigned_through_subclass.py:14:9
+   |
+14 |         Loader.made += 10
+   |         ^^^^^^^^^^^
+   = help: name the class that defines `made`, or write `made` in the body of `Loader` too
+
+error[invalid-assignment]: `made` is assigned through the first parameter of a class method, which in CPython gives the subclass it was called on a value of its own
+  --> class_attribute_assigned_through_subclass.py:19:9
+   |
+19 |         cls.made = 0
+   |         ^^^^^^^^
+   = help: name the class whose value changes: `Loader.made`
+
+2 errors

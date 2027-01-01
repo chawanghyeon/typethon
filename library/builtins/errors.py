@@ -10,18 +10,24 @@ __all__ = [
     "BlockingIOError",
     "BrokenPipeError",
     "BufferError",
+    "BytesWarning",
     "ChildProcessError",
     "ConnectionAbortedError",
     "ConnectionError",
     "ConnectionRefusedError",
     "ConnectionResetError",
+    "DeprecationWarning",
     "EOFError",
+    "EncodingWarning",
     "Exception",
     "FileExistsError",
     "FileNotFoundError",
     "FloatingPointError",
+    "FutureWarning",
     "GeneratorExit",
     "ImportError",
+    "ImportWarning",
+    "IndentationError",
     "IndexError",
     "InterruptedError",
     "IsADirectoryError",
@@ -29,22 +35,35 @@ __all__ = [
     "KeyboardInterrupt",
     "LookupError",
     "MemoryError",
+    "ModuleNotFoundError",
     "NameError",
     "NotADirectoryError",
     "NotImplementedError",
     "OSError",
     "OverflowError",
+    "PendingDeprecationWarning",
     "PermissionError",
     "ProcessLookupError",
     "RecursionError",
+    "ReferenceError",
+    "ResourceWarning",
     "RuntimeError",
+    "RuntimeWarning",
     "StopAsyncIteration",
     "StopIteration",
+    "SyntaxError",
+    "SyntaxWarning",
+    "SystemError",
     "SystemExit",
+    "TabError",
     "TimeoutError",
     "TypeError",
+    "UnboundLocalError",
     "UnicodeError",
+    "UnicodeWarning",
+    "UserWarning",
     "ValueError",
+    "Warning",
     "ZeroDivisionError",
     "exit",
     "quit",
@@ -412,3 +431,79 @@ def fail_no_member(shown: str, name: str) -> NoReturn:
 
 def fail_no_name(shown: str, name: str) -> NoReturn:
     raise KeyError(shown[1:-1])
+
+
+class ModuleNotFoundError(ImportError):
+    pass
+
+
+class UnboundLocalError(NameError):
+    pass
+
+
+class ReferenceError(Exception):
+    pass
+
+
+class SystemError(Exception):
+    pass
+
+
+class SyntaxError(Exception):
+    pass
+
+
+class IndentationError(SyntaxError):
+    pass
+
+
+class TabError(IndentationError):
+    pass
+
+
+class Warning(Exception):
+    pass
+
+
+class BytesWarning(Warning):
+    pass
+
+
+class DeprecationWarning(Warning):
+    pass
+
+
+class EncodingWarning(Warning):
+    pass
+
+
+class FutureWarning(Warning):
+    pass
+
+
+class ImportWarning(Warning):
+    pass
+
+
+class PendingDeprecationWarning(Warning):
+    pass
+
+
+class ResourceWarning(Warning):
+    pass
+
+
+class RuntimeWarning(Warning):
+    pass
+
+
+class SyntaxWarning(Warning):
+    pass
+
+
+class UnicodeWarning(Warning):
+    pass
+
+
+class UserWarning(Warning):
+    pass

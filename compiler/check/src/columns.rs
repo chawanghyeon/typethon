@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Span};
+use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
@@ -8,6 +8,15 @@ use crate::stores::Given;
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
+    pub(crate) fn no_rows_beside(&mut self, id: ast::ExprId) -> Checked<()> {
+        if !matches!(self.exprs[id].kind, Ast::Star(_)) {
+            return Ok(());
+        }
+        let text = "`*` beside another argument of `zip` makes tuples of a length that only the running program knows";
+        let help = Fix::help("join the rows first: `zip(*[first, *rows])` gives one list for each column");
+        self.fail_with(Code::InvalidCall, self.exprs[id].span, text, help)
+    }
+
     pub(crate) fn turned_rows(&mut self, rows: ast::ExprId, is_strict: bool, span: Span) -> Checked<Source> {
         let made = self.expr(rows)?;
         let made = self.even_rows(made, span)?;
@@ -42,7 +51,12 @@ impl FnCx<'_, '_> {
     }
 
     fn even_rows(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
-        let sides = self.item_of(made).and_then(|row| self.world.sides_of(&row));
+        let row = self.item_of(made);
+        let lent = row.as_ref().and_then(Type::lent).and_then(|row| self.item_in(row));
+        if lent.is_some_and(|of| self.world.classes.is_shared(&of)) {
+            return self.each_row(made, span, |cx, row| cx.part_of(row, "__copy__", Vec::new(), span));
+        }
+        let sides = row.and_then(|row| self.world.sides_of(&row));
         let Some(sides) = sides.filter(|all| all.windows(2).all(|two| two[0] == two[1])) else {
             return Ok(made);
         };

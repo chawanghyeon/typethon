@@ -26,7 +26,10 @@ impl<'a> FnCx<'_, 'a> {
                 }
                 let scope = self.scope.clone();
                 let kind = match iterator(self.world, &scope, *annotation) {
-                    Some(kind) => kind?,
+                    Some(kind) => {
+                        self.iterates = *value;
+                        kind?
+                    }
                     None => annotated(self.world, &scope, *annotation)?,
                 };
                 self.declare(*target, kind, *value)
@@ -157,6 +160,9 @@ impl<'a> FnCx<'_, 'a> {
             AstKind::Attribute(of, name) => {
                 if let Some(class) = exprs[*of].name().and_then(|own| self.own_class(own)) {
                     return self.set_through_class(class, name, span);
+                }
+                if let Some(class) = exprs[*of].name().filter(|own| !self.is_variable(own)) {
+                    self.not_through_subclass(class, name, span)?;
                 }
                 let made = self.expr(*of)?;
                 match self.field(made, name, span)? {

@@ -255,4 +255,49 @@ impl FnCx<'_, '_> {
         let args = self.world.args_as(&param.kind, "dict").ok_or(Failed)?.to_vec();
         self.filled(ast::Many::Dict, steps, args, span)
     }
+
+    pub(crate) fn packed(
+        &mut self,
+        param: &ParamType,
+        given: Vec<(ast::ExprId, Option<ExprId>)>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let of = self.world.many_of(&param.kind).ok_or(Failed)?;
+        let mut steps = Vec::new();
+        for (id, made) in given {
+            steps.push(match (&self.exprs[id].kind, made) {
+                (ast::ExprKind::Star(_), Some(made)) => {
+                    let source = self.object_source(made, span)?;
+                    self.step_of(source, span)
+                }
+                (_, Some(made)) => Step::of(made),
+                (ast::ExprKind::Star(all), _) => self.steps_over(*all, span)?,
+                _ => Step::of(self.packed_one(param, &of, id)?),
+            });
+        }
+        self.packed_steps(param, steps, span)
+    }
+
+    fn packed_one(&mut self, param: &ParamType, of: &Type, id: ast::ExprId) -> Checked<ExprId> {
+        let value = self.expected(id, Some(of))?;
+        let got = self.of(value);
+        if self.fitted(value, of).is_some() {
+            return Ok(value);
+        }
+        let text = format!("each argument of `*{}` must be {of}, got {got}", param.name);
+        self.fail(Code::InvalidArgumentType, self.exprs[id].span, text)
+    }
+
+    pub(crate) fn packed_steps(
+        &mut self,
+        param: &ParamType,
+        mut steps: Vec<Step>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let of = self.world.many_of(&param.kind).ok_or(Failed)?;
+        let (before, of) = self.lent_steps(&mut steps, param.mode, of);
+        let list = self.filled(ast::Many::List, steps, vec![of], span)?;
+        let made = self.many_from(list, span)?;
+        Ok(if before.is_empty() { made } else { self.blocked(before, made, span) })
+    }
 }

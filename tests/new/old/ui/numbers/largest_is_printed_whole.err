@@ -1,0 +1,22 @@
+error[invalid-argument-type]: `max` of int and float gives one or the other, which is no one type
+ --> largest_is_printed_whole.py:2:12
+  |
+2 |     best = max(least, max(columns))
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: give every value one type, as `2.0` in place of `2` beside a float
+
+error[invalid-argument-type]: `min` of int and float gives one or the other, which is no one type
+ --> largest_is_printed_whole.py:9:11
+  |
+9 |     print(min(2, 2.5), max(7, 0.5))
+  |           ^^^^^^^^^^^
+  = help: give every value one type, as `2.0` in place of `2` beside a float
+
+error[invalid-argument-type]: `max` of int and float gives one or the other, which is no one type
+ --> largest_is_printed_whole.py:9:24
+  |
+9 |     print(min(2, 2.5), max(7, 0.5))
+  |                        ^^^^^^^^^^^
+  = help: give every value one type, as `2.0` in place of `2` beside a float
+
+3 errors

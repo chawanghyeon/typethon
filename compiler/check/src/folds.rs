@@ -62,6 +62,7 @@ impl FnCx<'_, '_> {
             (Fold::Best, count) if count == 1 || has_words => self.best_of(name, call, span).map(Some),
             (Fold::Sorted, 1) => self.sorted(call, wanted, span).map(Some),
             (Fold::Made(how), 1) if !has_words => self.collected(*how, items, wanted, span).map(Some),
+            (Fold::Made(Many::Dict), 1) => self.dict_and_words((items, call), wanted, span),
             _ => Ok(None),
         }
     }
@@ -109,13 +110,37 @@ impl FnCx<'_, '_> {
     }
 
     fn dict_by_words(&mut self, call: &ast::Call, wanted: Option<&Type>, span: Span) -> Checked<ExprId> {
+        let rows = self.rows_by_words(call, span)?;
+        self.listed(Many::Dict, &rows, wanted, span)
+    }
+
+    fn dict_and_words(
+        &mut self,
+        (items, call): (ast::ExprId, &ast::Call),
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        if self.scope.unit > 0 {
+            return Ok(None);
+        }
+        let rows = self.rows_by_words(call, span)?;
+        if !self.is_table(items) {
+            let text = "`dict` takes words beside another dict, not beside pairs";
+            let help = Fix::help("write `{**dict(pairs), \"name\": value}`");
+            return self.fail_with(Code::InvalidCall, span, text, help);
+        }
+        let rows: Vec<_> = std::iter::once(vec![items]).chain(rows).collect();
+        self.listed(Many::Dict, &rows, wanted, span).map(Some)
+    }
+
+    fn rows_by_words(&mut self, call: &ast::Call, span: Span) -> Checked<Vec<Vec<ast::ExprId>>> {
         let row = |one: &ast::Keyword| one.word.map(|word| vec![word, one.value]);
         let Some(rows) = call.keywords.iter().map(row).collect::<Option<Vec<_>>>() else {
             let text = "`dict(name=value, **other)` stops in CPython where a name stands in both";
             let help = Fix::help("write the display `{\"name\": value, **other}`, where the later one wins");
             return self.fail_with(Code::InvalidCall, span, text, help);
         };
-        self.listed(Many::Dict, &rows, wanted, span)
+        Ok(rows)
     }
 
     fn made_frozen(&mut self, set: ExprId, span: Span) -> Checked<ExprId> {

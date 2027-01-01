@@ -1,5 +1,5 @@
 use types::syntax::diagnostics::{Span, large};
-use types::syntax::{self as ast, ExprKind as Ast, Literal, StmtKind as AstStmt};
+use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, StmtKind as AstStmt};
 use types::{ExprId, ExprKind, FuncId, Handler, Hold, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
@@ -206,5 +206,31 @@ impl FnCx<'_, '_> {
         source.iterator = None;
         source.gives = Gives::One(self.expr(made)?);
         Ok(source)
+    }
+
+    fn answer_of(&mut self, func: ast::ExprId, span: Span) -> Checked<ExprId> {
+        let exprs = self.exprs;
+        if let Ast::Lambda(of) = &exprs[func].kind
+            && let ([], [ast::Stmt { kind: AstStmt::Return(Some(value)), .. }]) =
+                (&of.params[..], &of.body[..])
+        {
+            return self.expr(*value);
+        }
+        self.call(&ast::Call { callee: func, args: Vec::new(), keywords: Vec::new() }, None, span)
+    }
+
+    pub(crate) fn asked_until(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {
+        let [func, last] = call.args[..] else {
+            return self.miscounted("iter", call.args.len(), span);
+        };
+        let last = self.expr(last)?;
+        let (kept, last_read) = self.kept(last);
+        let made = self.answer_of(func, span)?;
+        let (more, read) = self.until_raised(made, "StopIteration", span)?;
+        let test = self.compared(Compare::NotEq, read, last_read, span)?;
+        let test = self.add(ExprKind::And(more, test), Type::Bool, span);
+        let some = self.of(read).without(|one| *one == Type::None);
+        let read = if self.of(last) == Type::None { self.seen_as(read, some) } else { read };
+        Ok(Source::new(vec![StmtKind::Set(kept, last)], test, Gives::One(read)))
     }
 }

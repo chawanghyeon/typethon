@@ -5,6 +5,7 @@ use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span, small};
 use types::syntax::{self as ast, ExprKind, Literal, Name, Passing};
 use types::{Constant, FuncId, Mode, ParamType, Start, Type};
 
+use crate::flow::each_expr;
 use crate::funcs::{Func, Scope};
 use crate::withs::is_exit;
 use crate::world::World;
@@ -390,7 +391,10 @@ pub(crate) fn missing(world: &mut World) {
             let home = world.func(id).home.map(|home| format!("{}.", world.class_decls[home].decl.name));
             let name = format!("{}{}", home.unwrap_or_default(), world.func(id).name);
             let text = format!("function `{name}` needs a return annotation");
-            let fix = result_fix(world, decl.signature_end, &result);
+            let fix = match decl.is_async && world.has_yield(id) {
+                true => async_fix(world, id, decl.signature_end),
+                false => result_fix(world, decl.signature_end, &result),
+            };
             world.error_with(Code::MissingAnnotation, span, text, fix);
         }
     }
@@ -417,9 +421,25 @@ pub(crate) fn result_fix(world: &World, after: Span, result: &Type) -> Fix {
         Some((Type::Raw(gives), Type::None)) => format!("Iterator[{gives}]"),
         _ => result.to_string(),
     };
+    written_fix(world, after, &written)
+}
+
+fn written_fix(world: &World, after: Span, written: &str) -> Fix {
     let edit = Edit { span: after, text: format!(" -> {written}") };
-    let edits = [edit].into_iter().chain(world.type_imports(0, &written)).collect();
+    let edits = [edit].into_iter().chain(world.type_imports(0, written)).collect();
     Fix::safe(format!("write the type it returns: `-> {written}`"), edits)
+}
+
+fn async_fix(world: &World, id: FuncId, after: Span) -> Fix {
+    let (func, exprs) = (world.func(id), &world.units[0].module.exprs);
+    let mut is_bare = is_lender(func, exprs);
+    each_expr(exprs, func.body, &mut |id| {
+        is_bare &= !matches!(exprs[id].kind, ast::ExprKind::Yield(Some(_)))
+    });
+    match is_bare {
+        true => written_fix(world, after, "AsyncIterator[None]"),
+        false => Fix::help("write the type it yields: `-> AsyncIterator[...]`"),
+    }
 }
 
 pub(crate) fn is_lender(func: &Func, exprs: &ast::Exprs) -> bool {

@@ -991,6 +991,7 @@ ui/classes/bases_inconsistent_order.py
 ui/classes/bases_unknown_second_base.py
 ui/classes/builtin_bases.py
 ui/classes/class_attribute_assigned_through_self.py
+ui/classes/class_attribute_assigned_through_subclass.py
 ui/classes/class_constant_assigned.py
 ui/classes/class_constant_duplicate.py
 ui/classes/class_constant_empty_tuple.py
@@ -1195,6 +1196,7 @@ ui/control/final_local.py
 ui/control/is_between_values.py
 ui/control/loop_pair_of_another_type.py
 ui/control/match_bool_pattern_on_int.py
+ui/control/match_builtin_pattern_arity.py
 ui/control/match_case_over_lines.py
 ui/control/match_not_exhaustive.py
 ui/control/match_pattern_type.py
@@ -1206,6 +1208,7 @@ ui/control/unassigned_after_empty_loop.py
 ui/control/undefined_name.py
 ui/control/unpack_wrong_count.py
 ui/control/walrus_maybe_unassigned.py
+ui/control/with_changes_what_it_reads.py
 ui/diagnostics/constructor_type_lost.py
 ui/diagnostics/enum_with_a_failed_method.py
 ui/diagnostics/error_beside_lending_return.py
@@ -1258,6 +1261,7 @@ ui/functions/argument_given_another_type.py
 ui/functions/async_for_source_assigned.py
 ui/functions/async_gather_exceptions.py
 ui/functions/async_gather_mixed.py
+ui/functions/async_generator_asend.py
 ui/functions/async_generator_not_looped.py
 ui/functions/async_generator_sync_for.py
 ui/functions/async_init.py
@@ -1336,6 +1340,7 @@ ui/functions/return_recursion_unsettled.py
 ui/functions/return_value_of_none_function.py
 ui/functions/returned_iterator_call.py
 ui/functions/shared_computed_default.py
+ui/functions/star_args_misused.py
 ui/functions/task_borrows_module_value.py
 ui/functions/task_changes_what_it_shares.py
 ui/functions/task_shares_closures.py
@@ -1383,6 +1388,7 @@ ui/modules/typing_names_refused.py
 ui/numbers/enumerate_start_float.py
 ui/numbers/float_sum_without_start.py
 ui/numbers/int_variable_takes_float.py
+ui/numbers/largest_is_printed_whole.py
 ui/numbers/pow_float_modulus.py
 ui/numbers/printed_parameter_divided.py
 ui/numbers/whole_number_handed_back.py
@@ -1449,6 +1455,7 @@ ui/ownership/finalized_not_copied.py
 ui/ownership/function_value_borrows.py
 ui/ownership/generic_bound_moves.py
 ui/ownership/generic_moves.py
+ui/ownership/init_function_reads_field_set_later.py
 ui/ownership/inout_aliased_param.py
 ui/ownership/inout_passed_twice.py
 ui/ownership/inout_while_looping.py
@@ -1469,6 +1476,7 @@ ui/ownership/lent_local_by_call.py
 ui/ownership/list_display_moves_owned.py
 ui/ownership/list_display_moves_owned_field.py
 ui/ownership/list_item_changed_in_index.py
+ui/ownership/lookup_receiver_changed.py
 ui/ownership/loop_appends_to_iterated_list.py
 ui/ownership/loop_over_changed.py
 ui/ownership/move_in_branch.py
@@ -1537,6 +1545,7 @@ ui/strings/bytes_mixed_with_str.py
 ui/strings/bytes_percent.py
 ui/strings/format_index.py
 ui/strings/fstring_list_field.py
+ui/strings/join_int_generator.py
 ui/strings/number_joined_to_a_text.py
 ui/strings/open_binary.py
 ui/strings/open_binary_text.py
@@ -1551,3 +1560,4 @@ ui/strings/print_file_separator.py
 ui/strings/split_arguments.py
 ui/strings/str_search_arguments.py
 ui/strings/string_slice_step_type.py
+ui/strings/translate_table.py

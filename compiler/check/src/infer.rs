@@ -146,6 +146,19 @@ impl Binding<'_> {
     }
 }
 
+impl World<'_> {
+    pub(crate) fn told_by_place(&self, (unit, at): (usize, usize), given: &FuncType) -> Option<Vec<Type>> {
+        let (decl, _) = self.units[unit].found.functions[at];
+        let vars = self.vars_of(unit, decl);
+        let mut binding = Binding { unit, found: vec![None; vars.len()], vars: &vars };
+        for (param, (_, kind)) in decl.params.iter().zip(&given.params) {
+            binding.bind(self, param.annotation?, kind);
+        }
+        let found: Vec<Type> = binding.found.into_iter().collect::<Option<_>>()?;
+        (!found.iter().any(Type::is_unknown)).then_some(found)
+    }
+}
+
 impl FnCx<'_, '_> {
     fn given_for(
         &mut self,
@@ -218,6 +231,7 @@ impl FnCx<'_, '_> {
         let mut args = Vec::new();
         for (name, found) in vars.iter().zip(binding.found) {
             let Some(found) = found else {
+                self.holds_no_items((unit, decl), (skipped, call), &made)?;
                 let shown = self.callee_shown(unit, &decl.name, call);
                 let text = format!("nothing here tells what `{name}` of `{shown}` is");
                 let fix = Fix::help("give the variable that takes the result its type");
@@ -226,6 +240,30 @@ impl FnCx<'_, '_> {
             args.push(found);
         }
         if args.iter().any(Type::is_unknown) { Err(Failed) } else { Ok((args, made)) }
+    }
+
+    fn holds_no_items(
+        &mut self,
+        (unit, decl): (usize, &ast::Function),
+        (skipped, call): (usize, &ast::Call),
+        made: &[Option<ExprId>],
+    ) -> Checked<()> {
+        let params = decl.params.iter().skip(skipped);
+        for ((param, id), value) in params.zip(&call.args).zip(made.iter().flatten()) {
+            let exprs = &self.world.units[unit].module.exprs;
+            let Some(Ast::Subscript(head, _)) = param.annotation.map(|id| &exprs[id].kind) else {
+                continue;
+            };
+            let head = exprs[*head].name().filter(|head| self.world.library_class(head).is_some());
+            let got = self.of(*value);
+            let is_plain = matches!(got, Type::Int | Type::Float | Type::Bool | Type::None | Type::Str);
+            if let Some(head) = head.filter(|_| is_plain) {
+                let shown = self.callee_shown(unit, &decl.name, call);
+                let text = format!("`{}` of `{shown}` must be a {head}, got {got}", param.name);
+                return self.fail(Code::InvalidArgumentType, self.exprs[*id].span, text);
+            }
+        }
+        Ok(())
     }
 
     fn callee_shown<'n>(&'n self, unit: usize, name: &'n str, call: &ast::Call) -> &'n str {

@@ -225,8 +225,13 @@ impl Moves<'_> {
 
     fn told_moved(&self, one: &Use) -> Diagnostic {
         let name = &self.body.locals[large(one.local.0)].name;
-        let told =
-            Diagnostic::new(Code::MovedValue, one.span, format!("`{name}` is used after it was moved"));
+        let signature = &self.program.signatures[large(self.body.id.0)];
+        let is_made = &**name == "self" && signature.name.ends_with("__init__") && one.span == signature.span;
+        let text = match is_made {
+            true => "`__init__` gives the new object away before it ends, and an object has one owner".into(),
+            false => format!("`{name}` is used after it was moved"),
+        };
+        let told = Diagnostic::new(Code::MovedValue, one.span, text);
         let is_own = |moved: &&Moved| moved.place.root == Root::Local(one.local);
         let Some(moved) = self.moves.iter().filter(is_own).find(|moved| self.reaches(moved, one)) else {
             return told;

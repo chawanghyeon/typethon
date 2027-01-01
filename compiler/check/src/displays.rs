@@ -315,8 +315,21 @@ impl FnCx<'_, '_> {
         if wanted.is_some() && self.is_empty_display(items) {
             return self.listed(how, &[], wanted, span);
         }
+        if how == Many::Dict && self.is_table(items) {
+            return self.listed(how, &[vec![items]], wanted, span);
+        }
         let step = self.steps_over(items, span)?;
         self.gathered(how, step, wanted, span)
+    }
+
+    pub(crate) fn is_table(&mut self, items: ast::ExprId) -> bool {
+        if matches!(self.exprs[items].kind, Ast::Many { .. }) || self.known_call(items).is_some() {
+            return matches!(self.exprs[items].kind, Ast::Many { how: Many::Dict, .. });
+        }
+        let errors = self.world.errors.len();
+        let of = self.expr(items).map(|made| self.of(made));
+        self.world.errors.truncate(errors);
+        of.is_ok_and(|of| self.world.args_as(&of, "dict").is_some())
     }
 
     pub(crate) fn gathered(
@@ -417,6 +430,7 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         let (name, adds) = library(how);
+        let is_told = !held.is_empty();
         let args = self.item_types(how, &steps, held, span)?;
         let decl = self.world.library_class(name).ok_or(Failed)?;
         let of = self.world.class_type(decl, args.clone());
@@ -429,7 +443,7 @@ impl FnCx<'_, '_> {
             let whole = self.whole_into(&step, out, (how, &of)).transpose()?;
             let given = match whole {
                 Some(whole) => vec![whole],
-                None => self.fitted_items((name, &step.made), &args)?,
+                None => self.fitted_items((name, &step.made), &args, is_told)?,
             };
             ready.push((step, given, whole.is_some()));
         }

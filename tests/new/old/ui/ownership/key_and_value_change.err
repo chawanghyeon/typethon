@@ -1,8 +1,8 @@
-error[borrow-conflict]: cannot change `self` while looping over it
+error[borrow-conflict]: cannot change `self` while this statement, or a `with` around it, still uses it
   --> key_and_value_change.py:13:22
    |
 13 |         self.grid[0][self.tick()] = self.tick()
    |                      ^^^^^^^^^^^
-   = help: make the changes after the loop, loop over a copy, or give a new value a name of its own
+   = help: make the change in a statement of its own, before the value is read or after it
 
 1 error

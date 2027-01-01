@@ -1,8 +1,8 @@
-error[borrow-conflict]: cannot change `xs` while looping over it
+error[borrow-conflict]: cannot change `xs` while this statement, or a `with` around it, still uses it
   --> augmented_target_in_list_changed.py:18:16
    |
 18 |     xs[0].n += bump(xs)
    |                ^^^^^^^^
-   = help: make the changes after the loop, loop over a copy, or give a new value a name of its own
+   = help: make the change in a statement of its own, before the value is read or after it
 
 1 error

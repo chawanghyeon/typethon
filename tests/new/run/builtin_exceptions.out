@@ -1,0 +1,6 @@
+DeprecationWarning old
+can't translate character '\xe9' in position 1: no
+can't translate characters in position 0-1: no
+UnboundLocalError('x')
+ModuleNotFoundError('x')
+TabError('t') t

@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot change `xs` while this statement, or a `with` around it, still uses it
+  --> with_changes_what_it_reads.py:14:9
+   |
+14 |         xs.append(n)
+   |         ^^^^^^^^^^^^
+   = help: make the change in a statement of its own, before the value is read or after it
+
+1 error

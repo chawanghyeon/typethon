@@ -39,7 +39,7 @@ impl FnCx<'_, '_> {
         self.changeable(made)?;
         let (local, out) = self.lent(made);
         let step = self.steps_over(*items, span)?;
-        let given = self.fitted_items((name, &step.made), &args)?;
+        let given = self.fitted_items((name, &step.made), &args, true)?;
         let added = StmtKind::Expr(self.send(add, out, given, span)?);
         let mut body = vec![StmtKind::Set(local, made)];
         body.extend(wrapped(step.around, vec![added], span));

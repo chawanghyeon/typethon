@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `asend` hands something to a generator, and here a generator only gives values
+  --> async_generator_asend.py:12:17
+   |
+12 |     print(await it.asend(None))
+   |                 ^^^^^^^^
+
+1 error

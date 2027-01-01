@@ -180,6 +180,10 @@ impl FnCx<'_, '_> {
         if matches!(kind, Type::Union(_)) && kind.members().contains(&Type::None) {
             return self.may_be_none(&format!("call `.{name}()`"), made, span);
         }
+        if let ("index" | "count", Some(sides)) = (&**name, self.world.sides_of(&kind)) {
+            let list = self.tuple_listed(made, &sides, span)?;
+            return self.sent_to(list, name, call, span);
+        }
         let is_known = |count: &usize| {
             let known =
                 kind.class().and_then(|class| self.world.find_method(class, &format!("{name}__{count}")));

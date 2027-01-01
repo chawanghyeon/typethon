@@ -1,0 +1,13 @@
+error[invalid-argument-type]: `table` of `str.maketrans` must be a dict, got str
+ --> translate_table.py:6:41
+  |
+6 |     print("abc".translate(str.maketrans("a")))
+  |                                         ^^^
+
+error[invalid-arguments]: `upper` takes 0 argument(s), got 1
+ --> translate_table.py:7:11
+  |
+7 |     print("abc".upper(str.maketrans("a", "b")))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

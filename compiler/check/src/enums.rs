@@ -278,7 +278,7 @@ impl<'a> FnCx<'_, 'a> {
         let what = if members.is_some() { "member" } else { "attribute" };
         let known: Vec<String> =
             members.iter().flat_map(|found| &found.all).map(|(name, _)| name.to_string()).collect();
-        let fix = self.world.near_fix(span, name, &known);
+        let fix = crate::near::not_kept(name).or_else(|| self.world.near_fix(span, name, &known));
         self.fail_near(Code::UnresolvedAttribute, span, format!("`{class}` has no {what} `{name}`"), fix)
     }
 

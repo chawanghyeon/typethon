@@ -279,6 +279,7 @@ impl FnCx<'_, '_> {
         let (mut before, mut gives) = (Vec::new(), Vec::new());
         let (mut test, mut after) = (None, Vec::new());
         for (at, id) in (0..).zip(&call.args) {
+            self.no_rows_beside(*id)?;
             let one = self.unsifted(*id)?;
             after.splice(0..0, one.after);
             before.extend(one.before);

@@ -218,6 +218,18 @@ impl FnCx<'_, '_> {
         self.fail_with(Code::InvalidAssignment, span, text, help)
     }
 
+    pub(crate) fn not_through_subclass(&mut self, own: &Name, name: &Name, span: Span) -> Checked<()> {
+        if !self.class_called(own).is_some_and(|class| self.has_constant(class, name)) {
+            return Ok(());
+        }
+        let text = format!(
+            "an assignment to `{own}.{name}` gives `{own}` a value of its own in CPython, beside the one it inherits"
+        );
+        let help =
+            format!("name the class that defines `{name}`, or write `{name}` in the body of `{own}` too");
+        self.fail_with(Code::InvalidAssignment, span, text, Fix::help(help))
+    }
+
     pub(crate) fn no_field_set<T>(&mut self, of: &Type, name: &Name, span: Span) -> Checked<T> {
         if of.class().is_some_and(|class| self.world.is_property(class, name)) {
             let text = format!("property `{name}` has no setter");

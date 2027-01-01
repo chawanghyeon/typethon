@@ -1,0 +1,13 @@
+error[invalid-pattern]: the pattern `int(...)` takes one pattern, for the whole value, and no names
+ --> match_builtin_pattern_arity.py:3:21
+  |
+3 |         case int(a, b):
+  |                     ^
+
+error[invalid-pattern]: the pattern `str(...)` takes one pattern, for the whole value, and no names
+  --> match_builtin_pattern_arity.py:11:24
+   |
+11 |         case str(upper="A"):
+   |                        ^^^
+
+2 errors

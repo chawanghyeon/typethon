@@ -328,8 +328,8 @@ impl FnCx<'_, '_> {
         for value in rest {
             let got = self.tree[*value].of.clone();
             if got != of {
-                let text = format!("`{name}` does not take {of} and {got}");
-                let fix = Fix::help("give every value one type");
+                let text = format!("`{name}` of {of} and {got} gives one or the other, which is no one type");
+                let fix = Fix::help("give every value one type, as `2.0` in place of `2` beside a float");
                 return self.fail_with(Code::InvalidArgumentType, span, text, fix);
             }
         }
