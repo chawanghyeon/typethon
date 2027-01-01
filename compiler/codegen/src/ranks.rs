@@ -47,8 +47,11 @@ impl FuncOut<'_, '_> {
                 match all.get(1) {
                     Some(next) if ranked(&all[0]) == WHOLE && ranked(next) != NONE => {
                         let next_place = self.item_in(of, place, 1);
+                        let is_later = self.line(&format!("icmp ne i64 {word}, 0"));
+                        let skipped = self.line(&format!("zext i1 {is_later} to i64"));
+                        let inner = self.line(&format!("sub i64 {word}, {skipped}"));
                         let (one, other) =
-                            (self.rank(&all[0], &first, "0"), self.rank(next, &next_place, "0"));
+                            (self.rank(&all[0], &first, "0"), self.rank(next, &next_place, &inner));
                         let is_first = self.line(&format!("icmp eq i64 {word}, 0"));
                         self.line(&format!("select i1 {is_first}, i64 {one}, i64 {other}"))
                     }

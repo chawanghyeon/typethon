@@ -326,36 +326,66 @@ class list[T]:
 
     @inner
     def sorted_order(self, reverse: bool) -> list[int]:
-        ranks: list[int] = list()
-        ranks.reserve(self.size * 3)
-        for at in range(self.size):
-            if raw_nan(self.items, at):
-                raise ValueError("a sort key is nan, which has no order")
-            ranks.append(raw_rank(self.items, at, 0))
-            ranks.append(raw_rank(self.items, at, 1))
-            ranks.append(at)
-        how = raw_ranked(self.items)
-        if how > 0:
-            sort_ranks(ranks.items, self.size, how == 3, reverse)
         order: list[int] = list()
         order.reserve(self.size)
         for at in range(self.size):
-            order.append(raw_at(ranks.items, at * 3 + 2))
-        start = 0
-        while how < 2 and start < self.size:
-            end = start + 1
-            while end < self.size and same_rank(ranks.items, start * 3, end * 3):
-                end += 1
-            if end - start > 1:
-                self.order_run(order, start, end, reverse)
-            start = end
+            if raw_nan(self.items, at):
+                raise ValueError("a sort key is nan, which has no order")
+            raw_put(order.items, at, at)
+        order.size = self.size
+        if raw_ranked(self.items) == 0:
+            self.order_run(order, 0, self.size, reverse)
+        else:
+            self.rank_run(order, (0, self.size), 0, reverse)
         return order
 
     @inner
+    def rank_run(self, order: inout[list[int]], run: tuple[int, int], word: int, reverse: bool) -> None:
+        first, last = run
+        count = last - first
+        ranks: Raw[int] = raw_new(max(count, 1) * 2)
+        for at in range(count):
+            item = raw_at(order.items, first + at)
+            raw_put(ranks, at * 2, raw_rank(self.items, item, word))
+            raw_put(ranks, at * 2 + 1, item)
+        sort_ranks(ranks, count, reverse)
+        for at in range(count):
+            raw_put(order.items, first + at, raw_at(ranks, at * 2 + 1))
+        how = raw_ranked(self.items)
+        may_tie = how == 1 or (how == 2 and word == 0)
+        start = 0
+        while may_tie and start < count:
+            end = start + 1
+            while end < count and raw_at(ranks, start * 2) == raw_at(ranks, end * 2):
+                end += 1
+            if end - start > 8 and word < 3:
+                self.rank_run(order, (first + start, first + end), word + 1, reverse)
+            elif end - start > 1:
+                self.order_run(order, first + start, first + end, reverse)
+            start = end
+        raw_free(ranks)
+
+    @inner
+    def is_after(self, one: int, other: int, reverse: bool) -> bool:
+        if reverse:
+            return raw_at(self.items, one) < raw_at(self.items, other)
+        return raw_at(self.items, other) < raw_at(self.items, one)
+
+    @inner
     def order_run(self, order: inout[list[int]], first: int, last: int, reverse: bool) -> None:
+        long = 8
+        for start in range(first, last, long):
+            for at in range(start + 1, min(start + long, last)):
+                item = raw_at(order.items, at)
+                to = at
+                while to > start and self.is_after(raw_at(order.items, to - 1), item, reverse):
+                    raw_put(order.items, to, raw_at(order.items, to - 1))
+                    to -= 1
+                raw_put(order.items, to, item)
+        if long >= last - first:
+            return
         spare: list[int] = list()
         spare.reserve(last - first)
-        long = 1
         while long < last - first:
             spare.size = 0
             start = first
@@ -374,9 +404,7 @@ class list[T]:
         while left < middle or right < end:
             takes_right = left == middle
             if left < middle and right < end:
-                one = raw_at(self.items, raw_at(order.items, left))
-                other = raw_at(self.items, raw_at(order.items, right))
-                takes_right = one < other if reverse else other < one
+                takes_right = self.is_after(raw_at(order.items, left), raw_at(order.items, right), reverse)
             if takes_right:
                 into.append(raw_at(order.items, right))
                 right += 1
@@ -428,10 +456,6 @@ class list[T]:
             if one < other if largest else other < one:
                 best = at
         return best if self.size > 0 else -1
-
-
-def same_rank(ranks: Raw[int], one: int, other: int) -> bool:
-    return raw_at(ranks, one) == raw_at(ranks, other) and raw_at(ranks, one + 1) == raw_at(ranks, other + 1)
 
 
 def slice_step(step: int | None) -> int:
