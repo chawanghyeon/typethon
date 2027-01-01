@@ -21,7 +21,7 @@ impl FnCx<'_, '_> {
         self.world.open_fields.iter().any(is_it).then(|| (owner, name.clone()))
     }
 
-    fn quiet_type(&mut self, id: ast::ExprId) -> Type {
+    pub(crate) fn quiet_type(&mut self, id: ast::ExprId) -> Type {
         let errors = self.world.errors.len();
         let made = self.expr(id);
         self.world.errors.truncate(errors);

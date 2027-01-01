@@ -4,7 +4,7 @@ use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
-use declare::name::names::classes;
+use declare::name::names::{classes, functions};
 
 impl FnCx<'_, '_> {
     pub(crate) fn deleted(&mut self, targets: &[ast::ExprId], span: Span) -> Checked<Vec<StmtKind>> {
@@ -47,6 +47,10 @@ impl FnCx<'_, '_> {
         key: ast::ExprId,
         (at, span): (Span, Span),
     ) -> Checked<StmtKind> {
+        if self.is_package(&self.of(made)) {
+            let key = self.package_key(key)?;
+            return self.library(functions::PACKAGE_DELETE, vec![made, key], span).map(StmtKind::Expr);
+        }
         if let (Ast::Slice(ends), Some(func)) = (&self.exprs[key].kind, self.method_of(made, "__delslice__"))
         {
             self.changeable(made)?;

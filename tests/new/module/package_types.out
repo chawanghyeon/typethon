@@ -7,3 +7,6 @@ TypeError expected bool, got numpy.int64
 TypeError expected int | str | None, got float
 '[(1, 2.5)]'
 TypeError expected tuple[int, int], got a tuple of 3 item(s)
+enter hides
+exit hides <class 'ValueError'> cannot reshape array of size 2 into shape (3,)
+TypeError expected int, got None

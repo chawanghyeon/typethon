@@ -45,6 +45,9 @@ impl<'a> FnCx<'_, 'a> {
         };
         let made = self.error_at(what, span)?;
         let of = self.of(made);
+        if self.is_package(&of) {
+            return Ok(vec![StmtKind::Raise(self.thrown_outside(made, cause, span)?)]);
+        }
         if !self.is_error(&of)? {
             let text = format!("`raise` takes an exception, got {of}");
             return self.fail(Code::InvalidRaise, span, text);
@@ -83,7 +86,7 @@ impl<'a> FnCx<'_, 'a> {
         Ok(made)
     }
 
-    fn error_at(&mut self, id: ast::ExprId, span: Span) -> Checked<ExprId> {
+    pub(super) fn error_at(&mut self, id: ast::ExprId, span: Span) -> Checked<ExprId> {
         let Some(decl) = self.class_at(id) else {
             let named = match &self.exprs[id].kind {
                 AstKind::Call(call) => call.callee,
@@ -140,15 +143,15 @@ impl<'a> FnCx<'_, 'a> {
             handlers.push(self.grouped(&tried.handlers, span));
             ways.push((self.reached, self.narrowed.clone()));
         }
-        for handler in tried.handlers.iter().filter(|_| !tried.is_group) {
-            self.reached = true;
-            self.narrowed.clone_from(&before);
-            handlers.push(self.handler(&tried.body, handler));
-            ways.push((self.reached, self.narrowed.clone()));
-        }
+        let plain = if tried.is_group {
+            Ok(Vec::new())
+        } else {
+            self.handlers((&tried.body, &tried.handlers), &before, &mut ways)
+        };
         self.meet(ways);
         let last = self.last_block(&tried.last, left);
-        let handlers = handlers.into_iter().collect::<Checked<Vec<Handler>>>()?;
+        let mut handlers = handlers.into_iter().collect::<Checked<Vec<Handler>>>()?;
+        handlers.extend(plain?);
         let kind = StmtKind::Try(body, handlers, other);
         let whole = if tried.handlers.is_empty() { kind_body(kind) } else { vec![Stmt { kind, span }] };
         if last.is_empty() {
@@ -181,7 +184,7 @@ impl<'a> FnCx<'_, 'a> {
         Ok(classes)
     }
 
-    fn handler(&mut self, tried: &[ast::Stmt], handler: &'a ast::Handler) -> Checked<Handler> {
+    pub(super) fn handler(&mut self, tried: &[ast::Stmt], handler: &'a ast::Handler) -> Checked<Handler> {
         let classes = self.classes_caught(handler)?;
         let of = match classes.as_slice() {
             [only] => *only,
@@ -200,11 +203,20 @@ impl<'a> FnCx<'_, 'a> {
     pub(crate) fn handles(&mut self, handler: &'a ast::Handler, caught: LocalId) -> Checked<Vec<Stmt>> {
         let named = self.named_apart(handler, caught);
         let held = named.as_ref().map_or(caught, |(local, _)| *local);
+        let first = named.map(|(_, kind)| Stmt { kind, span: handler.span });
+        self.handled((handler, caught), (held, first.into_iter().collect()))
+    }
+
+    pub(super) fn handled(
+        &mut self,
+        (handler, caught): (&'a ast::Handler, LocalId),
+        (held, before): (LocalId, Vec<Stmt>),
+    ) -> Checked<Vec<Stmt>> {
         let outer = handler.name.as_ref().and_then(|name| self.names.insert(name.clone(), held));
         let outer = outer.filter(|outer| large(outer.0) >= self.modes.len() || !self.is_borrowed(*outer));
         self.caught.push(caught);
         let gone = outer.map(|outer| Stmt { kind: StmtKind::Delete(outer), span: handler.span });
-        let first = gone.into_iter().chain(named.map(|(_, kind)| Stmt { kind, span: handler.span }));
+        let first = gone.into_iter().chain(before);
         let body: Vec<Stmt> = first.chain(self.block(&handler.body)).collect();
         self.caught.pop();
         let body = self.chained((caught, body), &handler.body, handler.span)?;
@@ -238,7 +250,7 @@ impl<'a> FnCx<'_, 'a> {
         Some((named, StmtKind::Set(named, read)))
     }
 
-    fn named_error(&mut self, id: ast::ExprId) -> Checked<ClassId> {
+    pub(super) fn named_error(&mut self, id: ast::ExprId) -> Checked<ClassId> {
         let span = self.exprs[id].span;
         if let Some(decl) = self.class_at(id) {
             let class = self.world.class(decl, Vec::new());

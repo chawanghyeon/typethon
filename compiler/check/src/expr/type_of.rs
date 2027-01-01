@@ -28,6 +28,11 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<Option<ExprId>> {
         let made = self.expr(value)?;
+        if self.is_package(&self.of(made)) {
+            let op = self.literal_int(10, span);
+            let class = self.library(functions::PACKAGE_ONE, vec![op, made], span)?;
+            return self.package_attribute(class, name, span).map(Some);
+        }
         if matches!(&**name, "__name__" | "__qualname__") {
             if self.spot(made).is_some() {
                 return self.type_name(made, span).map(Some);
@@ -98,6 +103,9 @@ impl FnCx<'_, '_> {
             };
             return Ok(self.text_literal(&name, span));
         };
+        if self.scope.in_program() && !self.world.input.is_program && self.is_error(&of)? {
+            return self.library(functions::ERROR_NAME, vec![made], span);
+        }
         if self.exact_class(made).is_some() {
             let decl = self.world.infos[large(class.0)].decl;
             let name = self.world.class_decls[decl].decl.own_name();

@@ -1,3 +1,6 @@
+import sys
+
+sys.path.append("tests/packages")
 import package_types
 
 
@@ -15,3 +18,4 @@ for n in range(4):
     tried(package_types.maybe, n)
 tried(package_types.rows)
 tried(package_types.parts)
+tried(package_types.swallowed)

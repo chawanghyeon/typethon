@@ -314,9 +314,15 @@ impl FnCx<'_, '_> {
         Ok((made, self.of(made)))
     }
 
+    fn widens_into(&self, narrow: &Type, wide: &Type) -> bool {
+        self.world.fits(narrow, wide)
+            || self.world.loosens(narrow, wide)
+            || self.is_package(wide) && self.goes_out(narrow)
+    }
+
     pub(crate) fn one_type(&mut self, one: &Type, other: &Type, span: Span) -> Checked<Type> {
         for (narrow, wide) in [(one, other), (other, one)] {
-            if self.world.fits(narrow, wide) || self.world.loosens(narrow, wide) {
+            if self.widens_into(narrow, wide) {
                 return Ok(wide.clone());
             }
         }

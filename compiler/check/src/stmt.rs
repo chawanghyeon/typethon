@@ -14,6 +14,7 @@ pub(crate) mod narrow;
 pub(crate) mod never;
 pub(crate) mod open;
 pub(crate) mod opened;
+pub(crate) mod outside;
 pub(crate) mod paired;
 pub(crate) mod running;
 pub(crate) mod sources;

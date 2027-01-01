@@ -74,8 +74,9 @@ def origin_end(at: int) -> int: ...
 
 
 class Origin:
-    def __init__(self, at: int) -> None:
+    def __init__(self, at: int, name: str) -> None:
         self.at: int = at
+        self.name: str = name
 
     @inner
     def __del__(self: inout[Self]) -> None:
@@ -84,7 +85,7 @@ class Origin:
 
 
 def no_origin() -> Origin:
-    return Origin(0)
+    return Origin(0, "")
 
 
 class BaseException:
@@ -131,7 +132,11 @@ class BaseException:
 
     def __repr__(self) -> str:
         shown = self.__shown_args()
-        return raw_name(self) + (shown[:-2] + ")" if shown.endswith(",)") else shown)
+        return error_name(self) + (shown[:-2] + ")" if shown.endswith(",)") else shown)
+
+
+def error_name(error: BaseException) -> str:
+    return error._BaseException__origin.name or type(error).__name__
 
 
 def last_words(error: inout[BaseException]) -> None:

@@ -121,7 +121,31 @@ def py_raised() -> int: ...
 def py_error_class(error: int, at: int) -> str: ...
 
 
+def py_class_name(of: int) -> str: ...
+
+
 def py_error_text(error: int, is_args: bool) -> str: ...
+
+
+def py_named_error(name: str, text: str, quoted: str) -> int: ...
+
+
+def py_catches(error: int, classes: int) -> int: ...
+
+
+def py_thrown(of: int, cause: int) -> int: ...
+
+
+def py_enter(of: int, waits: bool) -> int: ...
+
+
+def py_exit(of: int, error: int, waits: bool) -> int: ...
+
+
+def py_is_a(of: int, classes: int) -> int: ...
+
+
+def py_find(of: int, name: int) -> int: ...
 
 
 def error_named(name: str) -> BaseException | None:
@@ -252,8 +276,7 @@ def error_named(name: str) -> BaseException | None:
             return None
 
 
-def raise_package() -> NoReturn:
-    origin = py_raised()
+def error_from(origin: int) -> BaseException:
     at = 0
     error = error_named(py_error_class(origin, at))
     while error is None:
@@ -261,14 +284,40 @@ def raise_package() -> NoReturn:
         error = error_named(py_error_class(origin, at))
     error._BaseException__text = py_error_text(origin, False)
     error._BaseException__quoted = py_error_text(origin, True)
-    error._BaseException__origin = Origin(origin)
-    raise error
+    error._BaseException__origin = Origin(origin, py_class_name(origin))
+    return error
+
+
+def raise_package() -> NoReturn:
+    raise error_from(py_raised())
 
 
 def package(at: int) -> PackageObject:
     if at == 0:
         raise_package()
     return PackageObject(at)
+
+
+def package_error(error: BaseException) -> PackageObject:
+    origin = error._BaseException__origin.at
+    if origin != 0:
+        return PackageObject(py_share(origin))
+    quoted = error._BaseException__quoted
+    return package(py_named_error(type(error).__name__, error._BaseException__text, "" if quoted is None else quoted))
+
+
+def package_catches(error: BaseException, classes: PackageObject) -> bool:
+    return package_done(py_catches(package_error(error).at, classes.at)) != 0
+
+
+def package_thrown(of: PackageObject) -> BaseException:
+    made = package(py_thrown(of.at, 0))
+    return error_from(py_share(made.at))
+
+
+def package_thrown_from(of: PackageObject, cause: PackageObject) -> BaseException:
+    made = package(py_thrown(of.at, cause.at))
+    return error_from(py_share(made.at))
 
 
 def package_done(answer: int) -> int:
@@ -292,6 +341,14 @@ class PackageObject:
 
     def __getitem__(self, key: PackageObject) -> PackageObject:
         return package(py_item(self.at, key.at))
+
+    def __enter__(self) -> PackageObject:
+        return package(py_enter(self.at, False))
+
+    def __exit__(self, error: BaseException | None, same: BaseException | None, trace: BaseException | None) -> bool:
+        if error is None:
+            return bool(package(py_exit(self.at, 0, False)))
+        return bool(package(py_exit(self.at, package_error(error).at, False)))
 
     def __len__(self) -> int:
         return package_done(py_size(self.at))
@@ -362,6 +419,23 @@ def package_call(of: PackageObject, args: list[PackageObject], names: str) -> Pa
 
 def package_call_spread(of: PackageObject, args: list[PackageObject], names: str) -> PackageObject:
     return package(py_call_spread(of.at, args.items, args.size, names))
+
+
+def package_is_a(of: PackageObject, classes: PackageObject) -> bool:
+    return package_done(py_is_a(of.at, classes.at)) != 0
+
+
+def package_has(of: PackageObject, name: PackageObject) -> bool:
+    found = py_find(of.at, name.at)
+    if found == -1:
+        return False
+    package(found)
+    return True
+
+
+def package_find(of: PackageObject, name: PackageObject, other: PackageObject) -> PackageObject:
+    found = py_find(of.at, name.at)
+    return other if found == -1 else package(found)
 
 
 def package_holds(item: PackageObject, of: PackageObject) -> bool:
@@ -450,6 +524,10 @@ def package_of_dict[K, V](given: dict[K, V]) -> PackageObject:
 
 def not_expected(of: PackageObject, wanted: str) -> NoReturn:
     raise TypeError(f"expected {wanted}, got {py_class(of.at)}")
+
+
+def nothing_given(wanted: str) -> NoReturn:
+    raise TypeError(f"expected {wanted}, got None")
 
 
 def none_of_package(of: PackageObject, wanted: str) -> None:

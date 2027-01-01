@@ -13,6 +13,9 @@ impl<'a> FnCx<'_, 'a> {
         by: ast::ExprId,
         span: Span,
     ) -> Checked<Vec<StmtKind>> {
+        if let Some(out) = self.changed_outside((to, op, by), span)? {
+            return Ok(out);
+        }
         if let AstKind::Subscript(of, at) = self.exprs[to].kind {
             if let AstKind::Slice(_) = self.exprs[at].kind {
                 return self.changed_slice(self.exprs[to].span);

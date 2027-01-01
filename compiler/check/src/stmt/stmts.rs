@@ -72,7 +72,7 @@ impl<'a> FnCx<'_, 'a> {
             Ast::Assert(test, message) => self.asserted(*test, *message),
             Ast::Match(subject, cases) => self.matched(*subject, cases, stmt.span),
             Ast::With { items, body, is_async } => Ok(self
-                .within((items, body, *is_async), stmt.span)?
+                .with((items, body, *is_async), stmt.span)?
                 .into_iter()
                 .map(|stmt| stmt.kind)
                 .collect()),

@@ -54,6 +54,17 @@ pub(crate) fn nothing() -> Object {
     unsafe { py::Py_BuildValue(c"".as_ptr()) }
 }
 
+pub(crate) fn given(of: Object) -> Object {
+    unsafe { py::Py_IncRef(of) };
+    of
+}
+
+pub(crate) fn wrong(class: Object, text: &str) -> Object {
+    let text = named(Text { start: text.as_ptr(), long: text.len() });
+    unsafe { py::PyErr_SetObject(class, text.0) };
+    std::ptr::null_mut()
+}
+
 pub(crate) fn attribute(of: Object, name: &str) -> Owned {
     let name = CString::new(name).unwrap_or_default();
     unsafe { Owned(py::PyObject_GetAttrString(of, name.as_ptr())) }
@@ -109,9 +120,7 @@ unsafe extern "C" fn tt_py_part(state: *mut State, home: Object, start: *const u
         let file = said(&attribute(home, "__file__"));
         let file = if file.is_empty() { "unknown location".to_owned() } else { file };
         let text = format!("cannot import name '{}' from '{module}' ({file})", name.read());
-        let text = named(Text { start: text.as_ptr(), long: text.len() });
-        py::PyErr_SetObject(py::PyExc_ImportError, text.0);
-        std::ptr::null_mut()
+        wrong(py::PyExc_ImportError, &text)
     })
 }
 
@@ -211,8 +220,7 @@ unsafe fn put_once(table: Object, name: Object, value: Object) -> bool {
         }
         if py::PyErr_Occurred().is_null() {
             let text = format!("got multiple values for keyword argument '{}'", shown_or(name.0, "?"));
-            let text = named(Text { start: text.as_ptr(), long: text.len() });
-            py::PyErr_SetObject(py::PyExc_TypeError, text.0);
+            wrong(py::PyExc_TypeError, &text);
         }
         false
     }
@@ -270,6 +278,7 @@ unsafe extern "C" fn tt_py_one(state: *mut State, op: i64, of: Object) -> Object
             7 => py::PyObject_Repr(of),
             8 => py::PyObject_GetIter(of),
             9 => py::PyNumber_Index(of),
+            10 => given(py::class_of(of)),
             _ => py::PySequence_Tuple(of),
         }
     })
@@ -296,6 +305,23 @@ unsafe extern "C" fn tt_py_size(state: *mut State, of: Object) -> i64 {
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_is_a(state: *mut State, of: Object, class: Object) -> i64 {
+    ran(state, || i64::from(unsafe { py::PyObject_IsInstance(of, class) }))
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_find(state: *mut State, of: Object, name: Object) -> i64 {
+    ran(state, || unsafe {
+        let found = py::PyObject_GetAttr(of, name);
+        if !found.is_null() || py::PyErr_ExceptionMatches(py::PyExc_AttributeError) == 0 {
+            return found as i64;
+        }
+        py::PyErr_Clear();
+        ENDED
+    })
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn tt_py_next(state: *mut State, of: Object) -> i64 {
     ran(state, || unsafe {
         let item = py::PyIter_Next(of);
@@ -310,8 +336,7 @@ unsafe extern "C" fn tt_py_format(state: *mut State, of: Object, start: *const u
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_py_share(_: *mut State, of: Object) -> Object {
-    unsafe { py::Py_IncRef(of) };
-    of
+    given(of)
 }
 
 #[unsafe(no_mangle)]

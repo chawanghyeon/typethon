@@ -104,6 +104,9 @@ unsafe extern "C" {
     pub(crate) fn PyErr_Restore(class: Object, value: Object, trace: Object);
     pub(crate) fn PyException_SetTraceback(of: Object, trace: Object) -> c_int;
     pub(crate) fn PyException_GetTraceback(of: Object) -> Object;
+    pub(crate) fn PyErr_GivenExceptionMatches(error: Object, classes: Object) -> c_int;
+    pub(crate) fn PyException_SetCause(of: Object, cause: Object);
+    pub(crate) fn PyObject_IsInstance(of: Object, class: Object) -> c_int;
     pub(crate) fn PyNumber_Negative(of: Object) -> Object;
     pub(crate) fn PyNumber_Positive(of: Object) -> Object;
     pub(crate) fn PyNumber_Invert(of: Object) -> Object;
@@ -139,6 +142,8 @@ unsafe extern "C" {
     pub(crate) static PyExc_AttributeError: Object;
     pub(crate) static PyExc_TypeError: Object;
     pub(crate) static PyExc_ImportError: Object;
+    pub(crate) static PyExc_BaseException: Object;
+    pub(crate) static mut PyType_Type: c_void;
     pub(crate) static mut PyList_Type: c_void;
     pub(crate) static mut PyTuple_Type: c_void;
     pub(crate) static mut PyDict_Type: c_void;

@@ -82,7 +82,7 @@ impl FnCx<'_, '_> {
         self.package_shown(made)
     }
 
-    fn goes_out(&self, of: &Type) -> bool {
+    pub(super) fn goes_out(&self, of: &Type) -> bool {
         match of {
             Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.goes_out(one)),
             Type::Lent(inner) | Type::To(inner) => self.goes_out(inner),
@@ -130,6 +130,12 @@ impl FnCx<'_, '_> {
         let kind = self.literal_int(TUPLE, span);
         let whole = self.library(functions::PACKAGE_OF_PARTS, vec![kind, list], span).ok()?;
         Some(self.blocked(vec![start], whole, span))
+    }
+
+    pub(crate) fn package_tuple(&mut self, parts: Vec<ExprId>, span: Span) -> Checked<ExprId> {
+        let list = self.packages_listed(parts.into_iter().map(Step::of).collect(), span)?;
+        let kind = self.literal_int(TUPLE, span);
+        self.library(functions::PACKAGE_OF_PARTS, vec![kind, list], span)
     }
 
     fn packages_listed(&mut self, steps: Vec<Step>, span: Span) -> Checked<ExprId> {
@@ -222,7 +228,7 @@ impl FnCx<'_, '_> {
         self.library(functions::PACKAGE_READ, vec![made, name], span)
     }
 
-    fn as_package(&mut self, made: ExprId) -> Checked<ExprId> {
+    pub(crate) fn as_package(&mut self, made: ExprId) -> Checked<ExprId> {
         if let Some(made) = self.package_from(made) {
             return Ok(made);
         }
@@ -234,7 +240,10 @@ impl FnCx<'_, '_> {
         self.fail_with(Code::InvalidArgumentType, span, text, help)
     }
 
-    fn package_given(&mut self, id: ast::ExprId) -> Checked<ExprId> {
+    pub(crate) fn package_given(&mut self, id: ast::ExprId) -> Checked<ExprId> {
+        if let Some(class) = self.python_class(id)? {
+            return Ok(class);
+        }
         let made = self.expr(id)?;
         let made = self.has_value(id, made)?;
         self.as_package(made)
@@ -315,12 +324,22 @@ impl FnCx<'_, '_> {
         self.library(functions::PACKAGE_COMPARE, vec![op, left, right], span)
     }
 
-    pub(super) fn package_sliced(
-        &mut self,
-        of: ExprId,
-        ends: &[Option<ast::ExprId>],
-        span: Span,
-    ) -> Checked<ExprId> {
+    pub(crate) fn package_key(&mut self, id: ast::ExprId) -> Checked<ExprId> {
+        let span = self.exprs[id].span;
+        match &self.exprs[id].kind {
+            Ast::Slice(ends) => self.package_slice(ends, span),
+            Ast::Tuple(all) => {
+                let mut parts = Vec::new();
+                for one in all {
+                    parts.push(self.package_key(*one)?);
+                }
+                self.package_tuple(parts, span)
+            }
+            _ => self.package_given(id),
+        }
+    }
+
+    fn package_slice(&mut self, ends: &[Option<ast::ExprId>], span: Span) -> Checked<ExprId> {
         let mut made = Vec::new();
         for end in ends {
             made.push(match end {
@@ -331,7 +350,6 @@ impl FnCx<'_, '_> {
         while made.len() < 3 {
             made.push(self.library(functions::PACKAGE_OF_NONE, Vec::new(), span)?);
         }
-        let slice = self.library(functions::PACKAGE_SLICE, made, span)?;
-        self.item_at(of, slice, span)
+        self.library(functions::PACKAGE_SLICE, made, span)
     }
 }

@@ -1,4 +1,5 @@
 import numpy as np
+import tinypkg
 
 
 def wrong() -> int:
@@ -26,3 +27,8 @@ def rows() -> str:
 def parts() -> str:
     both: tuple[int, int] = np.zeros((2, 3, 4)).shape
     return str(both)
+
+
+def swallowed() -> int:
+    with tinypkg.guard("hides", ValueError):
+        return int(np.array([1, 2]).reshape(3).sum())

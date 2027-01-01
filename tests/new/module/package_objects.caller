@@ -1,0 +1,11 @@
+import sys
+
+sys.path.append("tests/packages")
+import package_objects
+
+package_objects.main()
+for kind in range(6):
+    try:
+        package_objects.raises(kind)
+    except BaseException as error:
+        print(kind, type(error).__name__, error.args, repr(error.__cause__))

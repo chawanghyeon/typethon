@@ -57,6 +57,20 @@ impl FnCx<'_, '_> {
         if let Some(made) = self.world.new_type_named(self.scope.unit, name) {
             return self.made_new_type(made, call, span);
         }
+        self.by_name_bound((name, call), wanted, (place, span))
+    }
+
+    fn by_name_bound(
+        &mut self,
+        (name, call): (&Name, &ast::Call),
+        wanted: Option<&Type>,
+        (place, span): (Span, Span),
+    ) -> Checked<ExprId> {
+        if self.is_unhidden(name)
+            && let Some(made) = self.builtin_outside(name, call, span)?
+        {
+            return Ok(made);
+        }
         match self.world.bound(self.scope.unit, name) {
             None => self.known_builtin(name, call, wanted, (place, span)),
             Some(bound) => self.call_bound(bound, (name, call), wanted, span),

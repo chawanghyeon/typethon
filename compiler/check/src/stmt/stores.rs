@@ -185,6 +185,9 @@ impl<'a> FnCx<'_, 'a> {
 
     pub(crate) fn set(&mut self, target: ast::ExprId, given: &Given) -> Checked<Vec<StmtKind>> {
         let exprs = self.exprs;
+        if let Some(done) = self.set_outside(target, given.made)? {
+            return Ok(done);
+        }
         match &exprs[target].kind {
             AstKind::Tuple(all) | AstKind::List(all) => self.spread(all, given),
             AstKind::Name(name) if !self.globals.contains(name) => self.set_local(name, target, given),

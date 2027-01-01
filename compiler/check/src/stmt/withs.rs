@@ -21,6 +21,26 @@ struct Ends {
     caught: LocalId,
     passed: Vec<StmtKind>,
     swallows: bool,
+    is_outside: bool,
+}
+
+fn last_blocks(stmt: &ast::Stmt) -> Vec<&[ast::Stmt]> {
+    match &stmt.kind {
+        ast::StmtKind::With { body, .. } => vec![body],
+        ast::StmtKind::If { then, other, .. } => vec![then, other],
+        ast::StmtKind::Match(_, cases) => cases.iter().map(|case| &*case.body).collect(),
+        ast::StmtKind::Try(tried) if tried.last.is_empty() => {
+            let own = if tried.other.is_empty() { &tried.body } else { &tried.other };
+            tried.handlers.iter().map(|one| &*one.body).chain([&**own]).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn ends_with(body: &[ast::Stmt], span: Span) -> bool {
+    body.last().is_some_and(|last| {
+        last.span == span || last_blocks(last).into_iter().any(|block| ends_with(block, span))
+    })
 }
 
 fn placed(all: Vec<StmtKind>, span: Span) -> Vec<Stmt> {
@@ -28,7 +48,22 @@ fn placed(all: Vec<StmtKind>, span: Span) -> Vec<Stmt> {
 }
 
 impl<'a> FnCx<'_, 'a> {
-    pub(crate) fn within(&mut self, (items, body, is_async): Inside<'a>, span: Span) -> Checked<Vec<Stmt>> {
+    pub(super) fn with(&mut self, inside: Inside<'a>, span: Span) -> Checked<Vec<Stmt>> {
+        let outer = std::mem::replace(&mut self.may_hide, false);
+        let mut made = self.within(inside, span)?;
+        let may_hide = std::mem::replace(&mut self.may_hide, outer);
+        let result = self.world.func(self.id).result.clone().filter(|_| self.yields.is_none());
+        let wanted = result.filter(|of| !matches!(of, Type::None | Type::Unknown));
+        if let Some(wanted) = wanted.filter(|_| may_hide && self.reached && ends_with(self.body, span)) {
+            let wanted = self.text_literal(&wanted.to_string(), span);
+            let fails = self.library(functions::NOTHING_GIVEN, vec![wanted], span)?;
+            made.push(Stmt { kind: StmtKind::Expr(fails), span });
+            self.reached = false;
+        }
+        Ok(made)
+    }
+
+    fn within(&mut self, (items, body, is_async): Inside<'a>, span: Span) -> Checked<Vec<Stmt>> {
         let Some(((of, into), rest)) = items.split_first() else {
             return Ok(self.block(body));
         };
@@ -216,6 +251,7 @@ impl<'a> FnCx<'_, 'a> {
         let (first, error, again) = self.kept_error(caught, error, inside.2, span)?;
         let answer = self.exits(held, Some(error), inside.2, span)?;
         let swallows = !matches!(self.of(answer), Type::None);
+        let is_outside = self.is_package(&self.of(held.0));
         let mut failed = first;
         if swallows {
             let answer = self.truth(answer)?;
@@ -225,7 +261,7 @@ impl<'a> FnCx<'_, 'a> {
             failed.extend(again);
         }
         let passed = vec![StmtKind::Expr(self.exits(held, None, inside.2, span)?)];
-        self.ended(before, Ends { failed, caught, passed, swallows }, inside, span)
+        self.ended(before, Ends { failed, caught, passed, swallows, is_outside }, inside, span)
     }
 
     fn ended(
@@ -243,6 +279,7 @@ impl<'a> FnCx<'_, 'a> {
         let known = self.unguard();
         let body = body?;
         self.in_ways(left, Self::may_change);
+        self.may_hide |= ends.is_outside && !self.reached;
         if ends.swallows {
             self.meet(vec![(self.reached, self.narrowed.clone()), (true, known)]);
         }
@@ -287,7 +324,12 @@ impl<'a> FnCx<'_, 'a> {
         let (caught, error) = self.caught_error(span)?;
         let failed = vec![StmtKind::Expr(asked(self, functions::LEFT_BY, vec![error])?)];
         let passed = vec![StmtKind::Expr(asked(self, functions::LEFT, Vec::new())?)];
-        self.lent_until(local, before, Ends { failed, caught, passed, swallows: true }, inside)
+        self.lent_until(
+            local,
+            before,
+            Ends { failed, caught, passed, swallows: true, is_outside: false },
+            inside,
+        )
     }
 
     fn given_to(
@@ -341,7 +383,12 @@ impl<'a> FnCx<'_, 'a> {
         let last = self.send(step, read, Vec::new(), span)?;
         let last = self.waited_step(last, read, span)?;
         let passed = vec![StmtKind::Expr(self.library(functions::LEFT_WAIT, vec![last], span)?)];
-        self.lent_until(local, before, Ends { failed, caught, passed, swallows: true }, inside)
+        self.lent_until(
+            local,
+            before,
+            Ends { failed, caught, passed, swallows: true, is_outside: false },
+            inside,
+        )
     }
 
     pub(super) fn lends_out(&mut self, made: ExprId, span: Span) -> Vec<StmtKind> {

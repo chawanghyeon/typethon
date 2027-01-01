@@ -354,6 +354,10 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn item(&mut self, of: ExprId, at: ast::ExprId, span: Span) -> Checked<ExprId> {
+        if self.is_package(&self.of(of)) {
+            let key = self.package_key(at)?;
+            return self.item_at(of, key, span);
+        }
         if let ast::ExprKind::Slice(ends) = &self.exprs[at].kind {
             return self.sliced(of, ends, span);
         }
@@ -391,9 +395,6 @@ impl FnCx<'_, '_> {
     }
 
     fn sliced(&mut self, of: ExprId, ends: &[Option<ast::ExprId>], span: Span) -> Checked<ExprId> {
-        if self.is_package(&self.of(of)) {
-            return self.package_sliced(of, ends, span);
-        }
         let ends = self.slice_ends(ends, span)?;
         if self.of(of) == Type::Str {
             let given = std::iter::once(of).chain(ends).collect();
