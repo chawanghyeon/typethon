@@ -1,0 +1,6 @@
+bytearray(b'dcba')
+bytearray(b'dcba')
+bytearray(b'zyx') b'xyz'
+bytearray(b'A') b'q'
+bytearray(b'B') b'q'
+bytearray(b'daeh') b'head and tail'

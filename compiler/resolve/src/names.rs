@@ -23,8 +23,8 @@ pub struct ModuleValue {
     pub changes: bool,
 }
 
-const BUILT: [&str; 10] =
-    ["list", "dict", "set", "frozenset", "tuple", "int", "str", "float", "bool", "bytes"];
+const BUILT: [&str; 11] =
+    ["list", "dict", "set", "frozenset", "tuple", "int", "str", "float", "bool", "bytes", "bytearray"];
 
 #[derive(Debug, Clone)]
 pub enum Bound {

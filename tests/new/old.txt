@@ -923,6 +923,8 @@ run/programs/habits_inventory.py
 run/programs/habits_life.py
 run/programs/stack_vm.py
 run/programs/token_tree.py
+run/strings/bytearray_of_literal.py
+run/strings/bytearray_value_before_index.py
 run/strings/bytes_all_methods.py
 run/strings/bytes_basics.py
 run/strings/bytes_codecs.py
@@ -1265,6 +1267,7 @@ ui/functions/async_shared_element_awaited.py
 ui/functions/async_shared_object_stored.py
 ui/functions/async_wait_for_extra.py
 ui/functions/awaitable_outside_callable.py
+ui/functions/bytearray_result_left_out.py
 ui/functions/callable_contracts_broken.py
 ui/functions/checks_before_a_returned_iterator.py
 ui/functions/coroutine_lambda_reads_module_field.py
@@ -1521,6 +1524,8 @@ ui/ownership/view_source_changed.py
 ui/ownership/view_source_cleared.py
 ui/ownership/view_source_item_changed.py
 ui/ownership/view_stored_in_field.py
+ui/strings/bytearray_misused.py
+ui/strings/bytearray_wrong_types.py
 ui/strings/bytes_given_for_a_text.py
 ui/strings/bytes_item_assignment.py
 ui/strings/bytes_mixed_with_str.py

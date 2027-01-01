@@ -22,6 +22,9 @@ impl FnCx<'_, '_> {
         let ([items], true) = (call.args.as_slice(), call.keywords.is_empty() && self.scope.unit == 0) else {
             return Ok(None);
         };
+        if name == "extend" && self.is_bytearray(&self.of(made)) {
+            return self.bytes_added(made, *items, span);
+        }
         let Some(class) = self.of(made).class().filter(|_| self.is_stepped(call.callee, *items)) else {
             return Ok(None);
         };

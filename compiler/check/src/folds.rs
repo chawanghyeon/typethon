@@ -18,9 +18,10 @@ enum Fold {
     Fixed,
     Frozen,
     Bytes,
+    ByteArray,
 }
 
-const NAMED: [(&str, Fold); 12] = [
+const NAMED: [(&str, Fold); 13] = [
     ("any", Fold::Any(true)),
     ("all", Fold::Any(false)),
     ("sum", Fold::Sum),
@@ -31,6 +32,7 @@ const NAMED: [(&str, Fold); 12] = [
     ("tuple", Fold::Fixed),
     ("frozenset", Fold::Frozen),
     ("bytes", Fold::Bytes),
+    ("bytearray", Fold::ByteArray),
     ("set", Fold::Made(Many::Set)),
     ("dict", Fold::Made(Many::Dict)),
 ];
@@ -75,6 +77,7 @@ impl FnCx<'_, '_> {
             Fold::Fixed => Some(self.fixed(items, wanted, span)),
             Fold::Frozen if self.scope.unit == 0 => Some(self.frozen(items, wanted, span)),
             Fold::Bytes if self.scope.unit == 0 => Some(self.bytes_of(items, call, span)),
+            Fold::ByteArray if self.scope.unit == 0 => Some(self.bytearray_of(items, call, span)),
             _ => None,
         }
     }
@@ -149,35 +152,6 @@ impl FnCx<'_, '_> {
             _ => self.collected(Many::Set, items, of.as_ref(), span)?,
         };
         self.made_frozen(set, span)
-    }
-
-    fn bytes_of(&mut self, items: ast::ExprId, call: &ast::Call, span: Span) -> Checked<ExprId> {
-        let step = if self.reads_here(items) {
-            self.steps_over(items, span)?
-        } else {
-            let made = self.expr(items)?;
-            if self.of(made) == Type::Str {
-                let encoding = call.args.get(1).copied().or(word(call, "encoding"));
-                let Some(encoding) = encoding else {
-                    return self.fail(Code::InvalidArguments, span, "string argument without an encoding");
-                };
-                let mut given = vec![made, self.expr(encoding)?];
-                if let Some(errors) = call.args.get(2).copied().or(word(call, "errors")) {
-                    given.push(self.expr(errors)?);
-                }
-                return self.library("str_encode", given, span);
-            }
-            if self.of(made) == Type::Int {
-                return self.library("bytes_zeros", vec![made], span);
-            }
-            if let Some(func) = self.method_of(made, "__bytes__") {
-                return self.send(func, made, Vec::new(), span);
-            }
-            let source = self.object_source(made, span)?;
-            self.step_of(source, span)
-        };
-        let list = self.gathered(Many::List, step, None, span)?;
-        self.library("bytes_from", vec![list], span)
     }
 
     pub(crate) fn blocked(&mut self, body: Vec<StmtKind>, value: ExprId, span: Span) -> ExprId {

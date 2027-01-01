@@ -1,0 +1,17 @@
+b'\x01\x02' bytearray(b'') b'' b'\x01\x02' bytearray(b'\x03') bytearray(b'a')
+bytearray(b'acdfgij')
+bytearray(b'acfi')
+bytearray(b'acfixx')
+bytearray(b'acfixxba\x00\x01\x02\x01')
+bytearray(b'abcd') [bytearray(b'\x00\x00'), bytearray(b'')]
+Packet(body=bytearray(b'xy'), other=None) Packet(body=bytearray(b'Ay'), other=None) False
+bytearray(b'zbc') b'a,bc,'
+1001 230 124716 True
+0 9 False 255
+a bytearray(b'b') [bytearray(b'b')] {'k': 'b'}
+97 98 [(98, 97)] [98] (98,) {98} 12 1.5
+bytearray True      bytearray(b'b')|
+a
+bytearray(b'q\x01') 2
+bytearray(b'H-.E worlH-.E worl') bytearray(b'H. ol-Ewr') 2 3
+bytearray(b'ab')

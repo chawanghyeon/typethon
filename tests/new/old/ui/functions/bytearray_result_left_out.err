@@ -1,0 +1,15 @@
+error[missing-annotation]: field `self.held` needs a type annotation
+ --> bytearray_result_left_out.py:3:9
+  |
+3 |         self.held = bytearray()
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: bytearray` (safe fix)
+
+error[missing-annotation]: parameter `part` needs a type annotation
+ --> bytearray_result_left_out.py:9:12
+  |
+9 | def filled(part):
+  |            ^^^^
+  = help: write the type its calls pass: `: bytes` (safe fix)
+
+2 errors

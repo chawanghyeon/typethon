@@ -187,6 +187,7 @@ impl FnCx<'_, '_> {
         if self.of(left) != self.of(right) {
             (left, right) = (self.as_tuple(left), self.as_tuple(right));
             (left, right) = (self.thawed(left)?, self.thawed(right)?);
+            (left, right) = (self.as_bytes(left, right)?, self.as_bytes(right, left)?);
         }
         let (a, b) = (self.of(left), self.of(right));
         if let (Type::Tuple(all), Type::Tuple(others)) = (&a, &b)

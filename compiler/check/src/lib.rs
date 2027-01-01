@@ -16,6 +16,7 @@ mod body_values;
 mod borrowed;
 mod borrowed_items;
 mod builtins;
+mod byte_values;
 mod calls;
 mod chained;
 mod chains;

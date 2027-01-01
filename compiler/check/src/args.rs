@@ -331,7 +331,7 @@ impl FnCx<'_, '_> {
             let is_whole = !members.has_written() && members.known().all(is_kind);
             return is_whole.then(|| made("pass its value", format!("{written}.value"))).flatten();
         }
-        let forms = [("list", "tuple"), ("set", "frozenset")];
+        let forms = [("list", "tuple"), ("set", "frozenset"), ("bytearray", "bytes")];
         forms.into_iter().find_map(|(from, into)| {
             let held = self.world.args_as(got, from)?;
             let is_it = self.world.args_as(wanted, into).is_some_and(|other| other == held);

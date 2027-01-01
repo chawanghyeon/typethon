@@ -1,0 +1,6 @@
+bytearray(b'\x00A\x00')
+1 256 ValueError byte must be in range(0, 256)
+10 65 IndexError bytearray index out of range
+10 300 ValueError byte must be in range(0, 256)
+-9 -1 ValueError byte must be in range(0, 256)
+0 1000 ValueError byte must be in range(0, 256)

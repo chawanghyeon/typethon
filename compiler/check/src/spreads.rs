@@ -17,6 +17,9 @@ impl FnCx<'_, '_> {
         (value, written): (ExprId, ast::ExprId),
         span: Span,
     ) -> Checked<Vec<StmtKind>> {
+        if self.is_bytearray(&self.of(made)) {
+            return self.bytes_set(made, ends, value, span);
+        }
         let Some(func) = self.method_of(made, "__setslice__") else {
             let text = format!("cannot set a slice of {}", self.of(made));
             return self.fail(Code::UnsupportedOperator, span, text);
@@ -39,6 +42,22 @@ impl FnCx<'_, '_> {
         args.push(read);
         let sent = self.send(func, made, args, span)?;
         Ok(vec![StmtKind::Set(local, value), StmtKind::Expr(sent)])
+    }
+
+    fn bytes_set(
+        &mut self,
+        made: ExprId,
+        ends: &[Option<ast::ExprId>],
+        value: ExprId,
+        span: Span,
+    ) -> Checked<Vec<StmtKind>> {
+        self.changeable(made)?;
+        let part = self.bytes_taken(value, span)?;
+        let (local, read) = self.kept(part);
+        let mut args = self.slice_ends(ends, span)?;
+        args.push(read);
+        let sent = self.part_of(made, "set_bytes", args, span)?;
+        Ok(vec![StmtKind::Set(local, part), StmtKind::Expr(sent)])
     }
 
     pub(crate) fn spread_tuple(

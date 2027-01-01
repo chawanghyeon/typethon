@@ -436,7 +436,7 @@ class bytes:
         table = list(range(256))
         for at in range(len(old)):
             table[old[at]] = new[at]
-        return bytes_from(table)
+        return bytes_from(table, "bytes")
 
     def hex(self, sep: str | bytes = "\0\0", bytes_per_sep: int = 1) -> str:
         between = sep if isinstance(sep, str) else sep.held
@@ -693,7 +693,7 @@ def bytes_zeros(count: int) -> bytes:
     return bytes(str_times("\x00", count))
 
 
-def bytes_from(items: list[int]) -> bytes:
+def bytes_from(items: list[int], kind: str) -> bytes:
     count = len(items)
     if count == 0:
         return bytes()
@@ -701,6 +701,6 @@ def bytes_from(items: list[int]) -> bytes:
     for at in range(count):
         item = items[at]
         if item < 0 or item > 255:
-            raise ValueError("bytes must be in range(0, 256)")
+            raise ValueError(f"{kind} must be in range(0, 256)")
         raw_text_put(made, at, item)
     return bytes(raw_text_end(made, count, count))
