@@ -1,0 +1,8 @@
+error[borrow-conflict]: `POINTS` is borrowed across this `yield`, where the caller can change it
+  --> module_iterator_lends_changing_list.py:20:9
+   |
+20 |         yield point.x
+   |         ^^^^^^^^^^^^^
+   = help: copy what it needs of `POINTS` into a local first
+
+1 error

@@ -125,7 +125,7 @@ impl FnCx<'_, '_> {
         Ok(vec![StmtKind::Expr(self.send(forget, held, Vec::new(), span)?)])
     }
 
-    pub(super) fn own_answer(&mut self, held: ExprId, span: Span) -> Checked<ExprId> {
+    pub(crate) fn own_answer(&mut self, held: ExprId, span: Span) -> Checked<ExprId> {
         let answer = self.method_of(held, methods::ANSWER).ok_or(Failed)?;
         self.send(answer, held, Vec::new(), span)
     }

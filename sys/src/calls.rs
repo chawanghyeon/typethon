@@ -1,6 +1,7 @@
 use std::ffi::{CStr, CString, c_void};
 
-use crate::module::{Function, Read, held_call, held_end, kept_text, raise, text_made, text_of};
+use crate::frames::{LEFT, begun};
+use crate::module::{Function, Read, held_call, held_end, kept_text, outside_run, raise, text_made, text_of};
 use crate::packages::{given as shared, let_go, ran};
 use crate::python as py;
 use crate::python::{Object, Owned};
@@ -15,6 +16,7 @@ pub(crate) struct Takes {
 pub(crate) enum Runs {
     Plain(&'static Function),
     Held(*mut c_void),
+    Frames(*mut c_void),
 }
 
 struct Export {
@@ -164,6 +166,7 @@ unsafe extern "C" fn called(own: Object, args: *const Object, count: isize, name
         let answer = match export.runs {
             Runs::Plain(function) => function.run(export.state, &placed.objects),
             Runs::Held(held) => held_call(export.state, held, placed.objects.as_ptr()),
+            Runs::Frames(make) => begun(export.state, own, (make, placed.objects.as_ptr())),
         };
         drop(placed.gathered);
         let_go(export.state);
@@ -174,8 +177,13 @@ unsafe extern "C" fn called(own: Object, args: *const Object, count: isize, name
 unsafe extern "C" fn ended(capsule: Object) {
     unsafe {
         let export = Box::from_raw(py::PyCapsule_GetPointer(capsule, CAPSULE.as_ptr()).cast::<Export>());
-        if let Runs::Held(held) = export.runs {
-            held_end(export.state, held);
+        match export.runs {
+            Runs::Plain(_) => {}
+            Runs::Held(held) => held_end(export.state, held),
+            Runs::Frames(make) => {
+                let _ = outside_run(export.state, LEFT, &[make]);
+                let_go(export.state);
+            }
         }
     }
 }
@@ -196,16 +204,19 @@ pub(crate) unsafe fn given_out(state: *mut State, name: &str, takes: Vec<Takes>,
     }
 }
 
-fn read_takes(line: &str) -> Takes {
+pub(crate) fn read_takes<'a>(about: Text) -> (&'a str, Vec<Takes>) {
+    let mut lines = about.read().split('\n');
+    (lines.next().unwrap_or_default(), lines.map(read_take).collect())
+}
+
+fn read_take(line: &str) -> Takes {
     let digit = |at: usize| u64::from(line.as_bytes()[at] - b'0');
     Takes { name: line[2..].to_owned(), passing: digit(0), has_default: digit(1) != 0 }
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_py_function(state: *mut State, about: Text, held: *mut c_void) -> Object {
-    let mut lines = about.read().split('\n');
-    let name = lines.next().unwrap_or_default();
-    let takes = lines.map(read_takes).collect();
+    let (name, takes) = read_takes(about);
     ran(state, || unsafe { given_out(state, name, takes, Runs::Held(held)) })
 }
 

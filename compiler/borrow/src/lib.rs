@@ -24,7 +24,7 @@ pub use mir;
 
 pub fn check(bodies: &[Body], program: &Program, sources: &Sources) -> (Ends, Vec<Diagnostic>) {
     let known = summary::Summaries::new(bodies, program);
-    let tasks = tasks::Tasks::new(bodies, &known);
+    let tasks = tasks::Tasks::new(bodies, &known, program);
     let (mut order, mut found) = endings::order(program, &known);
     let mut seen = std::collections::BTreeSet::new();
     for body in bodies {

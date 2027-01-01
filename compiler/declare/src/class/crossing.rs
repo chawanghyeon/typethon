@@ -410,16 +410,21 @@ impl World<'_> {
         Offered { to_python: !self.input.is_program, functions, given, left, calls }
     }
 
-    fn outside_calls(&self) -> Option<[FuncId; 3]> {
+    fn outside_calls(&self) -> [Option<FuncId>; 8] {
         let known = |helper: Helper| {
             let (unit, at) = self.library_function(helper.text())?;
             self.made.get(&Key::Function { unit, at, args: Vec::new() }).copied()
         };
-        Some([
-            known(functions::OUTSIDE_CALL)?,
-            known(functions::OUTSIDE_END)?,
-            known(functions::OUTSIDE_LEFT)?,
-        ])
+        [
+            known(functions::OUTSIDE_CALL),
+            known(functions::OUTSIDE_END),
+            known(functions::OUTSIDE_LEFT),
+            known(functions::FRAME_BEGIN),
+            known(functions::FRAME_STEP),
+            known(functions::FRAME_ANSWER),
+            known(functions::FRAME_END),
+            known(functions::FRAME_LEFT),
+        ]
     }
 
     fn exported_function(&self, at: usize, entered: &mut BTreeSet<ClassId>) -> Crosses {

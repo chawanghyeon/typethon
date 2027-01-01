@@ -7,6 +7,7 @@ mod deep;
 mod digits;
 mod files;
 mod formats;
+mod frames;
 mod heap;
 mod letters;
 mod marks;

@@ -98,8 +98,7 @@ impl FnCx<'_, '_> {
         let has = self.send(has, read, Vec::new(), span)?;
         let waits = self.not(has, span);
         let test = self.add(ExprKind::And(more_read, waits), Type::Bool, span);
-        let step = self.method_of(read, methods::STEP).ok_or(Failed)?;
-        let again = self.send(step, read, Vec::new(), span)?;
+        let again = self.step_again(read, span)?;
         let body = [StmtKind::Yield(None, None), StmtKind::Set(more, again)];
         let body = body.map(|kind| Stmt { kind, span }).to_vec();
         Ok(self.blocked(

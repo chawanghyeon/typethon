@@ -136,12 +136,20 @@ def left[T, R](held: inout[Generator[Raw[T], R]]) -> None:
         raise RuntimeError("generator didn't stop")
 
 
-def left_by[T, R](held: inout[Generator[Raw[T], R]], error: own[BaseException]) -> None:
+def put_thrown(error: own[BaseException]) -> None:
     is_thrown: Raw[int] = raw_slot()
     raw_put(is_thrown, 2, 1)
     thrown: Raw[BaseException] = raw_slot()
     raw_put(thrown, 0, error)
-    if raw_throw(held.frame):
+
+
+def thrown_on[T, R](held: inout[Generator[T, R]], error: own[BaseException]) -> bool:
+    put_thrown(error)
+    return raw_throw(held.frame)
+
+
+def left_by[T, R](held: inout[Generator[Raw[T], R]], error: own[BaseException]) -> None:
+    if thrown_on(held, error):
         raise RuntimeError("generator didn't stop after throw()")
 
 
@@ -188,8 +196,5 @@ def thrown_wait(is_given: bool) -> None:
 
 
 def thrown_into[T](held: inout[AsyncGenerator[Raw[T]]], error: own[BaseException]) -> bool:
-    is_thrown: Raw[int] = raw_slot()
-    raw_put(is_thrown, 2, 1)
-    thrown: Raw[BaseException] = raw_slot()
-    raw_put(thrown, 0, error)
+    put_thrown(error)
     return raw_throw(held.frame)

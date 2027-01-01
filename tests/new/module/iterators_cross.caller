@@ -1,0 +1,76 @@
+import gc
+from collections.abc import Generator
+
+import iterators_cross as m
+
+
+def failed(run):
+    try:
+        print("no error", run())
+    except BaseException as error:
+        print(type(error).__name__, error)
+
+
+print(list(m.count(3)), sum(m.count(10, step=3)))
+it = m.words("a b c")
+print(next(it), isinstance(it, Generator), iter(it) is it)
+it.close()
+print(list(it))
+it = m.words("a b c")
+next(it)
+del it
+gc.collect()
+it = m.words("a b c")
+print(next(it))
+failed(lambda: it.throw(ValueError("x")))
+print(next(it, "done"))
+it = m.words("never")
+it.close()
+failed(lambda: next(it))
+
+
+def whole():
+    return (yield from m.total([1, 2, 3]))
+
+
+def driven(it):
+    while True:
+        try:
+            print(next(it))
+        except StopIteration as stop:
+            return stop.value
+
+
+print(driven(m.total([1, 2, 3])), driven(whole()), driven(m.count(1)))
+made = list(m.points(3))
+print(made, made[1].x, type(made[0]) is m.Point)
+print(dict(m.pairs({"a": 1, "b": 2})), list(m.moved(m.Point(4, 5))))
+shelf = m.Shelf(["a", "bcd", "ef"])
+print(list(shelf.longer()), list(shelf.longer(than=2)), list(shelf))
+shelf.add("ghi")
+print([name.upper() for name in shelf], "a" in shelf, sorted(shelf, key=len))
+for a, b in zip(m.count(2), m.words("x y z")):
+    print(a, b)
+it = m.divided([5, 0, 2])
+print(next(it))
+failed(lambda: next(it))
+print(list(it))
+it = m.stubborn()
+print(next(it), it.throw(ValueError("one")), it.throw(ValueError, "two"), it.send(None))
+failed(lambda: it.throw(KeyError("three")))
+failed(lambda: it.send(None))
+it = m.never_closed()
+next(it)
+failed(it.close)
+it = m.stubborn()
+failed(lambda: it.send(1))
+failed(lambda: it.throw(OSError("early")))
+print(list(it))
+print(list(m.chained(3)))
+print(list(m.calling(lambda n: n + 1)))
+it = m.calling(lambda n: next(it))
+failed(lambda: next(it))
+print(list(it))
+it = m.calling(lambda n: 1 // n)
+failed(lambda: next(it))
+print(len({id(one) for one in [m.count(1), m.count(1)]}))

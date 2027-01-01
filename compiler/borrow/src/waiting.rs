@@ -7,6 +7,7 @@ use crate::held::State;
 use crate::live::Live;
 use crate::loans::Loans;
 use crate::names::shown;
+use crate::tasks::waits;
 
 pub(crate) fn copy_first(span: Span, text: String, name: &str) -> Diagnostic {
     let help = Fix::help(format!("copy what it needs of `{name}` into a local first"));
@@ -14,9 +15,13 @@ pub(crate) fn copy_first(span: Span, text: String, name: &str) -> Diagnostic {
 }
 
 impl Loans<'_> {
+    pub(crate) fn steps_for_python(&self) -> bool {
+        self.body.gives.is_some() && self.program.offered.given.contains(&self.body.id)
+    }
+
     pub(crate) fn told_waiting(&mut self, now: &State, (live, span): (&Live, Span)) {
         let changes = self.tasks.changed_meanwhile(self.body);
-        if changes.is_empty() {
+        if changes.is_empty() || self.steps_for_python() {
             return;
         }
         let given = self.known.all_given();
@@ -33,7 +38,9 @@ impl Loans<'_> {
             if self.found.iter().any(|one| one.span == span) {
                 continue;
             }
-            let text = format!("`{name}` is borrowed across this `await`, where another task can change it");
+            let (at, other) =
+                if waits(self.body) { ("await", "another task") } else { ("yield", "the caller") };
+            let text = format!("`{name}` is borrowed across this `{at}`, where {other} can change it");
             self.found.push(copy_first(span, text, &name));
         }
     }

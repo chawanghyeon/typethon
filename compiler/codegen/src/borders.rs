@@ -169,10 +169,9 @@ pub(crate) fn module(out: &mut Out, name: &str) -> String {
     for id in calls.into_iter().flatten() {
         code.push_str(&shim(out, id));
     }
-    let shims = calls.map_or(["null".to_owned(), "null".to_owned(), "null".to_owned()], |all| {
-        all.map(|id| format!("@shim{}", id.0))
-    });
-    let shims = shims.map(|shim| format!("ptr {shim}")).join(", ");
+    let shims =
+        calls.map(|id| id.map_or("ptr null".to_owned(), |id| format!("ptr @shim{}", id.0))).join(", ");
+    let slots = ["ptr"; 8].join(", ");
     table(out, "functions", FUNCTION, &functions);
     let mut values = Vec::new();
     let program = out.unit.program;
@@ -190,7 +189,7 @@ pub(crate) fn module(out: &mut Out, name: &str) -> String {
     let starts = program.starts.map_or("null".to_owned(), |starts| out.symbol(starts));
     let _ = writeln!(
         out.constants,
-        "@module = internal constant {{ ptr, i64, ptr, i64, ptr, i64, ptr, ptr, ptr, ptr }} {{ ptr {text}, i64 {}, ptr @functions, i64 {}, ptr @values, i64 {}, ptr {starts}, {shims} }}",
+        "@module = internal constant {{ ptr, i64, ptr, i64, ptr, i64, ptr, {slots} }} {{ ptr {text}, i64 {}, ptr @functions, i64 {}, ptr @values, i64 {}, ptr {starts}, {shims} }}",
         name.len(),
         functions.len(),
         values.len()

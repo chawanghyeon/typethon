@@ -51,7 +51,7 @@ struct Module {
     values: *const Value,
     kept: usize,
     starts: Option<unsafe extern "C" fn() -> bool>,
-    outside: [Option<Call>; 3],
+    outside: [Option<Call>; 8],
 }
 
 const TEXT: u64 = 4;
@@ -262,6 +262,17 @@ pub(crate) unsafe fn held_run(state: *mut State, held: *mut c_void, given: *mut 
     }
 }
 
+pub(crate) unsafe fn outside_run(state: *mut State, at: usize, given: &[*mut c_void]) -> Option<*mut c_void> {
+    unsafe {
+        let call = (&(*state).outside)[at]?;
+        let slots: Vec<Slot> = given.iter().map(|one| address(*one)).collect();
+        let mut into = EMPTY;
+        measure(&mut *state);
+        let raised = call(slots.as_ptr(), &raw mut into);
+        (!raised).then(|| std::ptr::with_exposed_provenance_mut(into.bits.try_into().unwrap_or(0)))
+    }
+}
+
 fn address(of: *mut c_void) -> Slot {
     Slot { bits: of.expose_provenance() as u64, ..EMPTY }
 }
@@ -277,7 +288,7 @@ unsafe fn shown(state: *mut State, error: &mut Boxed) -> Option<Owned> {
     }
 }
 
-unsafe fn left(state: *mut State) {
+pub(crate) unsafe fn left(state: *mut State) {
     unsafe {
         let mut error = std::mem::replace(&mut (*state).error, Boxed::NONE);
         let whole = error;

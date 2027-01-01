@@ -4,6 +4,7 @@ pub(crate) mod args;
 pub(crate) mod builtins;
 pub(crate) mod calls;
 pub(crate) mod fit;
+mod frames;
 pub(crate) mod functions;
 pub(crate) mod given;
 pub(crate) mod infer;

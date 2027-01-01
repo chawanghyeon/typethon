@@ -174,7 +174,7 @@ impl<'a> FnCx<'_, 'a> {
         kept
     }
 
-    fn caught_error(&mut self, span: Span) -> Checked<(LocalId, ExprId)> {
+    pub(crate) fn caught_error(&mut self, span: Span) -> Checked<(LocalId, ExprId)> {
         let base = self.error_class()?;
         let kind = self.world.type_of(base);
         let caught = self.hidden(kind.clone(), span);

@@ -13,7 +13,7 @@ pub(crate) struct Tasks {
     started: BTreeSet<(FuncId, LocalId)>,
 }
 
-fn waits(body: &Body) -> bool {
+pub(crate) fn waits(body: &Body) -> bool {
     body.gives == Some(Type::None)
 }
 
@@ -80,7 +80,7 @@ fn came_from(body: &Body, handed: &mut BTreeSet<LocalId>) -> bool {
 }
 
 impl Tasks {
-    pub(crate) fn new(bodies: &[Body], known: &Summaries) -> Self {
+    pub(crate) fn new(bodies: &[Body], known: &Summaries, program: &Program) -> Self {
         let waiting: Vec<FuncId> = bodies.iter().filter(|body| waits(body)).map(|body| body.id).collect();
         let coroutines: BTreeSet<FuncId> = waiting.iter().copied().collect();
         let inside = known.reached(waiting);
@@ -91,7 +91,10 @@ impl Tasks {
         };
         let handed: Vec<(FuncId, LocalId, Vec<FuncId>)> =
             bodies.iter().filter(|body| inside.contains(&body.id)).flat_map(started_in).collect();
-        let started: Vec<FuncId> = handed.iter().flat_map(|(.., made)| made).copied().collect();
+        let steps = |id: &&FuncId| program.signatures[large(id.0)].yields;
+        let stepped = program.offered.given.iter().filter(steps);
+        let started: Vec<FuncId> =
+            handed.iter().flat_map(|(.., made)| made).chain(stepped).copied().collect();
         let is_coroutine = |made: &[FuncId]| made.iter().any(|func| coroutines.contains(func));
         let locals = handed.iter().filter(|(.., made)| is_coroutine(made));
         let locals = locals.map(|(body, local, _)| (*body, *local)).collect();

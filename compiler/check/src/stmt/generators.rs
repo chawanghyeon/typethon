@@ -37,6 +37,9 @@ impl<'a> FnCx<'_, 'a> {
         if func.waits {
             return Some(Yields::waiting(parts));
         }
+        if func.adapts.as_ref().is_some_and(|adapt| adapt.is_outside) {
+            return parts.map(|(gives, result)| Yields { gives: Some(gives), result, delegates: false });
+        }
         let decl = func.decl?;
         let (exprs, name, result) = (self.exprs, func.name.clone(), func.result.clone());
         let mut has_yield = false;
@@ -291,9 +294,13 @@ impl<'a> FnCx<'_, 'a> {
         kept
     }
 
-    pub(super) fn step_and_item(&mut self, read: ExprId, span: Span) -> Checked<(ExprId, ExprId)> {
-        let (step, given) = (self.method_of(read, methods::STEP), self.method_of(read, methods::GIVEN));
-        let step = self.send(step.ok_or(Failed)?, read, Vec::new(), span)?;
+    pub(crate) fn step_again(&mut self, read: ExprId, span: Span) -> Checked<ExprId> {
+        let step = self.method_of(read, methods::STEP).ok_or(Failed)?;
+        self.send(step, read, Vec::new(), span)
+    }
+
+    pub(crate) fn step_and_item(&mut self, read: ExprId, span: Span) -> Checked<(ExprId, ExprId)> {
+        let (step, given) = (self.step_again(read, span)?, self.method_of(read, methods::GIVEN));
         Ok((step, self.send(given.ok_or(Failed)?, read, Vec::new(), span)?))
     }
 

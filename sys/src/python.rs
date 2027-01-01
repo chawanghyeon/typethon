@@ -1,4 +1,4 @@
-use std::ffi::{c_char, c_int, c_long, c_longlong, c_uint, c_void};
+use std::ffi::{CStr, c_char, c_int, c_long, c_longlong, c_uint, c_void};
 
 pub(crate) type Object = *mut c_void;
 pub(crate) type Called = unsafe extern "C" fn(Object, *const Object, isize, Object) -> Object;
@@ -49,6 +49,9 @@ pub(crate) struct TypeSpec {
 }
 
 pub(crate) const TYPE_ENDS: c_int = 52;
+pub(crate) const TYPE_ITER: c_int = 62;
+pub(crate) const TYPE_NEXT: c_int = 63;
+pub(crate) const TYPE_METHODS: c_int = 64;
 pub(crate) const TYPE_FREE: c_int = 74;
 pub(crate) const TYPE_PLAIN: c_uint = 1 << 18;
 pub(crate) const TYPE_IS_BASE: c_uint = 1 << 10;
@@ -172,6 +175,8 @@ unsafe extern "C" {
     pub(crate) static PyExc_AttributeError: Object;
     pub(crate) static PyExc_TypeError: Object;
     pub(crate) static PyExc_ImportError: Object;
+    pub(crate) static PyExc_StopIteration: Object;
+    pub(crate) static PyExc_GeneratorExit: Object;
     pub(crate) static PyExc_BaseException: Object;
     pub(crate) static mut PyType_Type: c_void;
     pub(crate) static mut PyList_Type: c_void;
@@ -212,4 +217,26 @@ pub(crate) fn is_last(of: Object) -> bool {
 pub(crate) fn is_a(of: Object, class: Object) -> bool {
     let own = class_of(of);
     own == class || unsafe { PyType_IsSubtype(own, class) != 0 }
+}
+
+pub(crate) fn error_taken() -> [Object; 3] {
+    let [mut class, mut value, mut trace] = [std::ptr::null_mut(); 3];
+    unsafe { PyErr_Fetch(&raw mut class, &raw mut value, &raw mut trace) };
+    [class, value, trace]
+}
+
+pub(crate) unsafe fn freed(of: Object) {
+    unsafe {
+        let own = class_of(of);
+        let free = PyType_GetSlot(own, TYPE_FREE);
+        let free = std::mem::transmute::<Object, unsafe extern "C" fn(Object)>(free);
+        free(of);
+        Py_DecRef(own);
+    }
+}
+
+pub(crate) fn class_made<T>(name: &CStr, flags: c_uint, slots: &mut [TypeSlot]) -> Object {
+    let size = c_int::try_from(size_of::<T>()).unwrap_or(0);
+    let mut spec = TypeSpec { name: name.as_ptr(), size, item: 0, flags, slots: slots.as_mut_ptr() };
+    unsafe { PyType_FromSpec(&raw mut spec) }
 }

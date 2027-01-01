@@ -1,0 +1,43 @@
+[0, 1, 2] 18
+a True True
+closed
+[]
+closed
+a
+closed
+ValueError x
+done
+StopIteration 
+1
+3
+6
+1
+3
+6
+0
+6 6 None
+[Point(x=0, y=0), Point(x=1, y=1), Point(x=2, y=4)] 1 True
+{'a': 1, 'b': 2} [4, 5]
+['bcd', 'ef'] ['bcd'] ['a', 'bcd', 'ef']
+['A', 'BCD', 'EF', 'GHI'] True ['a', 'ef', 'bcd', 'ghi']
+0 x
+1 y
+closed
+2
+ZeroDivisionError integer division or modulo by zero
+[]
+caught one
+caught two
+here here here here
+KeyError 'three'
+StopIteration 
+RuntimeError generator ignored GeneratorExit
+TypeError can't send non-None value to a just-started generator
+OSError early
+[]
+[0, 1, 2, 0, 10, 20]
+[1, 2, 3]
+ValueError generator already executing
+[]
+ZeroDivisionError integer division or modulo by zero
+2

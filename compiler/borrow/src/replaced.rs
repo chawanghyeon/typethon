@@ -169,6 +169,9 @@ impl Loans<'_> {
         now: &State,
         at: (&Live, Span),
     ) {
+        if self.steps_for_python() {
+            return;
+        }
         let mut changes: Vec<usize> = changes.iter().copied().collect();
         changes.sort_unstable();
         for changed in changes {

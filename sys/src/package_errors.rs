@@ -7,10 +7,8 @@ use crate::state::{State, Str, Text};
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_py_raised(_: *mut State) -> Object {
-    let (mut class, mut value, mut trace) =
-        (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+    let [mut class, mut value, mut trace] = py::error_taken();
     unsafe {
-        py::PyErr_Fetch(&raw mut class, &raw mut value, &raw mut trace);
         py::PyErr_NormalizeException(&raw mut class, &raw mut value, &raw mut trace);
         let (_class, trace) = (Owned(class), Owned(trace));
         if !trace.0.is_null() {

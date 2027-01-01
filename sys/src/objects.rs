@@ -1,4 +1,4 @@
-use std::ffi::{c_int, c_void};
+use std::ffi::c_void;
 
 use crate::module::held_run;
 use crate::packages::{given, ran};
@@ -41,25 +41,14 @@ unsafe extern "C" fn freed(of: Object) {
         if !held.is_null() {
             held_run(state, class(state, (*holder).class).ends, held);
         }
-        let own = py::class_of(of);
-        let free = py::PyType_GetSlot(own, py::TYPE_FREE);
-        let free = std::mem::transmute::<Object, unsafe extern "C" fn(Object)>(free);
-        free(of);
-        py::Py_DecRef(own);
+        py::freed(of);
     }
 }
 
 fn base_made() -> Object {
     let end = py::TypeSlot { at: 0, held: std::ptr::null_mut() };
     let mut slots = [py::TypeSlot { at: py::TYPE_ENDS, held: freed as *mut c_void }, end];
-    let mut spec = py::TypeSpec {
-        name: c"typethon.Object".as_ptr(),
-        size: c_int::try_from(size_of::<Holder>()).unwrap_or(0),
-        item: 0,
-        flags: py::TYPE_PLAIN | py::TYPE_IS_BASE,
-        slots: slots.as_mut_ptr(),
-    };
-    unsafe { py::PyType_FromSpec(&raw mut spec) }
+    py::class_made::<Holder>(c"typethon.Object", py::TYPE_PLAIN | py::TYPE_IS_BASE, &mut slots)
 }
 
 #[unsafe(no_mangle)]

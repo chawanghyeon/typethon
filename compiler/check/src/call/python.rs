@@ -21,10 +21,10 @@ pub(super) struct Given {
     pub(super) span: Span,
 }
 
-struct Called {
+pub(super) struct Called {
     params: Vec<ParamType>,
-    result: Type,
-    waits: bool,
+    pub(super) result: Type,
+    pub(super) waits: bool,
 }
 
 fn about(name: &str, params: &[ParamType]) -> String {
@@ -53,7 +53,7 @@ impl FnCx<'_, '_> {
         (param.mode != Mode::Change || is_held || is_object) && self.goes_out(&param.kind)
     }
 
-    fn changing_container(&self, of: &Type) -> Option<&'static str> {
+    pub(super) fn changing_container(&self, of: &Type) -> Option<&'static str> {
         ONE_BY_ONE.into_iter().find(|name| self.world.args_as(of, name).is_some())
     }
 
@@ -127,11 +127,16 @@ impl FnCx<'_, '_> {
         };
         let params = called.params.split_off(aim.front.len());
         let crosses = params.iter().all(|param| self.takes_outside(param));
-        if !crosses || called.waits || !self.goes_out(&called.result) {
+        let gives_items = self.gives_items(&params, &called);
+        if !crosses || called.waits || !(gives_items || self.goes_out(&called.result)) {
             return Ok(None);
         }
-        let of =
-            self.world.callable(FuncType { params: vec![(Mode::Read, Type::Int)], result: Type::Int })?;
+        let (helper, result) = if gives_items {
+            (functions::OUTSIDE_FRAMES, self.frames_kept()?)
+        } else {
+            (functions::OUTSIDE_FUNCTION, Type::Int)
+        };
+        let of = self.world.callable(FuncType { params: vec![(Mode::Read, Type::Int)], result })?;
         self.calls_kept()?;
         let (fields, parts, pointed) = held(self, &aim)?;
         let adapt = Adapt { target: aim.target, pointed, is_outside: true };
@@ -139,7 +144,7 @@ impl FnCx<'_, '_> {
         let made = self.add(ExprKind::Make(parts), class, span);
         let call = self.add(ExprKind::Into(made), of, span);
         let about = self.text_literal(&about(name.trim_end_matches('$'), &params), span);
-        self.library(functions::OUTSIDE_FUNCTION, vec![about, call], span).map(Some)
+        self.library(helper, vec![about, call], span).map(Some)
     }
 
     pub(crate) fn function_given(&mut self, id: ast::ExprId) -> Checked<Option<ExprId>> {
@@ -373,6 +378,10 @@ impl FnCx<'_, '_> {
             args.push(read);
         }
         let made = self.called_outside(&adapt.target, args, span)?;
+        if self.yields.is_some() {
+            out.extend(self.frame_body(made, span)?);
+            return Ok(out);
+        }
         let (call, answer) = if self.of(made) == Type::None {
             (StmtKind::Expr(made), self.literal(&Literal::None, span)?)
         } else {
@@ -391,7 +400,11 @@ impl FnCx<'_, '_> {
         Ok(out)
     }
 
-    fn answer_shown(&mut self, answer: ExprId, (made, is_field): (ExprId, bool)) -> Option<ExprId> {
+    pub(super) fn answer_shown(
+        &mut self,
+        answer: ExprId,
+        (made, is_field): (ExprId, bool),
+    ) -> Option<ExprId> {
         let Some(of) = self.object_type(&self.of(made)) else {
             return self.package_shown(answer);
         };
