@@ -67,6 +67,11 @@ class Generator[T, R]:
     def answer(self: inout[Self]) -> R:
         return raw_answer(self.frame)
 
+    @inner
+    def forget(self: inout[Self]) -> None:
+        if raw_has_answer(self.frame):
+            unread: R = raw_answer(self.frame)
+
 
 class AsyncGenerator[T]:
     def __init__(self) -> None:

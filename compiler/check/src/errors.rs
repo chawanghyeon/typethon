@@ -140,7 +140,7 @@ impl<'a> FnCx<'_, 'a> {
         for handler in tried.handlers.iter().filter(|_| !tried.is_group) {
             self.reached = true;
             self.narrowed.clone_from(&before);
-            handlers.push(self.handler(handler));
+            handlers.push(self.handler(&tried.body, handler));
             ways.push((self.reached, self.narrowed.clone()));
         }
         self.meet(ways);
@@ -175,14 +175,14 @@ impl<'a> FnCx<'_, 'a> {
         Ok(classes)
     }
 
-    fn handler(&mut self, handler: &'a ast::Handler) -> Checked<Handler> {
+    fn handler(&mut self, tried: &[ast::Stmt], handler: &'a ast::Handler) -> Checked<Handler> {
         let classes = self.classes_caught(handler)?;
         let of = match classes.as_slice() {
             [only] => *only,
             _ => self.error_class()?,
         };
         let caught = self.caught_as(handler, self.world.type_of(of));
-        let body = self.handles(handler, caught)?;
+        let body = self.with_stop((tried, handler), &classes, |cx| cx.handles(handler, caught))?;
         Ok(Handler { classes, caught, body })
     }
 

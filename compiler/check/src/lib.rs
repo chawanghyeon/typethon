@@ -102,6 +102,7 @@ mod signatures;
 mod sources;
 mod spreads;
 mod stmts;
+mod stopped;
 mod stores;
 mod supers;
 mod templates;

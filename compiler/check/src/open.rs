@@ -26,6 +26,26 @@ impl World<'_> {
         found.find(|kind| *kind != of && self.is_closer(kind, of)).cloned()
     }
 
+    fn joined_rows(&self, one: &Type, other: &Type) -> Option<Type> {
+        match (one, other) {
+            (Type::Tuple(_), Type::Tuple(_)) => self.joined_parts(one, other),
+            _ => (one == other).then(|| one.clone()),
+        }
+    }
+
+    fn joined_parts(&self, one: &Type, other: &Type) -> Option<Type> {
+        let has_none = [one, other].iter().any(|of| of.members().contains(&Type::None));
+        match (one, other) {
+            _ if self.fits(other, one) => Some(one.clone()),
+            _ if self.fits(one, other) => Some(other.clone()),
+            (Type::Tuple(all), Type::Tuple(more)) if all.len() == more.len() => {
+                let parts = all.iter().zip(more.iter()).map(|(one, other)| self.joined_parts(one, other));
+                Some(Type::Tuple(parts.collect::<Option<_>>()?))
+            }
+            _ => has_none.then(|| Type::union([one.clone(), other.clone()])),
+        }
+    }
+
     pub(crate) fn is_closer(&self, new: &Type, old: &Type) -> bool {
         if old.is_unknown() || new == old || !self.is_open_type(new) {
             return true;
@@ -258,16 +278,69 @@ impl FnCx<'_, '_> {
         let Some(args) = found.filter(|args| !args.iter().any(Type::is_unknown)) else {
             return false;
         };
-        let kind = self.world.class_type(decl, args);
-        self.is_told_wider(made, &kind) || self.learn_from(made, &kind)
+        let kind = self.world.class_type(decl, args.clone());
+        if self.is_told_wider(made, &kind) {
+            return true;
+        }
+        let known = self.told_before(made).filter(|known| self.learned && known.len() == args.len());
+        let joined = known.and_then(|known| {
+            known
+                .iter()
+                .zip(&args)
+                .map(|(one, other)| self.world.joined_rows(one, other))
+                .collect::<Option<_>>()
+        });
+        let kind = joined.map_or(kind, |args| self.world.class_type(decl, args));
+        self.learn_from(made, &kind)
+    }
+
+    fn told_before(&self, made: ExprId) -> Option<Vec<Type>> {
+        let ExprKind::Local(local) = self.tree[made].kind else {
+            return None;
+        };
+        let known = self.hints.get(&self.locals[large(local.0)].span.start)?;
+        Some(self.world.infos[large(known.class()?.0)].args.clone())
+    }
+
+    pub(crate) fn learn_spread(&mut self, rows: &[Vec<ast::ExprId>], held: &[Type]) -> Checked<()> {
+        let (mut open, pairs) = (Vec::new(), vec![held.to_vec()]);
+        for row in rows {
+            if let [whole] = row.as_slice()
+                && self.exprs[*whole].name().is_some()
+            {
+                let made = self.expr(*whole)?;
+                if self.is_open_type(&self.of(made)) {
+                    open.push(made);
+                }
+            }
+        }
+        if open.is_empty() {
+            return Ok(());
+        }
+        let kind = self.pair_told(rows, pairs)?;
+        let told = kind.iter().flat_map(|kind| open.iter().map(move |made| (*made, kind)));
+        let told: Vec<bool> = told.map(|(made, kind)| self.learn_from(made, kind)).collect();
+        if told.contains(&true) { Err(Failed) } else { Ok(()) }
+    }
+
+    fn pair_told(&mut self, rows: &[Vec<ast::ExprId>], mut pairs: Vec<Vec<Type>>) -> Checked<Option<Type>> {
+        for row in rows {
+            let made = row.iter().map(|id| self.expr(*id)).collect::<Checked<Vec<_>>>()?;
+            pairs.push(match made[..] {
+                [whole] => self.world.args_as(&self.of(whole), "dict").unwrap_or_default().to_vec(),
+                _ => made.iter().map(|one| self.slot(*one)).collect(),
+            });
+        }
+        let is_known = |pair: &Vec<Type>| {
+            pair.len() == 2 && !pair.iter().any(|of| of.is_unknown() || self.is_open_type(of))
+        };
+        let known = pairs.into_iter().find(is_known).zip(self.world.library_class("dict"));
+        Ok(known.map(|(pair, decl)| self.world.class_type(decl, pair)))
     }
 
     fn is_told_wider(&self, made: ExprId, kind: &Type) -> bool {
-        let ExprKind::Local(local) = self.tree[made].kind else {
-            return false;
-        };
         let args = |of: &Type| of.class().map(|id| self.world.infos[large(id.0)].args.clone());
-        let known = self.hints.get(&self.locals[large(local.0)].span.start).and_then(args);
+        let known = self.told_before(made);
         self.learned
             && known.zip(args(kind)).is_some_and(|(known, new)| {
                 known != new && known.iter().zip(&new).all(|(known, new)| self.world.fits(new, known))

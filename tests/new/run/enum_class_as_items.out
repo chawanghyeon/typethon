@@ -1,0 +1,4 @@
+(<Color.RED: 'r'>, <Color.BLUE: 'b'>) 2 5 [<Color.BLUE: 'b'>, <Color.RED: 'r'>]
+{<Size.SMALL: 1>: 0, <Size.LARGE: 5>: 0} 6
+('ann', 3) [('bob', 4)]
+13

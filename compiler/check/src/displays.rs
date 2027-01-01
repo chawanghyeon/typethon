@@ -114,6 +114,9 @@ impl FnCx<'_, '_> {
         if held.is_empty() {
             held = self.held_by(self.hints.get(&span.start), library(how).0);
         }
+        if how == Many::Dict && rows.iter().any(|row| row.len() == 1) {
+            self.learn_spread(rows, &held)?;
+        }
         let mut steps = Vec::new();
         for row in rows {
             if let (Many::Dict, [whole]) = (how, row.as_slice()) {

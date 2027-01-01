@@ -1,0 +1,8 @@
+fast+slow 1 3 3
+fast+slow+x fast+slow+y+z
+{'fast'} {'slow'} {'fast'}
+3 3 2
+slow fast slow fast
+{'slow'}
+slow 3
+text slow

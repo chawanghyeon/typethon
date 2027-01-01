@@ -1,0 +1,12 @@
+{'a': 2, None: 2, 'long enough to be on the heap': 1} 2 2 True False
+A 2
+nothing 2
+LONG ENOUGH TO BE ON THE HEAP 1
+{'a': 2, 'long enough to be on the heap': 1} 2
+{('a', None): 6, ('a', 'b'): 2} True False
+a None 6
+a b 2
+3 True True False
+[1, 2] False
+none zero no 7 no None
+True True False

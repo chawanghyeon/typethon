@@ -11,6 +11,24 @@ use crate::sources::{Gives, Source};
 use crate::world::World;
 use crate::{Checked, Failed};
 
+const LISTING: [&str; 15] = [
+    "tuple",
+    "len",
+    "max",
+    "min",
+    "sorted",
+    "sum",
+    "any",
+    "all",
+    "list",
+    "set",
+    "frozenset",
+    "dict",
+    "zip",
+    "enumerate",
+    "reversed",
+];
+
 #[derive(Clone)]
 enum Held {
     Known(Literal),
@@ -183,6 +201,27 @@ impl World<'_> {
 }
 
 impl<'a> FnCx<'_, 'a> {
+    pub(crate) fn lists_members(&mut self, call: &ast::Call) {
+        let is_listing = match &self.exprs[call.callee].kind {
+            Ast::Name(name) => LISTING.contains(&&**name) && self.is_unhidden(name),
+            Ast::Attribute(_, name) => matches!(&**name, "join" | "extend" | "update" | "fromkeys"),
+            _ => false,
+        };
+        for id in call.args.iter().filter(|_| is_listing) {
+            if self.enum_named(*id).is_some() {
+                self.reading.members.insert(self.exprs[*id].span.start);
+            }
+        }
+    }
+
+    pub(crate) fn members_listed(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
+        let class = self.class_called(name).ok_or(Failed)?;
+        let members = self.world.members_of(class).ok_or(Failed)?;
+        let source = self.each_member((class, members), span)?;
+        let step = self.step_of(source, span);
+        self.gathered(ast::Many::List, step, None, span)
+    }
+
     pub(crate) fn enum_named(&mut self, id: ast::ExprId) -> Option<(ClassId, Arc<Members>)> {
         let Ast::Name(name) = &self.exprs[id].kind else {
             return None;

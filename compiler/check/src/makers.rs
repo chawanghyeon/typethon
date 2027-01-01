@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Many, Name, Passing};
 use types::{ClassId, ExprId, StmtKind, Type};
 
@@ -82,6 +82,24 @@ impl World<'_> {
             }
         }
         binding.found
+    }
+
+    pub(crate) fn class_below(&mut self, decl: usize, above: &Type) -> Option<Type> {
+        let known = self.infos[large(above.class()?.0)].decl;
+        if known == decl {
+            return Some(above.clone());
+        }
+        let vars = self.class_vars(decl);
+        let (unit, bases) = (self.class_decls[decl].unit, self.class_decls[decl].decl.bases.clone());
+        bases.into_iter().find_map(|base| {
+            let home = self.class_decl(unit, base).filter(|home| *home != decl)?;
+            let of = self.class_below(home, above)?;
+            let mut binding = Binding { unit, vars: &vars, found: vec![None; vars.len()] };
+            binding.bind(self, base, &of);
+            let args = binding.found.into_iter().collect::<Option<Vec<_>>>()?;
+            let made = self.class_type(decl, args);
+            self.fits(&made, above).then_some(made)
+        })
     }
 }
 

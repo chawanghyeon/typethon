@@ -1,0 +1,17 @@
+1 2
+rest 3
+rest 4
+-1 None
+stopped
+[1, 2, 3, 4, 5]
+a ['b', 'c']
+ann bob -
+('ann', 3)
+bob 4
+0 3 0
+30
+x ['y', 'z']
+(1, 'a') (2, 'b') None
+p q ?
+h:a,b :
+[1, 2, 3, 4, 5] [7] 3

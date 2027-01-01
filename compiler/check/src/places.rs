@@ -33,6 +33,9 @@ impl FnCx<'_, '_> {
         if let Some(made) = self.constant_beside(name) {
             return Ok(made);
         }
+        if self.reading.members.contains(&span.start) {
+            return self.members_listed(name, span);
+        }
         self.named_outside(name, span)
     }
 
@@ -150,6 +153,9 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn attribute(&mut self, of: ast::ExprId, name: &Name, span: Span) -> Checked<ExprId> {
+        if let Some(held) = self.stop_read(of, name) {
+            return self.name(&held, span);
+        }
         if let Some(value) = self.asks_type(of)
             && let Some(made) = self.type_attribute(value, name, span)?
         {

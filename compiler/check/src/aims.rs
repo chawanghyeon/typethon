@@ -118,8 +118,21 @@ impl<'a> FnCx<'_, 'a> {
         };
         let result = self.result_of(func, span)?;
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
-        let own = params.into_iter().skip(aim.front.len()).filter(|param| param.default.is_none());
+        let own = params
+            .into_iter()
+            .skip(aim.front.len())
+            .filter(|param| param.default.is_none() && !is_gathered(param));
         Ok(Some(FuncType { params: own.map(|param| (param.mode, param.kind)).collect(), result }))
+    }
+
+    fn places_of(&self, own: &[ParamType], count: usize) -> Vec<ParamType> {
+        let by_place = own.iter().take_while(|param| !is_gathered(param) && !is_by_name(param)).cloned();
+        let mut places: Vec<ParamType> = by_place.collect();
+        if let Some(rest) = own.iter().find(|param| param.passing == ast::Passing::Rest) {
+            let kind = self.world.many_of(&rest.kind).unwrap_or(Type::Unknown);
+            places.resize(places.len().max(count), ParamType { kind, ..rest.clone() });
+        }
+        places
     }
 
     fn fits_func(&self, own: &[ParamType], got: &FuncType, wanted: &FuncType) -> bool {
@@ -128,9 +141,10 @@ impl<'a> FnCx<'_, 'a> {
             let is_same = param.mode == Mode::Read || param.mode == given.0 || is_kept;
             is_same && self.world.fits(&given.1, &param.kind)
         };
-        let is_long = wanted.params.len() >= got.params.len() && wanted.params.len() <= own.len();
+        let places = self.places_of(own, wanted.params.len());
+        let is_long = wanted.params.len() >= got.params.len() && wanted.params.len() <= places.len();
         let gives = wanted.result == Type::None || self.world.fits(&got.result, &wanted.result);
-        is_long && gives && wanted.params.iter().zip(own).all(takes)
+        is_long && gives && wanted.params.iter().zip(&places).all(takes)
     }
 
     pub(crate) fn fits_place(&mut self, aim: &Aim, wanted: &FuncType, id: ast::ExprId) -> Checked<()> {
@@ -161,4 +175,12 @@ impl<'a> FnCx<'_, 'a> {
         let text = format!("`{shown}` is {got}, but this parameter takes {wanted}");
         self.fail(Code::InvalidArgumentType, span, text)
     }
+}
+
+pub(crate) fn is_gathered(param: &ParamType) -> bool {
+    matches!(param.passing, ast::Passing::Rest | ast::Passing::Named)
+}
+
+pub(crate) fn is_by_name(param: &ParamType) -> bool {
+    param.passing == ast::Passing::Keyword
 }

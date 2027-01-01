@@ -240,6 +240,16 @@ impl FnCx<'_, '_> {
         }
     }
 
+    fn key_read_for(&mut self, held: ExprId, at: ast::ExprId) -> Checked<ExprId> {
+        let func = self.method_of(held, "__getitem__");
+        let params = func.and_then(|func| self.world.func(func).params.clone());
+        let wanted = params.and_then(|params| Some(params.get(1)?.kind.clone()));
+        let index = self.expected(at, wanted.as_ref())?;
+        let is_pair = matches!(self.of(index), Type::Tuple(_));
+        let fitted = wanted.filter(|_| is_pair).and_then(|wanted| self.fitted(index, &wanted));
+        Ok(fitted.unwrap_or(index))
+    }
+
     fn item_of_changed(
         &mut self,
         (held, at): (ExprId, ast::ExprId),
@@ -250,7 +260,7 @@ impl FnCx<'_, '_> {
         self.changes_from(held, span)?;
         let mut out = Vec::new();
         let held = self.key_kept(held, &mut out);
-        let mut index = self.expr(at)?;
+        let mut index = self.key_read_for(held, at)?;
         if !matches!(self.tree[index].kind, ExprKind::Literal(_)) {
             let (local, read) = self.kept(index);
             out.push(StmtKind::Set(local, index));

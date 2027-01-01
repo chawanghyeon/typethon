@@ -327,13 +327,14 @@ impl<'a> FnCx<'_, 'a> {
             parts = self.fields_of(read, &all, span);
         }
         let mut last = Vec::new();
-        for one in made {
+        for (one, target) in made.into_iter().zip(targets) {
             let one = match self.tree[one].kind {
                 ExprKind::Into(inner) => inner,
                 _ => one,
             };
             let one = self.held_as_lent(one).map_or(one, |(_, raw)| raw);
             let (local, read) = self.kept(one);
+            self.kept_told(*target, one, read);
             let kept = self.kept_in(local, one)?;
             if self.hands_over(one) { &mut last } else { &mut out }.push(kept);
             parts.push(read);

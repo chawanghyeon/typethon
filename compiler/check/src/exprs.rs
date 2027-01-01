@@ -39,7 +39,10 @@ impl FnCx<'_, '_> {
             Ast::Lambda(_) => self.lambda_alone(id, span),
             Ast::Name(name) => self.name_read(id, name, span),
             Ast::Unary(op, of) => self.unary(*op, *of, span),
-            Ast::And(values) | Ast::Or(values) => self.either(values, matches!(expr.kind, Ast::And(_)), span),
+            Ast::And(values) | Ast::Or(values) => {
+                self.wanted = wanted.filter(|_| self.is_display(values[0])).cloned();
+                self.either(values, matches!(expr.kind, Ast::And(_)), span)
+            }
             Ast::Choice { test, then, other } => self.choice(*test, (*then, *other), wanted, span),
             Ast::Call(call) => {
                 self.no_changed_object(id, call)?;
@@ -251,6 +254,10 @@ impl FnCx<'_, '_> {
         };
         let (choice, joined) = self.one_of(read, last, (and, gone), span)?;
         Ok(self.add(ExprKind::Set(local, value, choice), joined, span))
+    }
+
+    fn is_display(&self, id: ast::ExprId) -> bool {
+        matches!(self.exprs[id].kind, Ast::List(_) | Ast::Dict(_) | Ast::Set(_) | Ast::Many { .. })
     }
 
     fn is_test(&self, id: ast::ExprId) -> bool {

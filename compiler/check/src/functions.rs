@@ -7,9 +7,11 @@ use types::{
     Class, ClassId, ExprId, ExprKind, Field, FuncId, FuncType, LocalId, Mode, ParamType, Stmt, StmtKind, Type,
 };
 
+use crate::aims::is_by_name;
 use crate::builtins::Builtin;
 use crate::classes::ClassInfo;
 use crate::context::FnCx;
+use crate::displays::Step;
 use crate::funcs::{Derive, Func, Key, Scope};
 use crate::nested::LAMBDA;
 use crate::world::World;
@@ -257,7 +259,13 @@ impl<'a> FnCx<'_, 'a> {
         let mut given = args.into_iter();
         let mut out = Vec::new();
         for (at, param) in params.iter().enumerate() {
-            let value = match (given.next(), &param.default) {
+            if param.passing == ast::Passing::Rest {
+                let steps = given.by_ref().map(Step::of).collect();
+                out.push(self.packed_steps(param, steps, span)?);
+                continue;
+            }
+            let next = if is_by_name(param) { None } else { given.next() };
+            let value = match (next, &param.default) {
                 (Some(value), _) => value,
                 (None, Some(default)) => self.default(default, span)?,
                 (None, None) => {

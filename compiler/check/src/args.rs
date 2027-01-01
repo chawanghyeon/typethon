@@ -154,6 +154,16 @@ impl FnCx<'_, '_> {
                 _ => Step::of(self.expected(id, Some(&of))?),
             });
         }
+        self.packed_steps(param, steps, span)
+    }
+
+    pub(crate) fn packed_steps(
+        &mut self,
+        param: &ParamType,
+        mut steps: Vec<Step>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let of = self.world.many_of(&param.kind).ok_or(Failed)?;
         let (before, of) = self.lent_steps(&mut steps, param.mode, of);
         let list = self.filled(ast::Many::List, steps, vec![of], span)?;
         let made = self.many_from(list, span)?;
@@ -209,8 +219,8 @@ impl FnCx<'_, '_> {
     fn looped_for(&mut self, given: ast::ExprId, wanted: Option<&Type>, how: ast::Many) -> Checked<ExprId> {
         let span = self.exprs[given].span;
         let name = crate::displays::library(how).0;
-        if how == ast::Many::Dict && wanted.is_some() && self.is_empty_display(given) {
-            return self.listed(how, &[], wanted, span);
+        if let Some(ones) = self.parts_listed(given, wanted, how) {
+            return self.listed(how, &ones, wanted, span);
         }
         let stops_early = std::mem::take(&mut self.iterates);
         self.iterates = matches!(self.exprs[given].kind, ast::ExprKind::Call(_));
@@ -225,6 +235,20 @@ impl FnCx<'_, '_> {
             if how == ast::Many::Dict { self.drained(made, span)? } else { self.object_source(made, span)? };
         let step = self.step_of(source, span);
         self.gathered(how, step, wanted, span)
+    }
+
+    fn parts_listed(
+        &self,
+        given: ast::ExprId,
+        wanted: Option<&Type>,
+        how: ast::Many,
+    ) -> Option<Vec<Vec<ast::ExprId>>> {
+        if how == ast::Many::Dict {
+            return wanted.filter(|_| self.is_empty_display(given)).map(|_| Vec::new());
+        }
+        let ast::ExprKind::List(all) = &self.exprs[given].kind else { return None };
+        wanted.filter(|of| how == ast::Many::Set && self.world.erased(of) != **of)?;
+        Some(all.iter().map(|id| vec![*id]).collect())
     }
 
     fn is_looped(&mut self, made: ExprId) -> bool {

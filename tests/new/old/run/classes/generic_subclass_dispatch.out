@@ -1,0 +1,4 @@
+a/1 flip 2/b c/3
+Pair(first='d', second='##') Pair(first='b', second='##')
+flip pair named e
+a 1

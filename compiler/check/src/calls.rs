@@ -22,9 +22,14 @@ impl FnCx<'_, '_> {
             if &**name == wanted && !self.is_variable(name) && self.world.bound(self.scope.unit, name).is_none())
     }
 
+    pub(crate) fn is_unhidden(&self, name: &Name) -> bool {
+        !self.is_variable(name) && self.world.bound(self.scope.unit, name).is_none_or(|(unit, _)| unit > 0)
+    }
+
     pub(crate) fn call(&mut self, call: &ast::Call, wanted: Option<&Type>, span: Span) -> Checked<ExprId> {
         let exprs = self.exprs;
         let place = exprs[call.callee].span;
+        self.lists_members(call);
         let name = match &exprs[call.callee].kind {
             Ast::Name(name) => name,
             Ast::Attribute(of, name) => return self.sent(*of, name, (call, wanted), span),

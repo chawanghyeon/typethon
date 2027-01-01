@@ -109,6 +109,8 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<Option<ExprId>> {
         let name = format!("__i{}__", special(op));
+        let right =
+            if matches!(op, Binary::Sub | Binary::BitAnd) { self.seen_like(right, left) } else { right };
         match self.sent_one(left, &name, right, span)? {
             Some(made) if self.of(made) == Type::None => Ok(Some(made)),
             Some(_) => self.unsupported(&format!("a `{name}` that returns a value"), span),

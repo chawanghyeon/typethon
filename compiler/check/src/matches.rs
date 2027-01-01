@@ -6,6 +6,8 @@ use crate::context::FnCx;
 use crate::narrow::{Known, Narrowed, Sides, either};
 use crate::{Checked, Failed};
 
+const SELF_MATCHED: [&str; 7] = ["bytes", "dict", "frozenset", "list", "set", "str", "tuple"];
+
 struct Matched {
     test: Option<ExprId>,
     yes: Known,
@@ -47,6 +49,7 @@ impl<'a> FnCx<'_, 'a> {
                 body.insert(at, Stmt { kind: StmtKind::Delete(local), span: case.span });
             }
             rows.push((test, body));
+            self.parts_left(&cases[..=at], read, &of);
             self.reached &= self.left_over(&cases[..=at], &of).is_none_or(|left| !left.is_empty());
         }
         if self.reached {
@@ -66,6 +69,20 @@ impl<'a> FnCx<'_, 'a> {
         }
         out.extend(rest.into_iter().map(|stmt| stmt.kind));
         Ok(out)
+    }
+
+    fn parts_left(&mut self, cases: &'a [Case], read: ExprId, of: &Type) {
+        let Type::Union(all) = of else { return };
+        for one in all.iter() {
+            let is_covered = self.left_over(cases, one).is_some_and(|left| left.is_empty());
+            let (now, spot) = (self.read(read), self.spot(read));
+            let now = self.of(now);
+            if let Some(spot) = spot.filter(|_| is_covered && now.members().contains(one)) {
+                let left = now.without(|part| part == one);
+                self.reached &= left != Type::Never;
+                self.narrow(&vec![(spot, left)]);
+            }
+        }
     }
 
     fn subject(
@@ -419,7 +436,7 @@ impl<'a> FnCx<'_, 'a> {
             whole.no = spot.map(|spot| vec![(spot, Type::Never)]);
         }
         let seen = self.seen_as(subject, wanted.clone());
-        let Some(id) = wanted.class() else {
+        let Some(id) = wanted.class().filter(|id| !self.is_self_matched(*id)) else {
             if let [only] = args {
                 let inner = self.pattern(only, seen)?;
                 self.joined_pattern(&mut whole, inner, span);
@@ -427,6 +444,11 @@ impl<'a> FnCx<'_, 'a> {
             return Ok(whole);
         };
         self.field_patterns(whole, (id, wanted, seen), (args, named), span)
+    }
+
+    fn is_self_matched(&self, id: ClassId) -> bool {
+        let decl = &self.world.class_decls[self.world.infos[large(id.0)].decl];
+        decl.unit > 0 && SELF_MATCHED.contains(&&*decl.decl.name)
     }
 
     fn field_patterns(

@@ -107,6 +107,25 @@ impl FnCx<'_, '_> {
         if is_mixed { (self.erased_expr(left), self.erased_expr(right)) } else { (left, right) }
     }
 
+    pub(crate) fn seen_like(&mut self, made: ExprId, other: ExprId) -> ExprId {
+        let (got, wanted) = (self.of(made), self.of(other));
+        let is_class = got != wanted && got.class().is_some();
+        if !is_class || self.world.erased(&got) != self.world.erased(&wanted) {
+            return made;
+        }
+        let span = self.tree[made].span;
+        self.tree.add(ExprKind::Member(made), wanted, span)
+    }
+
+    pub(crate) fn kept_told(&mut self, target: types::syntax::ExprId, made: ExprId, read: ExprId) {
+        let local = self.exprs[target].name().and_then(|name| self.names.get(name));
+        let kind = local.map(|local| &self.locals[large(local.0)].kind);
+        if kind.is_some_and(|kind| self.world.erased(kind) != *kind) {
+            let told = self.told_of(made);
+            self.known.insert(read, told);
+        }
+    }
+
     pub(crate) fn erased_expr(&mut self, made: ExprId) -> ExprId {
         let of = self.of(made);
         let plain = self.world.erased(&of);

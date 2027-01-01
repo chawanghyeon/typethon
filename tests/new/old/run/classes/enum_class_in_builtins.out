@@ -1,0 +1,9 @@
+[<Grade.A: 3>, <Grade.B: 5>, <Grade.C: 1>] (<Color.RED: 'r'>, <Color.BLUE: 'b'>) 2
+[<Color.BLUE: 'b'>, <Color.RED: 'r'>]
+{<Color.RED: 'r'>: 0, <Color.BLUE: 'b'>: 0} True
+[<Grade.A: 3>, <Grade.B: 5>, <Grade.C: 1>] z, y
+5 1
+[<Word.Y: 'y'>, <Word.Z: 'z'>]
+Color.RED
+[<Grade.C: 1>, <Grade.B: 5>, <Grade.A: 3>] [(0, <Color.RED: 'r'>), (1, <Color.BLUE: 'b'>)] [(<Color.RED: 'r'>, <Word.Z: 'z'>), (<Color.BLUE: 'b'>, <Word.Y: 'y'>)]
+{<Color.RED: 'r'>: 1, <Color.BLUE: 'b'>: 1}

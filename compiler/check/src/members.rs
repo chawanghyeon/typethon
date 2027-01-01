@@ -56,10 +56,7 @@ impl FnCx<'_, '_> {
             let seen = self.seen_as(read, one.clone());
             found.push((one, each(self, seen)?));
         }
-        let mut joined = found.first().map(|(_, one)| self.of(*one)).ok_or(Failed)?;
-        for (_, one) in &found {
-            joined = self.one_type(&joined, &self.of(*one), span)?;
-        }
+        let joined = self.joined_kinds(&found, span)?;
         let mut whole = None;
         for (one, value) in found.into_iter().rev() {
             let value = self.fitted(value, &joined).ok_or(Failed)?;
@@ -76,6 +73,17 @@ impl FnCx<'_, '_> {
             Some(kept) => self.blocked(vec![kept], whole, span),
             None => whole,
         })
+    }
+
+    fn joined_kinds(&mut self, found: &[(&Type, ExprId)], span: Span) -> Checked<Type> {
+        let mut joined = found.first().map(|(_, one)| self.of(*one)).ok_or(Failed)?;
+        for (_, one) in found {
+            let got = self.of(*one);
+            let base = self.one_type(&joined, &got, span)?;
+            let is_wider = base.class().is_some() && base != joined && base != got;
+            joined = if is_wider { Type::union([joined, got]) } else { base };
+        }
+        Ok(joined)
     }
 
     pub(crate) fn either_number(

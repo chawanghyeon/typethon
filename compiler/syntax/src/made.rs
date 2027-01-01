@@ -215,7 +215,29 @@ impl Reader<'_> {
             }
             return self.exprs.add(ExprKind::Call(Call { callee: call.callee, args, keywords }), span);
         }
-        given.push(items);
+        if let Some((of, name)) = self.view(items) {
+            let place = self.exprs[of].span;
+            let of = self.given(of, given);
+            let callee = self.exprs.add(ExprKind::Attribute(of, name), place);
+            let call = Call { callee, args: Vec::new(), keywords: Vec::new() };
+            return self.exprs.add(ExprKind::Call(call), span);
+        }
+        self.given(items, given)
+    }
+
+    fn view(&self, items: ExprId) -> Option<(ExprId, Name)> {
+        let ExprKind::Call(call) = &self.exprs[items].kind else { return None };
+        match &self.exprs[call.callee].kind {
+            ExprKind::Attribute(of, name) if matches!(&**name, "items" | "keys" | "values") => {
+                (call.args.is_empty() && call.keywords.is_empty()).then(|| (*of, name.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    fn given(&mut self, value: ExprId, given: &mut Vec<ExprId>) -> ExprId {
+        let span = self.exprs[value].span;
+        given.push(value);
         let name = Name::from(format!("${}", given.len() - 1));
         self.exprs.add(ExprKind::Name(name), span)
     }

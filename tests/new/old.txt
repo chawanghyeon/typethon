@@ -45,6 +45,7 @@ run/classes/declared_fields_inherited.py
 run/classes/del_runs_after_a_field_is_read.py
 run/classes/described_attributes.py
 run/classes/docstrings_left_out.py
+run/classes/enum_class_in_builtins.py
 run/classes/enum_data.py
 run/classes/enum_defaults.py
 run/classes/enum_docstring.py
@@ -85,6 +86,7 @@ run/classes/generic_inheritance.py
 run/classes/generic_methods.py
 run/classes/generic_parameter_takes_subclass.py
 run/classes/generic_quoted_inside.py
+run/classes/generic_subclass_dispatch.py
 run/classes/generic_subclass_in_own_field.py
 run/classes/generic_subclass_variable_names.py
 run/classes/getattr_of_literal.py
@@ -134,6 +136,8 @@ run/classes/nested_enum_with_methods.py
 run/classes/new_object_changed_as_base.py
 run/classes/none_class_values.py
 run/classes/object_base.py
+run/classes/own_fields_below_a_frozen_dataclass.py
+run/classes/own_method_of_a_union_member.py
 run/classes/plain_subclass_of_dataclass.py
 run/classes/polymorphism.py
 run/classes/polymorphism_structures.py
@@ -235,6 +239,7 @@ run/collections/dict_update_shifted_pairs.py
 run/collections/dicts.py
 run/collections/empty_by_name.py
 run/collections/empty_dict_filled_by_update.py
+run/collections/empty_dict_spread_only.py
 run/collections/empty_for_optional.py
 run/collections/empty_literal_reassigned.py
 run/collections/empty_tables_told_by_what_is_joined.py
@@ -291,6 +296,7 @@ run/collections/nested_tuples.py
 run/collections/next_of_map.py
 run/collections/numbered_by_len.py
 run/collections/open_table_read_first.py
+run/collections/optional_keys.py
 run/collections/partial_types.py
 run/collections/pop_index_messages.py
 run/collections/popitem_drains.py
@@ -346,6 +352,7 @@ run/collections/tuple_targets.py
 run/collections/tuples.py
 run/collections/tuples_of_differing_lengths.py
 run/collections/tuples_of_one_shape_compared.py
+run/collections/tuples_with_none_in_open_tables.py
 run/collections/typed_table_as_any.py
 run/collections/unpack_iterator_lists.py
 run/collections/unpack_unread_names.py
@@ -413,6 +420,7 @@ run/control/match_capture_of_failed_guard.py
 run/control/match_capture_of_subject.py
 run/control/match_guard_raises.py
 run/control/match_names_when_guard_raises.py
+run/control/match_unions.py
 run/control/name_twice_in_target.py
 run/control/names_bound_again_inside.py
 run/control/nested_index_calls.py
@@ -498,6 +506,7 @@ run/exceptions/recursion_is_caught.py
 run/exceptions/repr_of_arguments.py
 run/exceptions/return_closes_iterators.py
 run/exceptions/second_names.py
+run/exceptions/stop_iteration_value.py
 run/exceptions/super_str.py
 run/exceptions/tested_fields.py
 run/exceptions/timeout_is_os_error.py
@@ -571,6 +580,7 @@ run/functions/function_table.py
 run/functions/function_value_iterators.py
 run/functions/function_value_runs_itself.py
 run/functions/function_values.py
+run/functions/function_values_with_defaults.py
 run/functions/functions_in_star_arguments.py
 run/functions/gather_of_a_coroutine_without_a_result.py
 run/functions/gather_of_started_tasks.py
@@ -590,6 +600,7 @@ run/functions/generic_run_time_template.py
 run/functions/generic_shapes.py
 run/functions/generic_star_args.py
 run/functions/generics.py
+run/functions/iter_locals.py
 run/functions/iter_sentinel.py
 run/functions/iter_sentinel_stops.py
 run/functions/iterables_passed_on.py
@@ -597,6 +608,7 @@ run/functions/iterator_keeps_value.py
 run/functions/iterator_of_own_class.py
 run/functions/keyword_arguments.py
 run/functions/lambdas_without_parameters.py
+run/functions/literal_containers_read.py
 run/functions/literal_from_a_tested_text.py
 run/functions/literal_kept_past_calls.py
 run/functions/literal_values.py
@@ -693,6 +705,7 @@ run/optionals/assert_narrows.py
 run/optionals/borrowed_choice.py
 run/optionals/branch_reads_below_a_tested_name.py
 run/optionals/default_assigned.py
+run/optionals/displays_before_or.py
 run/optionals/exchanged_names_keep_what_is_known.py
 run/optionals/field_kept_after_loop.py
 run/optionals/field_narrowed_passed_as_optional.py
@@ -969,6 +982,7 @@ ui/classes/dataclass_eq_false_compared.py
 ui/classes/dataclass_field_unimported.py
 ui/classes/dataclass_fields_value.py
 ui/classes/dataclass_frozen_assign.py
+ui/classes/dataclass_frozen_below.py
 ui/classes/dataclass_frozen_init.py
 ui/classes/dataclass_frozen_mismatch.py
 ui/classes/dataclass_frozen_mutable_field.py
@@ -1174,6 +1188,7 @@ ui/exceptions/raise_bare.py
 ui/exceptions/raise_from_not_an_exception.py
 ui/exceptions/raise_from_not_caught.py
 ui/exceptions/raise_stored_object.py
+ui/exceptions/stop_value_unclear.py
 ui/exceptions/try_as_compared.py
 ui/exceptions/try_as_deleted_on_break.py
 ui/exceptions/try_as_deleted_on_continue.py

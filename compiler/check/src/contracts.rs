@@ -1,10 +1,11 @@
 use std::collections::BTreeSet;
 
 use types::syntax::Name;
-use types::syntax::diagnostics::{Code, Fix, Span, large};
-use types::{ExprId, ExprKind, FuncId, Hold, LocalId, Mode, StmtKind, Type};
+use types::syntax::diagnostics::{Code, Fix, Span, large, small};
+use types::{ClassId, ExprId, ExprKind, FuncId, Hold, LocalId, Mode, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::funcs::has;
 use crate::lent::inside;
 use crate::owning::INOUT;
 use crate::{Checked, Failed};
@@ -149,7 +150,7 @@ impl FnCx<'_, '_> {
         let seen = self.of(of);
         let frozen = seen.class().and_then(|class| self.world.frozen_below(class));
         match self.data_of(frozen.as_ref().unwrap_or(&seen)) {
-            Some((data, class)) if data.is_frozen && !data.is_record => {
+            Some((data, class)) if data.is_frozen && !data.is_record && !self.is_own_field(place, &seen) => {
                 let span = self.tree[place].span;
                 let shown = self.world.input.sources.text(span);
                 let text = format!("cannot change `{shown}`: `{class}` is a frozen dataclass");
@@ -158,6 +159,28 @@ impl FnCx<'_, '_> {
             }
             _ => Ok(()),
         }
+    }
+
+    fn is_own_field(&self, place: ExprId, of: &Type) -> bool {
+        let (Some(class), ExprKind::Field(_, at)) = (of.class(), &self.tree[place].kind) else {
+            return false;
+        };
+        let Some(field) = self.world.classes[class].fields.get(*at) else { return false };
+        let lineage = self.world.lineage(self.world.infos[large(class.0)].decl);
+        let is_data = |decl: &usize| {
+            let decl = &self.world.class_decls[*decl];
+            has(&self.world.units[decl.unit].module.exprs, &decl.decl.decorators, "dataclass")
+        };
+        let base = lineage.iter().copied().find(is_data).filter(|base| lineage.first() != Some(base));
+        let above = base.and_then(|base| {
+            (0..self.world.infos.len()).find(|at| {
+                let id = ClassId(small(*at));
+                self.world.infos[*at].decl == base && self.world.classes.is_below(class, id)
+            })
+        });
+        above.is_some_and(|above| {
+            self.world.classes.0[above].fields.iter().all(|known| known.name != field.name)
+        })
     }
 
     fn holds_count(&self, of: ExprId) -> bool {

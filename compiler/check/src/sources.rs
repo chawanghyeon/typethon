@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal};
 use types::{ExprId, ExprKind, FuncId, LocalId, Stmt, StmtKind, Type};
 
@@ -13,6 +13,7 @@ pub(crate) struct Reading {
     pub(crate) keeps: bool,
     pub(crate) is_used: bool,
     pub(crate) changed: Option<ast::ExprId>,
+    pub(crate) members: BTreeSet<u32>,
 }
 
 pub(crate) enum Gives {
@@ -122,6 +123,10 @@ impl FnCx<'_, '_> {
         }
         if let Some((of, name)) = self.viewed(id) {
             let made = self.expr(of)?;
+            let is_held = self.exprs[of].name().is_some_and(|name| name.starts_with('$'));
+            if is_held && self.of(made).class().is_some_and(|class| self.is_own_kind(class)) {
+                return self.unsupported(&format!("`{name}()` of this kept in a variable"), span);
+            }
             if let Some(list) = self.key_entries(made, &name, span)? {
                 return self.object_source(list, span);
             }
@@ -140,6 +145,10 @@ impl FnCx<'_, '_> {
         }
         let made = self.iterating(id)?;
         self.drained(made, span)
+    }
+
+    fn is_own_kind(&self, class: types::ClassId) -> bool {
+        self.world.class_decls[self.world.infos[large(class.0)].decl].unit == 0
     }
 
     fn only_reads(&mut self, id: ast::ExprId) {

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
-use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Many, StmtKind as AstStmt};
+use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, StmtKind as AstStmt};
 use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
@@ -139,11 +139,8 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn iterating(&mut self, id: ast::ExprId) -> Checked<ExprId> {
-        if let Some(found) = self.enum_named(id) {
-            let span = self.exprs[id].span;
-            let source = self.each_member(found, span)?;
-            let step = self.step_of(source, span);
-            return self.gathered(Many::List, step, None, span);
+        if let Some(name) = self.exprs[id].name().filter(|_| self.enum_named(id).is_some()) {
+            return self.members_listed(name, self.exprs[id].span);
         }
         self.iterates = true;
         self.expr(id)
@@ -233,6 +230,10 @@ impl<'a> FnCx<'_, 'a> {
         if result.as_ref().is_some_and(|result| *result != Type::None) {
             source.after.clear();
         }
+        let mut first = match iterator {
+            Some(iterator) if !is_new => self.forgets_answer(iterator, span)?,
+            _ => Vec::new(),
+        };
         let step = self.step_of(source, span);
         let mut gives = if self.asks_wait() {
             self.may_change();
@@ -243,7 +244,8 @@ impl<'a> FnCx<'_, 'a> {
         if let StmtKind::Yield(_, into) = &mut gives {
             *into = from;
         }
-        let body = wrapped(step.around, vec![gives], span);
+        first.extend(wrapped(step.around, vec![gives], span));
+        let body = first;
         let (Some(iterator), Some(_)) = (iterator, result.filter(|result| *result != Type::None)) else {
             return Ok(self.blocked(body, none, span));
         };
@@ -251,17 +253,11 @@ impl<'a> FnCx<'_, 'a> {
             let never = self.library("fail_unasked", Vec::new(), span)?;
             return Ok(self.blocked(body, never, span));
         }
-        let answer = self.method_of(iterator, "answer").ok_or(Failed)?;
-        let value = self.send(answer, iterator, Vec::new(), span)?;
+        let value = self.own_answer(iterator, span)?;
         if is_new {
             return Ok(self.ends_with(body, value, span));
         }
-        let has = self.method_of(iterator, "has_answer").ok_or(Failed)?;
-        let test = self.send(has, iterator, Vec::new(), span)?;
-        let joined = Type::union([self.of(value), Type::None]);
-        let value = self.fitted(value, &joined).ok_or(Failed)?;
-        let none = self.fitted(none, &joined).ok_or(Failed)?;
-        let choice = self.add(ExprKind::Choice(test, value, none), joined, span);
+        let choice = self.answer_if_any(iterator, span)?;
         Ok(self.blocked(body, choice, span))
     }
 
@@ -352,7 +348,9 @@ impl<'a> FnCx<'_, 'a> {
         }
         if let (ExprKind::Local(_), None) = (&self.tree[made].kind, other) {
             let taken = self.method_of(made, "taken").ok_or(Failed)?;
-            return self.send(taken, made, Vec::new(), span);
+            let forgets = self.forgets_answer(made, span)?;
+            let item = self.send(taken, made, Vec::new(), span)?;
+            return Ok(if forgets.is_empty() { item } else { self.blocked(forgets, item, span) });
         }
         let source = match self.world.iterated(&of) {
             Some(_) => self.iterator_source(made, span)?,

@@ -20,6 +20,7 @@ impl FnCx<'_, '_> {
         let view = self.view_behind(of)?;
         let made = match &view {
             Some((made, _)) => *made,
+            None if self.enum_named(of).is_some() => self.iterating(of)?,
             None => self.expr(of)?,
         };
         if let Some(own) = self.method_of(made, "__reversed__") {

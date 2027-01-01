@@ -1,0 +1,7 @@
+'a' 1 None
+'' None ''
+'ccc' 5 None
+[('a', 1), ('', None), ('ccc', 5)]
+[(4, 'a', None), (5, None, 2.5), (6, 'c', 3.5)]
+1
+[(None, 3)]

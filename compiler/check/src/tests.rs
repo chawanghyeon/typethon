@@ -291,6 +291,9 @@ impl FnCx<'_, '_> {
         if members.is_empty() && ["list", "dict", "tuple"].contains(&&*name) {
             return self.world.holds_any(&name).map(|one| vec![one]);
         }
+        if members.is_empty() && self.world.class_decls[decl].unit == 0 {
+            return Ok(of.members().iter().filter_map(|one| self.world.class_below(decl, one)).collect());
+        }
         Ok(members)
     }
 
