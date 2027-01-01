@@ -10,6 +10,7 @@ use crate::{Checked, Failed};
 pub(crate) struct Given {
     pub(crate) made: ExprId,
     pub(crate) written: ast::ExprId,
+    pub(crate) at: Option<Span>,
 }
 
 impl<'a> FnCx<'_, 'a> {
@@ -41,7 +42,7 @@ impl<'a> FnCx<'_, 'a> {
         made: ExprId,
         written: ast::ExprId,
     ) -> Checked<Vec<StmtKind>> {
-        self.set(target, &Given { made, written })
+        self.set(target, &Given { made, written, at: None })
     }
 
     fn is_parts(&self, target: ast::ExprId) -> bool {
@@ -81,7 +82,7 @@ impl<'a> FnCx<'_, 'a> {
         let made = self.given_value(targets, value, made?)?;
         self.unpacks = false;
         if let [target] = targets {
-            return self.set(*target, &Given { made, written: value });
+            return self.set(*target, &Given { made, written: value, at: None });
         }
         let of = self.of(made);
         if !self.world.classes.is_shared(&of) {
@@ -93,7 +94,7 @@ impl<'a> FnCx<'_, 'a> {
         let mut out = vec![StmtKind::Set(kept, made)];
         for target in targets {
             let made = self.add(ExprKind::Local(kept), of.clone(), span);
-            out.extend(self.set(*target, &Given { made, written: value })?);
+            out.extend(self.set(*target, &Given { made, written: value, at: None })?);
         }
         Ok(out)
     }
@@ -158,15 +159,6 @@ impl<'a> FnCx<'_, 'a> {
             }
             _ => self.unsupported("this target of an assignment", span),
         }
-    }
-
-    pub(crate) fn set_to(
-        &mut self,
-        target: ast::ExprId,
-        made: ExprId,
-        written: ast::ExprId,
-    ) -> Checked<Vec<StmtKind>> {
-        self.set(target, &Given { made, written })
     }
 
     fn set(&mut self, target: ast::ExprId, given: &Given) -> Checked<Vec<StmtKind>> {
@@ -288,7 +280,7 @@ impl<'a> FnCx<'_, 'a> {
         self.widens(&item.kind, made, given.made)?;
         let shown = self.world.text(self.scope.unit, of).into();
         let index = self.expected(at, Some(&key.kind))?;
-        let index = self.fits(&shown, &key.kind, &Given { made: index, written: at })?;
+        let index = self.fits(&shown, &key.kind, &Given { made: index, written: at, at: None })?;
         let mut value = self.fits(&shown, &item.kind, given)?;
         let mut out = Vec::new();
         if self.runs(at) || self.runs(given.written) && !matches!(self.tree[index].kind, ExprKind::Literal(_))
@@ -309,39 +301,18 @@ impl<'a> FnCx<'_, 'a> {
 
     fn spread(&mut self, targets: &[ast::ExprId], given: &Given) -> Checked<Vec<StmtKind>> {
         let of = self.of(given.made);
-        let span = self.exprs[given.written].span;
         let is_star = |id: &ast::ExprId| matches!(self.exprs[*id].kind, AstKind::Star(_));
         let sides = self.world.sides_of(&of).filter(|all| all.len() == targets.len());
         let Some(all) = sides.filter(|_| !targets.iter().any(is_star)) else {
             return self.taken_apart(targets, given.made, given.written);
         };
-        let mut out = Vec::new();
-        let mut parts = Vec::new();
-        let made = match &self.tree[given.made].kind {
-            ExprKind::Make(made) if matches!(of, Type::Tuple(_)) => made.clone(),
-            _ => Vec::new(),
-        };
-        if made.is_empty() {
-            let (local, read) = self.kept(given.made);
-            out.push(self.kept_in(local, given.made)?);
-            parts = self.fields_of(read, &all, span);
-        }
-        let mut last = Vec::new();
-        for (one, target) in made.into_iter().zip(targets) {
-            let one = match self.tree[one].kind {
-                ExprKind::Into(inner) => inner,
-                _ => one,
+        let (mut out, parts) = self.pulled(targets, given.made, &all)?;
+        for (number, (target, made)) in targets.iter().zip(parts).enumerate() {
+            let (written, at) = match &self.exprs[given.written].kind {
+                AstKind::Tuple(all) if all.len() == targets.len() => (all[number], None),
+                _ => (given.written, Some(self.exprs[*target].span)),
             };
-            let one = self.held_as_lent(one).map_or(one, |(_, raw)| raw);
-            let (local, read) = self.kept(one);
-            self.kept_told(*target, one, read);
-            let kept = self.kept_in(local, one)?;
-            if self.hands_over(one) { &mut last } else { &mut out }.push(kept);
-            parts.push(read);
-        }
-        out.append(&mut last);
-        for (target, made) in targets.iter().zip(parts) {
-            out.extend(self.set(*target, &Given { made, written: given.written })?);
+            out.extend(self.set(*target, &Given { made, written, at })?);
         }
         Ok(out)
     }
@@ -385,10 +356,12 @@ impl<'a> FnCx<'_, 'a> {
         }
         let fix = match (wanted, &got) {
             (Type::Int, Type::Float) => self.started_as_float(name),
-            (Type::Float, Type::Int) => as_float(self.world, self.scope.unit, given.written),
+            (Type::Float, Type::Int) if given.at.is_none() => {
+                as_float(self.world, self.scope.unit, given.written)
+            }
             _ => None,
         };
-        let span = self.exprs[given.written].span;
+        let span = given.at.unwrap_or(self.exprs[given.written].span);
         if let Some(failed) = self.not_a_part(&self.told_of(given.made), wanted, span) {
             return Err(failed);
         }

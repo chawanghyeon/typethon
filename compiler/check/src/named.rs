@@ -68,7 +68,7 @@ impl FnCx<'_, '_> {
             return Ok(None);
         };
         let made = self.expr(of)?;
-        let value = Given { made: self.expr(value)?, written: value };
+        let value = Given { made: self.expr(value)?, written: value, at: None };
         let name = Name::from(name);
         let Some(place) = self.field(made, &name, span)? else {
             let text = format!("`{}` has no field `{name}`", self.of(made));

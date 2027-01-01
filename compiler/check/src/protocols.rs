@@ -117,6 +117,14 @@ impl World<'_> {
         at.is_some()
     }
 
+    pub(crate) fn is_wholly(&self, one: &Type, wanted: &[Type]) -> bool {
+        wanted.iter().any(|class| self.fits(one, class) || (*one == Type::Bool && *class == Type::Int))
+    }
+
+    pub(crate) fn may_turn_out(&self, class: &Type, of: &Type) -> bool {
+        of.class().is_some() && self.may_be_both(class, of)
+    }
+
     pub(crate) fn may_be_both(&self, one: &Type, of: &Type) -> bool {
         let both = |(a, b): (ClassId, ClassId)| {
             let mut ids = (0..self.infos.len()).map(|at| ClassId(small(at)));

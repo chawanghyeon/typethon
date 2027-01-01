@@ -1,0 +1,8 @@
+error[invalid-argument-type]: this value is always int, so the test has one answer
+ --> class_test_of_an_enum_in_an_int.py:9:23
+  |
+9 |     return isinstance(x, Level)
+  |                       ^
+  = help: write `False` for `isinstance(x, Level)`, which is always False (safe fix)
+
+1 error

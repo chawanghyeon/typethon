@@ -226,7 +226,8 @@ impl FnCx<'_, '_> {
             };
             let value = self.expected(word.value, Some(&fields[at].kind))?;
             let shown = fields[at].name.clone();
-            let value = self.fits(&shown, &fields[at].kind, &Given { made: value, written: word.value })?;
+            let value =
+                self.fits(&shown, &fields[at].kind, &Given { made: value, written: word.value, at: None })?;
             let (kept, value_read) = self.kept(value);
             out.push(StmtKind::Set(kept, value));
             parts[at] = Some(value_read);

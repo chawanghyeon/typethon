@@ -9,7 +9,7 @@ const TEXTS: [&str; 3] = ["str", "int", "float"];
 const HOLDERS: [&str; 4] = ["list", "dict", "set", "tuple"];
 
 impl FnCx<'_, '_> {
-    fn owners(&self, name: &str) -> Vec<&'static str> {
+    pub(crate) fn owners(&self, name: &str) -> Vec<&'static str> {
         let holds = |class: &str| {
             let decl = self.world.library_class(class);
             let found = decl.and_then(|decl| self.world.class_decls[decl].method(name));

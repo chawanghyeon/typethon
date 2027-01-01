@@ -208,6 +208,12 @@ impl FnCx<'_, '_> {
             };
             return self.fail(Code::InvalidAssignment, span, text);
         }
+        let is_enum =
+            of.class().is_some_and(|class| self.world.is_members(self.world.infos[large(class.0)].decl));
+        if is_enum && matches!(&**name, "value" | "name") {
+            let text = format!("the `{name}` of an enum member cannot be changed");
+            return self.fail(Code::InvalidAssignment, span, text);
+        }
         let help = Fix::help(format!("assign `self.{name}` in `__init__` first"));
         self.fail_with(Code::UnresolvedAttribute, span, format!("`{of}` has no field `{name}`"), help)
     }
@@ -235,19 +241,47 @@ impl FnCx<'_, '_> {
         {
             return self.may_be_none(&format!("read `.{name}`"), of, span);
         }
+        if kind == Type::None && self.maybe_none(of).is_some() {
+            return self.is_none_here(of, span);
+        }
         if self.is_open_union(&kind) {
             return self.by_member(of, span, |cx, one| cx.attribute_of(one, name, span));
         }
-        if let Some(class) = kind.class() {
-            if let Some(value) = self.constant_read(of, class, name)? {
-                return Ok(value);
-            }
-            if let Some(func) = self.world.method(class, name) {
-                if self.world.is_property(class, name) {
-                    return self.send(func, of, Vec::new(), span);
-                }
-                return self.unsupported("a method used as a value", span);
-            }
+        if let Some(class) = kind.class()
+            && let Some(read) = self.class_part(of, (class, name), span)?
+        {
+            return Ok(read);
+        }
+        self.unheld(of, name, span)
+    }
+
+    fn class_part(
+        &mut self,
+        of: ExprId,
+        (class, name): (ClassId, &Name),
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        if let Some(value) = self.constant_read(of, class, name)? {
+            return Ok(Some(value));
+        }
+        let Some(func) = self.world.method(class, name) else {
+            return Ok(None);
+        };
+        if self.world.is_property(class, name) {
+            return self.send(func, of, Vec::new(), span).map(Some);
+        }
+        if self.world.func(func).scope.unit > 0 && self.scope.unit == 0 {
+            return self.method_read(of, name, span);
+        }
+        self.unsupported("a method used as a value", span)
+    }
+
+    fn unheld(&mut self, of: ExprId, name: &Name, span: Span) -> Checked<ExprId> {
+        let kind = self.of(of);
+        let shown = kind.to_string();
+        let holder = shown.split('[').next().unwrap_or(&shown);
+        if self.scope.unit == 0 && self.owners(name).contains(&holder) {
+            return self.method_read(of, name, span);
         }
         if &**name == "_fields"
             && let Some(names) = self.field_names(&kind, span)
@@ -258,13 +292,35 @@ impl FnCx<'_, '_> {
         self.fail_near(Code::UnresolvedAttribute, span, format!("`{kind}` has no field `{name}`"), fix)
     }
 
+    pub(crate) fn maybe_none(&self, held: ExprId) -> Option<Type> {
+        let mut at = held;
+        while let ExprKind::Member(inner) = self.tree[at].kind {
+            at = inner;
+        }
+        let of = self.of(at);
+        let is_maybe = of.members().len() > 1 && of.members().contains(&Type::None);
+        let is_told = !self.of(held).members().contains(&Type::None);
+        (is_maybe && !is_told).then_some(of)
+    }
+
+    pub(crate) fn is_none_here<T>(&mut self, held: ExprId, span: Span) -> Checked<T> {
+        let of = self.maybe_none(held).unwrap_or(Type::None);
+        let fix = self.not_none(held, &of);
+        self.fail_with(Code::OptionalValue, span, format!("this value is {of}"), fix)
+    }
+
+    fn not_none(&self, held: ExprId, of: &Type) -> Fix {
+        let at = self.tree[held].span;
+        let shown = self.world.input.sources.text(at);
+        let help = || Fix::help(format!("test it first: `if {shown} is not None:`"));
+        let rest = of.without(|one| *one == Type::None);
+        self.world.not_none_before(at, self.world.classes.is_shared(&rest)).unwrap_or_else(help)
+    }
+
     pub(crate) fn may_be_none<T>(&mut self, what: &str, of: ExprId, span: Span) -> Checked<T> {
         let shown = self.world.input.sources.text(self.tree[of].span).to_owned();
         let text = format!("`{shown}` may be None, so typethon cannot {what}");
-        let help = || Fix::help(format!("test it first: `if {shown} is not None:`"));
-        let (at, kind) = (self.tree[of].span, self.of(of));
-        let rest = kind.without(|one| *one == Type::None);
-        let fix = self.world.not_none_before(at, self.world.classes.is_shared(&rest)).unwrap_or_else(help);
+        let fix = self.not_none(of, &self.of(of));
         self.fail_with(Code::OptionalValue, span, text, fix)
     }
 

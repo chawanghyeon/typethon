@@ -442,23 +442,6 @@ impl FnCx<'_, '_> {
         Ok(self.add(ExprKind::Block(body, out), of, span))
     }
 
-    fn fitted_items(&mut self, (name, made): (&str, &[ExprId]), args: &[Type]) -> Checked<Vec<ExprId>> {
-        let mut given = Vec::new();
-        for (made, arg) in made.iter().zip(args) {
-            if let Some(fitted) = self.fitted(*made, arg) {
-                given.push(fitted);
-                continue;
-            }
-            let (got, at) = (self.of(*made), self.tree[*made].span);
-            if let Some(failed) = self.not_a_part(&self.told_of(*made), arg, at) {
-                return Err(failed);
-            }
-            let text = format!("this item is {got}, but the {name} holds {arg}");
-            return self.fail(Code::InvalidAssignment, at, text);
-        }
-        Ok(given)
-    }
-
     fn made_before_moves(&mut self, ready: &mut [(Step, Vec<ExprId>, bool)]) -> Vec<StmtKind> {
         let hands_over = |given: &Vec<ExprId>| given.iter().any(|one| self.hands_over(*one));
         let Some(first) = ready.iter().position(|(_, given, _)| hands_over(given)) else {

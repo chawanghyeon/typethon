@@ -1,0 +1,34 @@
+error[unresolved-attribute]: `append` needs a list, got tuple[int, ...]
+ --> var_tuple_changed.py:2:5
+  |
+2 |     t.append(3)
+  |     ^^^^^^^^
+
+error[invalid-assignment]: a tuple cannot be changed in place
+ --> var_tuple_changed.py:6:5
+  |
+6 |     t[0] = 5
+  |     ^^^^
+  = help: build a new tuple
+
+error[invalid-assignment]: a tuple cannot be changed in place
+  --> var_tuple_changed.py:10:9
+   |
+10 |     del t[1]
+   |         ^^^^
+   = help: build a new tuple
+
+error[unresolved-attribute]: `copy` needs a list or dict or set, got tuple[int, ...]
+  --> var_tuple_changed.py:14:12
+   |
+14 |     return t.copy()
+   |            ^^^^^^
+
+error[invalid-assignment]: cannot assign list[int] to `xs` of type tuple[int, ...]
+  --> var_tuple_changed.py:18:27
+   |
+18 |     xs: tuple[int, ...] = [1, 2]
+   |                           ^^^^^^
+   = help: annotate `xs: list[int]`, or give it a value of type tuple[int, ...]
+
+5 errors

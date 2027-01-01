@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Span, large};
+use types::syntax::diagnostics::{Code, Span, large};
 use types::syntax::{self as ast, Name};
 use types::{ClassId, ExprId, ExprKind, Type};
 
@@ -239,5 +239,32 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn literal_int(&mut self, n: i64, span: Span) -> ExprId {
         self.add(ExprKind::Literal(ast::Literal::Int(n)), Type::Int, span)
+    }
+
+    pub(crate) fn fitted_items(
+        &mut self,
+        (name, made): (&str, &[ExprId]),
+        args: &[Type],
+    ) -> Checked<Vec<ExprId>> {
+        let mut given = Vec::new();
+        for (at, (made, arg)) in made.iter().zip(args).enumerate() {
+            if let Some(fitted) = self.fitted(*made, arg) {
+                given.push(fitted);
+                continue;
+            }
+            let (got, span) = (self.of(*made), self.tree[*made].span);
+            if let Some(failed) = self.not_a_part(&self.told_of(*made), arg, span) {
+                return Err(failed);
+            }
+            let what = match (name, at) {
+                ("dict", 0) => "dict keys",
+                ("dict", _) => "dict values",
+                ("set", _) => "set items",
+                _ => "list elements",
+            };
+            let text = format!("{what} must share one type, got {arg} and {got}");
+            return self.fail(Code::MismatchedTypes, span, text);
+        }
+        Ok(given)
     }
 }

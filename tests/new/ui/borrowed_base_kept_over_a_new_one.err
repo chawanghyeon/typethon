@@ -1,0 +1,15 @@
+error[borrow-conflict]: `last` still borrows the value that a new one replaces here
+  --> borrowed_base_kept_over_a_new_one.py:31:19
+   |
+31 |             now = box.square
+   |                   ^^^^^^^^^^
+   = help: finish with `last` first and read it again after this, or copy what you need of it into a local
+
+error[borrow-conflict]: `last` still borrows the value that a new one replaces here
+  --> borrowed_base_kept_over_a_new_one.py:33:19
+   |
+33 |             now = box.row
+   |                   ^^^^^^^
+   = help: finish with `last` first and read it again after this, or copy what you need of it into a local
+
+2 errors

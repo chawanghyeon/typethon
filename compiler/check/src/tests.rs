@@ -305,12 +305,9 @@ impl FnCx<'_, '_> {
         if let Some(second) = wanted.iter().find(|one| self.world.is_mixin(one)) {
             return self.unsupported(&format!("a test for `{second}`, a second base of a class,"), span);
         }
-        let matching = |one: &Type| {
-            wanted
-                .iter()
-                .any(|class| self.world.fits(one, class) || (*one == Type::Bool && *class == Type::Int))
-        };
-        if let Some(above) = self.member_above(&of, wanted).filter(|one| !matching(one)) {
+        let matching = |one: &Type| self.world.is_wholly(one, wanted);
+        let above = self.members_above(&of, wanted);
+        if !above.is_empty() {
             return self.member_below(made, (&above, wanted), span);
         }
         if of.members().iter().any(matching) || matches!(of, Type::Union(_)) {
@@ -326,35 +323,49 @@ impl FnCx<'_, '_> {
         self.subclass_test(made, wanted, span)
     }
 
-    fn member_above(&self, of: &Type, wanted: &[Type]) -> Option<Type> {
-        let is_above = |one: &&Type| wanted.iter().any(|class| self.world.fits(class, one));
-        matches!(of, Type::Union(_)).then(|| of.members().iter().find(is_above).cloned()).flatten()
+    fn members_above(&self, of: &Type, wanted: &[Type]) -> Vec<Type> {
+        let is_above = |one: &&Type| {
+            one.class().is_some()
+                && !self.world.is_wholly(one, wanted)
+                && wanted.iter().any(|class| self.world.fits(class, one))
+        };
+        let all = if matches!(of, Type::Union(_)) { of.members() } else { &[] };
+        all.iter().filter(is_above).cloned().collect()
     }
 
     fn member_below(
         &mut self,
         made: ExprId,
-        (above, wanted): (&Type, &[Type]),
+        (above, wanted): (&[Type], &[Type]),
         span: Span,
     ) -> Checked<Tested> {
-        let is = self.is_member(made, vec![above.clone()], span);
-        let seen = self.add(ExprKind::Member(made), above.clone(), span);
-        let (below, _) = self.subclass_test(seen, wanted, span)?;
-        let test = self.add(ExprKind::And(is, below), Type::Bool, span);
+        let of = self.of(made);
+        let whole = of.members().iter().filter(|one| self.world.is_wholly(one, wanted)).cloned().collect();
+        let (local, read) = self.read_once(made);
+        let is_whole = self.is_member(read, whole, span);
+        let above: Vec<&Type> = above.iter().collect();
+        let below = self.any_member(read, &above, span, |cx, _, _, seen| {
+            cx.subclass_test(seen, wanted, span).map(|(test, _)| test)
+        })?;
+        let test = self.add(ExprKind::Or(is_whole, below), Type::Bool, span);
         let known = match (self.tested_spot(made), wanted) {
             (Some(spot), [only]) => (vec![(spot, only.clone())], Known::new()),
+            (Some(spot), _) => {
+                (Known::new(), vec![(spot, of.without(|one| self.world.is_wholly(one, wanted)))])
+            }
             _ => Sides::default(),
         };
-        Ok((test, known))
+        Ok((self.with_read(local, made, test), known))
     }
 
     fn subclass_test(&mut self, made: ExprId, wanted: &[Type], span: Span) -> Checked<Tested> {
         let of = self.of(made);
         let below: Vec<Type> =
-            wanted.iter().filter(|one| self.world.may_be_both(one, &of)).cloned().collect();
+            wanted.iter().filter(|one| self.world.may_turn_out(one, &of)).cloned().collect();
+        let (local, read) = self.read_once(made);
         let mut test = None;
         for class in below.iter().filter_map(Type::class) {
-            let one = self.add(ExprKind::IsClass(made, class), Type::Bool, span);
+            let one = self.add(ExprKind::IsClass(read, class), Type::Bool, span);
             test = Some(match test {
                 Some(before) => self.add(ExprKind::Or(before, one), Type::Bool, span),
                 None => one,
@@ -371,7 +382,7 @@ impl FnCx<'_, '_> {
             (Some(spot), [only]) => (vec![(spot, only.clone())], Known::new()),
             _ => Sides::default(),
         };
-        Ok((test, known))
+        Ok((self.with_read(local, made, test), known))
     }
 
     fn text_truth(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
@@ -408,13 +419,7 @@ impl FnCx<'_, '_> {
     }
 
     fn union_truth(&mut self, made: ExprId, all: &[Type], span: Span) -> Checked<ExprId> {
-        let (kept, read) = match self.tested_spot(made) {
-            Some(_) => (None, made),
-            None => {
-                let (local, read) = self.lent(made);
-                (Some(local), read)
-            }
-        };
+        let (local, read) = self.read_once(made);
         let all: Vec<&Type> = all.iter().filter(|one| **one != Type::None).collect();
         let whole =
             self.any_member(
@@ -425,10 +430,7 @@ impl FnCx<'_, '_> {
                     if cx.may_be_false(one) { cx.truth(seen) } else { Ok(is) }
                 },
             )?;
-        Ok(match kept {
-            Some(local) => self.add(ExprKind::Set(local, made, whole), Type::Bool, span),
-            None => whole,
-        })
+        Ok(self.with_read(local, made, whole))
     }
 
     pub(crate) fn any_member(

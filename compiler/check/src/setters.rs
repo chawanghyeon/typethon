@@ -116,7 +116,7 @@ impl FnCx<'_, '_> {
         let mut out = Vec::new();
         let kept = self.made_first(read, &mut out);
         let made = self.updated(op, (kept, by), &mut out, span)?;
-        let given = Given { made: made.unwrap_or(kept), written: by };
+        let given = Given { made: made.unwrap_or(kept), written: by, at: None };
         out.extend(self.set_property(to, &given)?.unwrap_or_default());
         Ok(Some(out))
     }

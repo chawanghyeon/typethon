@@ -246,7 +246,7 @@ impl FnCx<'_, '_> {
         let (kept, read) = self.kept(old);
         out.push(StmtKind::Set(kept, old));
         let read = known.map_or(read, |known| self.seen_as(read, known));
-        out.extend(self.set_to(name, read, value)?);
+        out.extend(self.set_made(name, read, value)?);
         Ok(Some(out))
     }
 }

@@ -162,13 +162,7 @@ impl<'a> Answers<'a> {
     }
 
     fn removed(&self, stmt: &Stmt) -> Edit {
-        let after = self.sources.text(stmt.span.at_end().to(self.sources.line_end(stmt.span)));
-        let shares = self.sources.indent(stmt.span).is_none()
-            || !matches!(after.trim().chars().next(), None | Some('#'));
-        if shares || self.step.block.len() == 1 {
-            return Edit { span: stmt.span, text: "pass".to_owned() };
-        }
-        Edit { span: self.sources.whole_lines(stmt.span), text: String::new() }
+        self.sources.taken_out(stmt.span, self.step.block.len() == 1)
     }
 
     fn settled(&self, stmt: &Stmt, (then, other): (&[Stmt], &[Stmt]), answer: bool) -> Option<Edit> {
@@ -357,7 +351,7 @@ impl FnCx<'_, '_> {
         let all = of.members();
         let is_in = |one: &Type| self.is_one_of(one, wanted, is_exact);
         let is_alone = is_closed && all.len() == 1;
-        let may_be = |one: &Type| !is_alone && wanted.iter().any(|class| self.world.may_be_both(class, one));
+        let may_be = |one: &Type| !is_alone && wanted.iter().any(|class| self.world.may_turn_out(class, one));
         let has_below = is_exact && !is_closed && of.class().is_some();
         if has_below || all.iter().any(|one| may_be(one) && !is_in(one)) {
             return None;

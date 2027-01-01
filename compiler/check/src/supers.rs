@@ -171,14 +171,26 @@ impl FnCx<'_, '_> {
     }
 
     fn filled_from(&mut self, base: ClassId, boxed: ExprId, span: Span) -> Checked<Vec<types::StmtKind>> {
-        let made = match self.tree[boxed].kind {
-            ExprKind::Into(made) => made,
-            _ => boxed,
-        };
+        let mut out = Vec::new();
+        let mut made = boxed;
+        loop {
+            made = match self.tree[made].kind.clone() {
+                ExprKind::Into(inner) => inner,
+                ExprKind::Block(stmts, value) => {
+                    out.extend(stmts.into_iter().map(|stmt| stmt.kind));
+                    value
+                }
+                ExprKind::Set(local, value, then) => {
+                    out.push(types::StmtKind::Set(local, value));
+                    then
+                }
+                _ => break,
+            };
+        }
         let own = self.own_name().ok_or(Failed)?;
         let own = self.named(&own, span)?;
         let (local, read) = self.kept(made);
-        let mut out = vec![types::StmtKind::Set(local, made)];
+        out.push(types::StmtKind::Set(local, made));
         for (at, field) in self.world.classes[base].fields.clone().into_iter().enumerate() {
             let from = self.add(ExprKind::Field(read, at), field.kind.clone(), span);
             let into = self.add(ExprKind::Field(own, at), field.kind, span);

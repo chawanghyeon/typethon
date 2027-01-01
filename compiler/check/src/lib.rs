@@ -65,6 +65,7 @@ mod loops;
 mod makers;
 mod matches;
 mod members;
+mod method_read;
 mod method_rules;
 mod mixins;
 mod named;

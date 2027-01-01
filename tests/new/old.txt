@@ -1008,6 +1008,7 @@ ui/classes/enum_method.py
 ui/classes/enum_method_clash.py
 ui/classes/enum_ordered.py
 ui/classes/enum_unknown_member.py
+ui/classes/enum_value_assigned.py
 ui/classes/eq_false_below_dataclass.py
 ui/classes/field_annotation_names_own_class.py
 ui/classes/field_asked_for_by_try.py
@@ -1065,6 +1066,7 @@ ui/classes/order_objects.py
 ui/classes/override_names_it_otherwise.py
 ui/classes/override_optional_result.py
 ui/classes/positional_only_by_keyword.py
+ui/classes/private_name_in_a_fix.py
 ui/classes/private_name_of_the_base.py
 ui/classes/property_and_field.py
 ui/classes/property_assigned.py
@@ -1128,6 +1130,7 @@ ui/collections/set_or_list.py
 ui/collections/set_remove_missing_type.py
 ui/collections/set_symmetric_difference_two.py
 ui/collections/table_constant_beside_an_error.py
+ui/collections/var_tuple_changed.py
 ui/constants/constant_annotation_mismatch.py
 ui/constants/constant_before_definition.py
 ui/constants/constant_divides_by_zero.py
@@ -1159,9 +1162,11 @@ ui/control/always_true_in_comprehension.py
 ui/control/assert_never_after_tests.py
 ui/control/assign_changes_type.py
 ui/control/chained_in.py
+ui/control/del_module_value.py
 ui/control/del_then_use.py
 ui/control/final_local.py
 ui/control/is_between_values.py
+ui/control/loop_pair_of_another_type.py
 ui/control/match_bool_pattern_on_int.py
 ui/control/match_case_over_lines.py
 ui/control/match_not_exhaustive.py
@@ -1265,6 +1270,8 @@ ui/functions/literal_changed_by_method.py
 ui/functions/literal_from_a_text_that_changed.py
 ui/functions/literal_match_missing.py
 ui/functions/literal_plain_str.py
+ui/functions/method_name_alone_in_its_block.py
+ui/functions/method_name_of_another_object.py
 ui/functions/method_of_a_base_as_value.py
 ui/functions/missing_argument.py
 ui/functions/missing_return.py
@@ -1314,6 +1321,7 @@ ui/modules/all_set_twice.py
 ui/modules/cast_without_one_answer.py
 ui/modules/dataclass_not_imported.py
 ui/modules/deepcopy_without_import.py
+ui/modules/global_unpacked_type.py
 ui/modules/guard_before_definitions.py
 ui/modules/guard_calls_main_untyped_result.py
 ui/modules/guard_missing.py
@@ -1346,17 +1354,24 @@ ui/numbers/int_variable_takes_float.py
 ui/numbers/pow_float_modulus.py
 ui/numbers/printed_parameter_divided.py
 ui/numbers/whole_number_handed_back.py
+ui/optionals/assign_none_when_checked.py
 ui/optionals/changed_by_a_failed_call.py
 ui/optionals/comprehension_item_none.py
 ui/optionals/conditional_branch_none.py
 ui/optionals/dict_value_none.py
 ui/optionals/exchanged_name_forgotten_by_a_call.py
+ui/optionals/field_narrowing_ended_by_assignment.py
 ui/optionals/field_narrowing_ended_by_borrow.py
 ui/optionals/field_narrowing_ended_by_inout_call.py
 ui/optionals/field_narrowing_ended_by_new_object.py
 ui/optionals/field_narrowing_ended_in_loop.py
 ui/optionals/field_never_assigned.py
 ui/optionals/list_item_none.py
+ui/optionals/loop_assigned_optional.py
+ui/optionals/narrow_killed_by_unpack_in_loop.py
+ui/optionals/narrow_through_and_is_none.py
+ui/optionals/narrow_through_or_is_not_none.py
+ui/optionals/narrowed_then_reassigned_in_loop.py
 ui/optionals/narrowing_ended_by_lent_object.py
 ui/optionals/none_from_a_branch_of_an_argument.py
 ui/optionals/partial_list_append_none.py
@@ -1369,6 +1384,8 @@ ui/optionals/union_left_then_assigned.py
 ui/optionals/union_member_mismatch.py
 ui/optionals/union_narrowing_ended.py
 ui/optionals/union_operand_untested.py
+ui/optionals/unset_after_try.py
+ui/optionals/use_optional_unchecked.py
 ui/ownership/append_while_looping.py
 ui/ownership/argument_replaces_receiver.py
 ui/ownership/assign_read_param.py
@@ -1407,6 +1424,7 @@ ui/ownership/inout_with_borrowed_branch.py
 ui/ownership/kept_and_changed.py
 ui/ownership/key_and_value_change.py
 ui/ownership/learned_optional_never_set.py
+ui/ownership/learned_optional_unchecked_read.py
 ui/ownership/lent_awaited_across_await.py
 ui/ownership/lent_awaited_changed.py
 ui/ownership/lent_awaited_dropped.py
@@ -1432,6 +1450,7 @@ ui/ownership/override_and_base_change.py
 ui/ownership/own_param_moved_twice.py
 ui/ownership/parameter_contracts.py
 ui/ownership/place_or_new_returned.py
+ui/ownership/read_again_after_replaced.py
 ui/ownership/rebound_class_parameter.py
 ui/ownership/rebound_name_held_by_function.py
 ui/ownership/rebound_parameter.py

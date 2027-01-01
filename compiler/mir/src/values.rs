@@ -172,7 +172,7 @@ impl<'a> Builder<'a> {
 
     fn pointed(&mut self, of: ExprId) -> Value {
         let of = match self.tree[of].kind {
-            ExprKind::Into(inner) => inner,
+            ExprKind::Into(inner) if self.tree[of].of.members().contains(&self.tree[inner].of) => inner,
             _ => of,
         };
         let from = self.tree[of].of.clone();

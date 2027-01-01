@@ -479,7 +479,7 @@ impl FnCx<'_, '_> {
             (_, gives) => {
                 let made = self.joined_up(gives, span);
                 self.takes_pairs(target, made, from)?;
-                self.set_to(target, made, from)
+                self.set_made(target, made, from)
             }
         }
     }

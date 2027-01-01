@@ -33,6 +33,7 @@ pub enum Code {
     InvalidTypeForm,
     LentFunction,
     LimitExceeded,
+    MismatchedTypes,
     MissingAnnotation,
     MissingImport,
     MovedValue,

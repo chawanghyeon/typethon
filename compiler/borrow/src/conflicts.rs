@@ -47,6 +47,9 @@ impl Loans<'_> {
         let advice = format!(
             "finish with `{by}` first and read it again after this, or copy what you need of it into a local"
         );
+        if name.is_empty() {
+            return Some((format!("`{by}` still borrows the value that a new one replaces here"), advice));
+        }
         Some((format!("cannot {how} `{name}` while `{by}` borrows it"), advice))
     }
 

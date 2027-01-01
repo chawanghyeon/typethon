@@ -42,7 +42,7 @@ impl FnCx<'_, '_> {
                 _ => *target,
             };
             let before = self.world.errors.len();
-            let set = self.set_to(target, part, written);
+            let set = self.set_made(target, part, written);
             let (from, to) = (self.exprs[written].span, self.exprs[target].span);
             let moved = self.world.errors[before..].iter_mut().filter(|error| error.span == from);
             moved.for_each(|error| error.span = to);
@@ -367,5 +367,40 @@ impl FnCx<'_, '_> {
         let class = self.of(held).class().map(|class| &self.world.classes[class].name);
         let is_plain = class.is_some_and(|name| matches!(&**name, "list" | "dict"));
         is_plain && self.lends(item)
+    }
+
+    pub(crate) fn pulled(
+        &mut self,
+        targets: &[ast::ExprId],
+        made_of: ExprId,
+        all: &[Type],
+    ) -> Checked<(Vec<StmtKind>, Vec<ExprId>)> {
+        let mut out = Vec::new();
+        let mut parts = Vec::new();
+        let made = match &self.tree[made_of].kind {
+            ExprKind::Make(made) if matches!(self.tree[made_of].of, Type::Tuple(_)) => made.clone(),
+            _ => Vec::new(),
+        };
+        if made.is_empty() {
+            let span = self.tree[made_of].span;
+            let (local, read) = self.kept(made_of);
+            out.push(self.kept_in(local, made_of)?);
+            parts = self.fields_of(read, all, span);
+        }
+        let mut last = Vec::new();
+        for (one, target) in made.into_iter().zip(targets) {
+            let one = match self.tree[one].kind {
+                ExprKind::Into(inner) => inner,
+                _ => one,
+            };
+            let one = self.held_as_lent(one).map_or(one, |(_, raw)| raw);
+            let (local, read) = self.kept(one);
+            self.kept_told(*target, one, read);
+            let kept = self.kept_in(local, one)?;
+            if self.hands_over(one) { &mut last } else { &mut out }.push(kept);
+            parts.push(read);
+        }
+        out.append(&mut last);
+        Ok((out, parts))
     }
 }

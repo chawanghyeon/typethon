@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::Span;
 use types::syntax::{Compare, Literal};
-use types::{ExprId, ExprKind, Mode, ParamType, Type};
+use types::{ExprId, ExprKind, LocalId, Mode, ParamType, Type};
 
 use crate::context::FnCx;
 use crate::world::World;
@@ -190,5 +190,18 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn truth_of(&mut self, is: bool, span: Span) -> ExprId {
         self.add(ExprKind::Literal(Literal::Bool(is)), Type::Bool, span)
+    }
+
+    pub(crate) fn read_once(&mut self, made: ExprId) -> (Option<LocalId>, ExprId) {
+        if self.tested_spot(made).is_some() {
+            return (None, made);
+        }
+        let (local, read) = self.lent(made);
+        (Some(local), read)
+    }
+
+    pub(crate) fn with_read(&mut self, local: Option<LocalId>, made: ExprId, test: ExprId) -> ExprId {
+        let span = self.tree[made].span;
+        local.map_or(test, |local| self.add(ExprKind::Set(local, made, test), Type::Bool, span))
     }
 }

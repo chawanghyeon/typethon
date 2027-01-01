@@ -131,6 +131,15 @@ impl Sources {
         Span { start, end: end + 1, ..span }
     }
 
+    pub fn taken_out(&self, stmt: Span, is_alone: bool) -> Edit {
+        let after = self.text(stmt.at_end().to(self.line_end(stmt))).trim_start();
+        let shares = self.indent(stmt).is_none() || !(after.is_empty() || after.starts_with('#'));
+        if shares || is_alone {
+            return Edit { span: stmt, text: "pass".to_owned() };
+        }
+        Edit { span: self.whole_lines(stmt), text: String::new() }
+    }
+
     pub fn line(&self, span: Span) -> usize {
         let whole = Span { start: 0, end: span.start, ..span };
         self.text(whole).matches('\n').count() + 1
