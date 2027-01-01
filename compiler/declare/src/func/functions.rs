@@ -24,6 +24,7 @@ pub enum Target {
 pub struct Adapt {
     pub target: Target,
     pub pointed: Vec<bool>,
+    pub is_outside: bool,
 }
 
 pub fn param(name: &str, kind: Type, mode: Mode) -> ParamType {

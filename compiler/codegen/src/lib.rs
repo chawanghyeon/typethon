@@ -15,6 +15,5 @@ mod tables;
 mod values;
 mod widen;
 
-pub use borders::left_out;
 pub use emit::{Entry, Unit, chooser, emit};
 pub use mir;

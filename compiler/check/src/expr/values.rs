@@ -30,6 +30,7 @@ impl<'a> FnCx<'_, 'a> {
         }
         self.world.units[PROGRAM].found.loads = loads;
         self.world.loading = None;
+        out.extend(self.exports_sent());
         out
     }
 

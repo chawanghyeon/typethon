@@ -17,7 +17,7 @@ const NOT_CLASSES: &str =
 type Given = Vec<(usize, ExprId)>;
 
 impl<'a> FnCx<'_, 'a> {
-    pub(super) fn error_class(&mut self) -> Checked<ClassId> {
+    pub(crate) fn error_class(&mut self) -> Checked<ClassId> {
         let decl = self.world.library_class(BASE).ok_or(Failed)?;
         Ok(self.world.class(decl, Vec::new()))
     }

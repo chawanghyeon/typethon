@@ -321,7 +321,7 @@ impl<'a> World<'a> {
         let computed =
             |value: &crate::world::Global| self.units[value.unit].found.values[value.at].start.is_none();
         let runs = self.units[PROGRAM].found.loads.iter().any(|one| matches!(one, Load::Run(..)));
-        if !runs && !self.values.iter().any(computed) {
+        if !runs && !self.sends_functions() && !self.values.iter().any(computed) {
             return None;
         }
         let func = Func::new(Scope::default(), "<module>".into(), self.input.program.span);

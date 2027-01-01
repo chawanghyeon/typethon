@@ -101,6 +101,10 @@ impl Type {
         Self::union(self.members().iter().filter(|one| !leaves(one)).cloned())
     }
 
+    pub fn is_bare(&self) -> bool {
+        matches!(self, Self::None | Self::Int | Self::Float | Self::Bool | Self::Str)
+    }
+
     pub fn is_register(&self) -> bool {
         matches!(
             self.plain(),

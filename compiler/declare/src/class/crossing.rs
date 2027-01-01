@@ -5,6 +5,7 @@ use types::{ClassId, FuncId, Mode, Offered, ParamType, Start, Type};
 
 use crate::func::funcs::{Func, Key, has};
 use crate::func::goes::has_yield;
+use crate::name::names::{Helper, functions};
 use crate::world::{PROGRAM, World};
 
 const REACHED: &str = "a function or class Python reaches cannot take, return or hold";
@@ -292,16 +293,49 @@ impl World<'_> {
         }
     }
 
-    pub fn offered(&self) -> Offered {
+    pub fn exports(&self) -> Vec<FuncId> {
         let found = &self.units[PROGRAM].found;
         let function = |(at, (decl, _)): (usize, &(&ast::Function, _))| {
             let key = Key::Function { unit: PROGRAM, at, args: Vec::new() };
             self.made.get(&key).copied().filter(|_| self.is_offered(&decl.name) && !self.is_generic(0, decl))
         };
-        let functions = found.functions.iter().enumerate().filter_map(function).collect();
-        let classes = found.classes.iter().map(|(decl, _)| decl.name.clone());
-        let to_python = !self.input.is_program;
-        Offered { to_python, functions, classes: classes.filter(|name| self.is_offered(name)).collect() }
+        found.functions.iter().enumerate().filter_map(function).collect()
+    }
+
+    pub fn is_bare(&self, id: FuncId) -> bool {
+        let func = self.func(id);
+        let is_plain = |param: &ParamType| {
+            param.kind.is_bare()
+                && !matches!(param.default, Some(Start::Value(_)))
+                && !matches!(param.passing, ast::Passing::Rest | ast::Passing::Named)
+        };
+        func.params.iter().flatten().all(is_plain) && func.result.as_ref().is_none_or(Type::is_bare)
+    }
+
+    pub(crate) fn sends_functions(&self) -> bool {
+        !self.input.is_program && self.exports().into_iter().any(|id| !self.is_bare(id))
+    }
+
+    pub fn offered(&self) -> Offered {
+        let (functions, others): (Vec<_>, Vec<_>) =
+            self.exports().into_iter().partition(|id| self.is_bare(*id));
+        let lost =
+            others.into_iter().filter(|id| !self.sent.contains(id)).map(|id| self.func(id).name.clone());
+        let classes = self.units[PROGRAM].found.classes.iter().map(|(decl, _)| decl.name.clone());
+        let left = lost.chain(classes.filter(|name| self.is_offered(name))).collect();
+        let is_given = |func: &Func| func.adapts.as_ref().is_some_and(|adapt| adapt.is_outside);
+        let ids = self.made.values().copied();
+        let given: Vec<FuncId> = ids.filter(|id| is_given(self.func(*id))).collect();
+        let calls = self.outside_calls().filter(|_| !given.is_empty());
+        Offered { to_python: !self.input.is_program, functions, given, left, calls }
+    }
+
+    fn outside_calls(&self) -> Option<[FuncId; 2]> {
+        let known = |helper: Helper| {
+            let (unit, at) = self.library_function(helper.text())?;
+            self.made.get(&Key::Function { unit, at, args: Vec::new() }).copied()
+        };
+        Some([known(functions::OUTSIDE_CALL)?, known(functions::OUTSIDE_END)?])
     }
 
     fn exported_function(&self, at: usize, entered: &mut BTreeSet<ClassId>) -> Crosses {

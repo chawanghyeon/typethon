@@ -41,7 +41,11 @@ unsafe extern "C" {
     pub(crate) fn PyObject_SetAttrString(of: Object, name: *const c_char, value: Object) -> c_int;
     pub(crate) fn PyObject_GetAttrString(of: Object, name: *const c_char) -> Object;
     pub(crate) fn PyCMethod_New(def: *mut MethodDef, own: Object, module: Object, class: Object) -> Object;
-    pub(crate) fn PyCapsule_New(held: *mut c_void, name: *const c_char, end: Object) -> Object;
+    pub(crate) fn PyCapsule_New(
+        held: *mut c_void,
+        name: *const c_char,
+        end: Option<unsafe extern "C" fn(Object)>,
+    ) -> Object;
     pub(crate) fn PyCapsule_GetPointer(capsule: Object, name: *const c_char) -> *mut c_void;
     pub(crate) fn PyImport_ImportModule(name: *const c_char) -> Object;
     pub(crate) fn PyErr_Clear();

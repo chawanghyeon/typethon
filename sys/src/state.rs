@@ -219,6 +219,8 @@ pub(crate) struct State {
     pub(crate) writer: Option<Writer>,
     pub(crate) flusher: Option<Flusher>,
     pub(crate) releaser: Option<Releaser>,
+    pub(crate) module: *mut c_void,
+    pub(crate) outside: [Option<crate::module::Call>; 2],
     pub(crate) is_terminal: bool,
     pub(crate) passed: usize,
     pub(crate) places: [*const Place; KEPT],

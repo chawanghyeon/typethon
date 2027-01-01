@@ -62,7 +62,8 @@ impl<'a> Summaries<'a> {
     }
 
     fn enter_again(&mut self) {
-        let offered: BTreeSet<FuncId> = self.program.offered.functions.iter().copied().collect();
+        let known = &self.program.offered;
+        let offered: BTreeSet<FuncId> = known.functions.iter().chain(&known.given).copied().collect();
         if !self.program.offered.to_python {
             return;
         }

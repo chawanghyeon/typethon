@@ -11,11 +11,18 @@ impl FnCx<'_, '_> {
     pub(crate) fn adapted(&mut self, adapt: &Adapt) -> Vec<Stmt> {
         let span = self.world.func(self.id).span;
         self.reached = false;
-        let made = self.adapted_body(adapt, span);
+        let made =
+            if adapt.is_outside { self.outside_body(adapt, span) } else { self.adapted_body(adapt, span) };
         made.unwrap_or_default().into_iter().map(|kind| Stmt { kind, span }).collect()
     }
 
-    fn part_held(&mut self, own: ExprId, at: usize, points: bool, span: Span) -> Checked<(ExprId, Type)> {
+    pub(super) fn part_held(
+        &mut self,
+        own: ExprId,
+        at: usize,
+        points: bool,
+        span: Span,
+    ) -> Checked<(ExprId, Type)> {
         let class = self.of(own).class().ok_or(Failed)?;
         let kind = self.world.classes[class].fields[at].kind.clone();
         let field = self.add(ExprKind::Field(own, at), kind.clone(), span);

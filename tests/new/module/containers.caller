@@ -1,0 +1,13 @@
+import sys
+
+import containers as c
+def t(f, *a, **k):
+    try: print(f.__name__, f(*a, **k))
+    except Exception as e: print(f.__name__, type(e).__name__, e)
+t(c.total, [1,2,3]); t(c.total, []); t(c.doubled, [1.5, 2.0]); t(c.doubled, [1.5], by=3.0); t(c.swap, (1, "a"))
+t(c.counted, ["a","b","a"]); t(c.maybe); t(c.maybe, 3); t(c.maybe, 3, name=None); t(c.maybe, x=4, name="z")
+xs=[1]; t(c.add_all, xs, [2,3]); print(xs); t(c.add_all, xs, [4,-1]); print(xs)
+d={"q":1}; t(c.note, d, "z"); print(d)
+t(c.rest, 1); t(c.rest, 1, 2, 3, a="x", b="y"); t(c.limited, 9); t(c.limited, 9, [5]); t(c.kept, [3]); t(c.unique, [3,3,1]); t(c.nested, [[1,2],[3]])
+t(c.fine, 3); t(c.grown, 7); t(c.limited, 1)
+t(c.total); t(c.total, [1], [2]); t(c.total, ys=[1]); t(c.total, [1], xs=[1]); t(c.maybe, 1, 2); t(c.fine); t(c.rest)

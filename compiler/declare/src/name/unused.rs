@@ -12,7 +12,7 @@ fn called(function: &Function) -> impl Iterator<Item = FuncId> {
 }
 
 impl World<'_> {
-    pub(crate) fn drop_unused(&mut self, fails: &Fails) {
+    pub(crate) fn drop_unused(&mut self, fails: &Fails, calls: impl Iterator<Item = FuncId>) {
         let known: BTreeMap<FuncId, &Function> = self.done.iter().map(|done| (done.id, done)).collect();
         let written = known.keys().copied().filter(|id| self.func(*id).scope.in_program());
         let mut left: Vec<FuncId> = written.collect();
@@ -27,6 +27,7 @@ impl World<'_> {
         }
         left.extend([fails.too_big, fails.int_by_zero, fails.modulo_by_zero, fails.float_by_zero]);
         left.extend([fails.too_deep, fails.closed, fails.last_words]);
+        left.extend(calls);
         let mut used = BTreeSet::new();
         while let Some(id) = left.pop() {
             if used.insert(id) {

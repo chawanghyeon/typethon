@@ -47,8 +47,12 @@ impl<'a> FnCx<'_, 'a> {
         self.keeps_unchanged(&aim, &func, (id, lends))?;
         let name = self.world.text(self.scope.unit, id).into();
         let name = if matches!(exprs[id].kind, Ast::Lambda(_)) { LAMBDA.into() } else { name };
-        let class =
-            self.world.closure(&of, fields, Adapt { target: aim.target, pointed }, (name, span, self.id))?;
+        let class = self.world.closure(
+            &of,
+            fields,
+            Adapt { target: aim.target, pointed, is_outside: false },
+            (name, span, self.id),
+        )?;
         let made = self.add(ExprKind::Make(parts), class, span);
         Ok(Some(self.add(ExprKind::Into(made), of, span)))
     }
@@ -68,7 +72,7 @@ impl<'a> FnCx<'_, 'a> {
         self.fail(Code::InvalidReturnType, self.exprs[*value].span, text)
     }
 
-    fn parts_held(&mut self, aim: &Aim, id: ast::ExprId, lends: bool) -> Checked<Held> {
+    pub(super) fn parts_held(&mut self, aim: &Aim, id: ast::ExprId, lends: bool) -> Checked<Held> {
         let span = self.exprs[id].span;
         let count = Field { name: "$holders".into(), kind: Type::Int };
         let (mut fields, mut parts, mut pointed) = (vec![count], vec![self.literal_int(0, span)], Vec::new());

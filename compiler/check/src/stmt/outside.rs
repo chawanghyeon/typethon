@@ -167,7 +167,7 @@ impl<'a> FnCx<'_, 'a> {
         self.library(helper, args, span).map(Some)
     }
 
-    fn pythons_own(&mut self, name: &str, span: Span) -> Checked<ExprId> {
+    pub(crate) fn pythons_own(&mut self, name: &str, span: Span) -> Checked<ExprId> {
         let args = ["builtins", "builtins", name].map(|text| self.text_literal(text, span));
         self.library(functions::PACKAGE_PART, args.to_vec(), span)
     }

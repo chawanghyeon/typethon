@@ -1,8 +1,7 @@
 use std::fmt::Write;
 
-use mir::types::syntax::diagnostics::large;
-use mir::types::syntax::{Literal, Name, Passing};
-use mir::types::{FuncId, ParamType, Program, Signature, Start, Type};
+use mir::types::syntax::{Literal, Passing};
+use mir::types::{FuncId, ParamType, Start, Type};
 
 use crate::emit::Out;
 use crate::glue::Glue;
@@ -143,21 +142,6 @@ fn shim(out: &Out, id: FuncId) -> String {
     code
 }
 
-fn is_carried(signature: &Signature) -> bool {
-    let is_plain = |param: &ParamType| {
-        let is_default = !matches!(param.default, Some(Start::Value(_)));
-        is_default && !matches!(param.passing, Passing::Rest | Passing::Named)
-    };
-    let mut kinds = signature.params.iter().map(|param| &param.kind).chain([&signature.result]);
-    signature.params.iter().all(is_plain) && kinds.all(|kind| number(kind).is_some())
-}
-
-pub fn left_out(program: &Program) -> Vec<Name> {
-    let signatures = program.offered.functions.iter().map(|id| &program.signatures[large(id.0)]);
-    let functions = signatures.filter(|one| !is_carried(one)).map(|one| one.name.clone());
-    functions.chain(program.offered.classes.iter().cloned()).collect()
-}
-
 fn table(out: &mut Out, name: &str, of: &str, rows: &[String]) {
     let _ =
         writeln!(out.constants, "@{name} = internal constant [{} x {of}] [{}]", rows.len(), rows.join(", "));
@@ -181,6 +165,12 @@ pub(crate) fn module(out: &mut Out, name: &str) -> String {
             number(&signature.result).unwrap_or(0)
         ));
     }
+    let calls = out.unit.program.offered.calls;
+    for id in calls.into_iter().flatten() {
+        code.push_str(&shim(out, id));
+    }
+    let [call, end] =
+        calls.map_or(["null".to_owned(), "null".to_owned()], |all| all.map(|id| format!("@shim{}", id.0)));
     table(out, "functions", FUNCTION, &functions);
     let mut values = Vec::new();
     let program = out.unit.program;
@@ -198,7 +188,7 @@ pub(crate) fn module(out: &mut Out, name: &str) -> String {
     let starts = program.starts.map_or("null".to_owned(), |starts| out.symbol(starts));
     let _ = writeln!(
         out.constants,
-        "@module = internal constant {{ ptr, i64, ptr, i64, ptr, i64, ptr }} {{ ptr {text}, i64 {}, ptr @functions, i64 {}, ptr @values, i64 {}, ptr {starts} }}",
+        "@module = internal constant {{ ptr, i64, ptr, i64, ptr, i64, ptr, ptr, ptr }} {{ ptr {text}, i64 {}, ptr @functions, i64 {}, ptr @values, i64 {}, ptr {starts}, ptr {call}, ptr {end} }}",
         name.len(),
         functions.len(),
         values.len()

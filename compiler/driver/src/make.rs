@@ -4,7 +4,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::thread;
 
-use codegen::{Entry, Unit, chooser, emit, left_out};
+use codegen::{Entry, Unit, chooser, emit};
 use store::{Store, key};
 
 use crate::joined::joined;
@@ -121,10 +121,10 @@ fn unit(checked: &Checked) -> Unit<'_> {
 }
 
 pub fn build(home: &Home, checked: &Checked, out: &Path, kind: Kind) -> io::Result<()> {
-    let missing = if kind == Kind::Module { left_out(&checked.program) } else { Vec::new() };
+    let missing = if kind == Kind::Module { checked.program.offered.left.clone() } else { Vec::new() };
     if !missing.is_empty() {
         let text = format!(
-            "Python cannot be given `{}` yet: a module offers functions of `int`, `float`, `bool`, `str` and `None` whose defaults are written out; start the name of any other with `_`",
+            "Python cannot be given `{}` yet: a module offers functions whose parameters and result are numbers, texts, `None`, or lists, tuples, dicts and sets of them; start the name of any other with `_`",
             missing.join("`, `")
         );
         return Err(io::Error::other(text));

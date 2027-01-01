@@ -1,5 +1,6 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
+use crate::calls::{Runs, Takes, given_out};
 use crate::python as py;
 use crate::python::{Object, Owned};
 use crate::start::measure;
@@ -7,10 +8,12 @@ use crate::state::{Boxed, State, Str, Text};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Slot {
+pub(crate) struct Slot {
     start: *mut i64,
     bits: u64,
 }
+
+pub(crate) type Call = unsafe extern "C" fn(*const Slot, *mut Slot) -> bool;
 
 const EMPTY: Slot = Slot { start: std::ptr::null_mut(), bits: 0 };
 
@@ -24,9 +27,9 @@ struct Param {
 }
 
 #[repr(C)]
-struct Function {
+pub(crate) struct Function {
     name: Text,
-    call: unsafe extern "C" fn(*const Slot, *mut Slot) -> bool,
+    call: Call,
     params: *const Param,
     count: usize,
     result: u64,
@@ -47,21 +50,14 @@ struct Module {
     values: *const Value,
     kept: usize,
     starts: Option<unsafe extern "C" fn() -> bool>,
-}
-
-struct Export {
-    state: *mut State,
-    function: &'static Function,
+    outside: [Option<Call>; 2],
 }
 
 const TEXT: u64 = 4;
-const BY_KEYWORD: u64 = 2;
-const BY_POSITION: u64 = 0;
-const CAPSULE: &CStr = c"typethon.function";
 
 pub(crate) type Read<T> = Result<T, ()>;
 
-fn raise<T>(kind: &CStr, text: &str) -> Read<T> {
+pub(crate) fn raise<T>(kind: &CStr, text: &str) -> Read<T> {
     unsafe {
         let class = class_named(kind);
         let shown = text_object(Text { start: text.as_ptr(), long: text.len() });
@@ -166,75 +162,12 @@ fn made(kind: u64, slot: Slot) -> Object {
     }
 }
 
-struct Given<'a> {
-    args: &'a [Object],
-    keywords: Vec<(Text, Object)>,
-}
-
-unsafe fn given<'a>(args: *const Object, count: isize, names: Object) -> Read<Given<'a>> {
-    let by_place = count.unsigned_abs() & (usize::MAX >> 1);
-    let mut keywords = Vec::new();
-    unsafe {
-        let named = if names.is_null() { 0 } else { py::PyTuple_Size(names) };
-        for at in 0..named {
-            let name = text_of(py::PyTuple_GetItem(names, at))?;
-            keywords.push((name, *args.add(by_place + at.unsigned_abs())));
-        }
-        let args = if by_place == 0 { &[][..] } else { std::slice::from_raw_parts(args, by_place) };
-        Ok(Given { args, keywords })
-    }
-}
-
-fn plural(count: usize) -> &'static str {
-    if count == 1 { "" } else { "s" }
-}
-
-fn placed(function: &Function, params: &[Param], given: &Given) -> Read<Vec<Option<Object>>> {
-    let name = function.name.read();
-    let room = params.iter().filter(|p| p.passing != BY_KEYWORD).count();
-    let count = given.args.len();
-    if count > room {
-        let were = if count == 1 { "was" } else { "were" };
-        let least = params.iter().filter(|p| p.passing != BY_KEYWORD && p.has_default == 0).count();
-        let from = if least == room { String::new() } else { format!("from {least} to ") };
-        let text = format!(
-            "{name}() takes {from}{room} positional argument{} but {count} {were} given",
-            plural(room)
-        );
-        return raise(c"TypeError", &text);
-    }
-    let mut objects: Vec<Option<Object>> = given.args.iter().copied().map(Some).collect();
-    objects.resize(params.len(), None);
-    for (word, object) in &given.keywords {
-        let word = word.read();
-        let found = params.iter().position(|p| p.passing != BY_POSITION && p.name.read() == word);
-        let Some(at) = found else {
-            return raise(c"TypeError", &format!("{name}() got an unexpected keyword argument '{word}'"));
-        };
-        if objects[at].replace(*object).is_some() {
-            return raise(c"TypeError", &format!("{name}() got multiple values for argument '{word}'"));
-        }
-    }
-    Ok(objects)
-}
-
-fn slot(state: *mut State, function: &Function, param: &Param, object: Option<Object>) -> Read<Slot> {
-    if let Some(object) = object {
-        return read(state, function, param, object);
-    }
-    if param.has_default != 0 {
-        return Ok(param.default);
-    }
-    let how = if param.passing == BY_KEYWORD { "keyword-only" } else { "positional" };
-    let (name, own) = (function.name.read(), param.name.read());
-    raise(c"TypeError", &format!("{name}() missing 1 required {how} argument: '{own}'"))
-}
-
-fn bound(state: *mut State, function: &Function, params: &[Param], given: &Given) -> Read<Vec<Slot>> {
-    let objects = placed(function, params, given)?;
+fn bound(state: *mut State, function: &Function, objects: &[Object]) -> Read<Vec<Slot>> {
+    let params = function.params();
     let mut slots = Vec::new();
     for (param, object) in params.iter().zip(objects) {
-        match slot(state, function, param, object) {
+        let made = if object.is_null() { Ok(param.default) } else { read(state, function, param, *object) };
+        match made {
             Ok(slot) => slots.push(slot),
             Err(()) => {
                 ended(state, params, &slots);
@@ -258,32 +191,67 @@ fn dropped(state: *mut State, kind: u64, slot: Slot) {
     }
 }
 
-unsafe extern "C" fn called(own: Object, args: *const Object, count: isize, names: Object) -> Object {
-    unsafe {
-        let export = &*py::PyCapsule_GetPointer(own, CAPSULE.as_ptr()).cast::<Export>();
-        let function = export.function;
-        let params = if function.count == 0 {
-            &[][..]
-        } else {
-            std::slice::from_raw_parts(function.params, function.count)
+impl Function {
+    fn params(&self) -> &'static [Param] {
+        if self.count == 0 { &[] } else { unsafe { std::slice::from_raw_parts(self.params, self.count) } }
+    }
+
+    fn takes(&self) -> Vec<Takes> {
+        let taken = |param: &Param| Takes {
+            name: param.name.read().to_owned(),
+            passing: param.passing,
+            has_default: param.has_default != 0,
         };
-        let Ok(slots) =
-            given(args, count, names).and_then(|given| bound(export.state, function, params, &given))
-        else {
+        self.params().iter().map(taken).collect()
+    }
+
+    pub(crate) unsafe fn run(&self, state: *mut State, objects: &[Object]) -> Object {
+        let Ok(slots) = bound(state, self, objects) else {
             return std::ptr::null_mut();
         };
-        measure(&mut *export.state);
         let mut into = EMPTY;
-        let raised = (function.call)(slots.as_ptr(), &raw mut into);
-        ended(export.state, params, &slots);
+        let raised = unsafe {
+            measure(&mut *state);
+            (self.call)(slots.as_ptr(), &raw mut into)
+        };
+        ended(state, self.params(), &slots);
         if raised {
-            left(export.state);
+            unsafe { left(state) };
             return std::ptr::null_mut();
         }
-        let object = made(function.result, into);
-        dropped(export.state, function.result, into);
+        let object = made(self.result, into);
+        dropped(state, self.result, into);
         object
     }
+}
+
+pub(crate) unsafe fn held_call(state: *mut State, held: *mut c_void, args: *const Object) -> Object {
+    unsafe {
+        let Some(call) = (*state).outside[0] else {
+            return std::ptr::null_mut();
+        };
+        let slots = [address(held), address(args.cast_mut().cast())];
+        let mut into = EMPTY;
+        measure(&mut *state);
+        if call(slots.as_ptr(), &raw mut into) {
+            left(state);
+            return std::ptr::null_mut();
+        }
+        std::ptr::with_exposed_provenance_mut(into.bits.try_into().unwrap_or(0))
+    }
+}
+
+pub(crate) unsafe fn held_end(state: *mut State, held: *mut c_void) {
+    unsafe {
+        if let Some(end) = (*state).outside[1] {
+            let mut into = EMPTY;
+            end([address(held)].as_ptr(), &raw mut into);
+        }
+    }
+}
+
+fn address(of: *mut c_void) -> Slot {
+    Slot { bits: of.expose_provenance() as u64, ..EMPTY }
 }
 
 unsafe fn left(state: *mut State) {
@@ -343,24 +311,18 @@ unsafe extern "C" fn flushed() -> bool {
     unsafe { on_stdout(c"flush", std::ptr::null_mut()) }
 }
 
-fn kept_text(text: Text) -> *const c_char {
+pub(crate) fn kept_text(text: Text) -> *const c_char {
     CString::new(text.read()).unwrap_or_default().into_raw()
 }
 
 unsafe fn export(module: Object, state: *mut State, function: &'static Function) -> c_int {
     unsafe {
-        let name = kept_text(function.name);
-        let held = Box::into_raw(Box::new(Export { state, function }));
-        let own = Owned(py::PyCapsule_New(held.cast(), CAPSULE.as_ptr(), std::ptr::null_mut()));
-        let def = Box::into_raw(Box::new(py::MethodDef {
-            name,
-            called: Some(called),
-            flags: py::FAST_WITH_KEYWORDS,
-            doc: std::ptr::null(),
-        }));
-        let own_name = Owned(py::PyObject_GetAttrString(module, c"__name__".as_ptr()));
-        let made = Owned(py::PyCMethod_New(def, own.0, own_name.0, std::ptr::null_mut()));
-        if made.0.is_null() { -1 } else { py::PyObject_SetAttrString(module, name, made.0) }
+        let name = function.name.read();
+        let made = Owned(given_out(state, name, function.takes(), Runs::Plain(function)));
+        if made.0.is_null() {
+            return -1;
+        }
+        py::PyObject_SetAttrString(module, kept_text(function.name), made.0)
     }
 }
 
@@ -370,11 +332,8 @@ unsafe extern "C" fn tt_module(state: *mut State, module: &'static Module) -> Ob
         (*state).writer = Some(write);
         (*state).flusher = Some(flushed);
         (*state).releaser = Some(crate::package_errors::released);
+        (*state).outside = module.outside;
         measure(&mut *state);
-        if module.starts.is_some_and(|starts| starts()) {
-            left(state);
-            return std::ptr::null_mut();
-        }
         let nothing = std::ptr::null_mut();
         let def = Box::into_raw(Box::new(py::ModuleDef {
             head: py::ObjectHead { counted: 1, kind: nothing },
@@ -394,6 +353,7 @@ unsafe extern "C" fn tt_module(state: *mut State, module: &'static Module) -> Ob
         if made_module.is_null() {
             return made_module;
         }
+        (*state).module = made_module;
         let mut failed = 0;
         for at in 0..module.count {
             failed |= export(made_module, state, &*module.functions.add(at));
@@ -402,6 +362,10 @@ unsafe extern "C" fn tt_module(state: *mut State, module: &'static Module) -> Ob
             let value = &*module.values.add(at);
             let object = Owned(made(value.kind, value.start));
             failed |= py::PyObject_SetAttrString(made_module, kept_text(value.name), object.0);
+        }
+        if failed == 0 && module.starts.is_some_and(|starts| starts()) {
+            left(state);
+            failed = -1;
         }
         if failed == 0 {
             return made_module;

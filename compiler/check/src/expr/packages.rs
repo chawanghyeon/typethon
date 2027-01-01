@@ -82,7 +82,7 @@ impl FnCx<'_, '_> {
         self.package_shown(made)
     }
 
-    pub(super) fn goes_out(&self, of: &Type) -> bool {
+    pub(crate) fn goes_out(&self, of: &Type) -> bool {
         match of {
             Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.goes_out(one)),
             Type::Lent(inner) | Type::To(inner) => self.goes_out(inner),
@@ -138,9 +138,13 @@ impl FnCx<'_, '_> {
         self.library(functions::PACKAGE_OF_PARTS, vec![kind, list], span)
     }
 
-    fn packages_listed(&mut self, steps: Vec<Step>, span: Span) -> Checked<ExprId> {
+    pub(crate) fn package_type(&mut self) -> Checked<Type> {
         let decl = self.world.library_class(classes::PACKAGE).ok_or(Failed)?;
-        let of = self.world.class_type(decl, Vec::new());
+        Ok(self.world.class_type(decl, Vec::new()))
+    }
+
+    fn packages_listed(&mut self, steps: Vec<Step>, span: Span) -> Checked<ExprId> {
+        let of = self.package_type()?;
         self.filled(Many::List, steps, vec![of], span)
     }
 
@@ -232,6 +236,11 @@ impl FnCx<'_, '_> {
         if let Some(made) = self.package_from(made) {
             return Ok(made);
         }
+        if self.world.func_type(&self.of(made)).is_some()
+            && let Some(made) = self.callable_given(made)?
+        {
+            return Ok(made);
+        }
         let (of, span) = (self.of(made), self.tree[made].span);
         let text = format!("a Python package cannot be given {of}");
         let help = Fix::help(
@@ -243,6 +252,9 @@ impl FnCx<'_, '_> {
     pub(crate) fn package_given(&mut self, id: ast::ExprId) -> Checked<ExprId> {
         if let Some(class) = self.python_class(id)? {
             return Ok(class);
+        }
+        if let Some(function) = self.function_given(id)? {
+            return Ok(function);
         }
         let made = self.expr(id)?;
         let made = self.has_value(id, made)?;

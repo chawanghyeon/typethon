@@ -198,7 +198,9 @@ pub struct Program {
 pub struct Offered {
     pub to_python: bool,
     pub functions: Vec<FuncId>,
-    pub classes: Vec<Name>,
+    pub given: Vec<FuncId>,
+    pub left: Vec<Name>,
+    pub calls: Option<[FuncId; 2]>,
 }
 
 #[derive(Debug, Clone, Default)]

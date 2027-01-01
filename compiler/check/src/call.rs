@@ -15,6 +15,7 @@ pub(crate) mod near;
 pub(crate) mod nested;
 pub(crate) mod overrides;
 pub(crate) mod protocols;
+pub(crate) mod python;
 pub(crate) mod sent;
 pub(crate) mod setters;
 pub(crate) mod signatures;

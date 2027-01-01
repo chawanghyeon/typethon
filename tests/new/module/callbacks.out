@@ -1,0 +1,6 @@
+12 42 5 2
+['a', 'b']
+ValueError: lost 0
+caught lost 7
+[5]
+15 2 3
