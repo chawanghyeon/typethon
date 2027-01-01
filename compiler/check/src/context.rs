@@ -266,6 +266,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             gives,
             stops,
             lends: self.world.func(self.id).lends,
+            makes: self.made,
             tree: self.tree,
             body: whole,
         })

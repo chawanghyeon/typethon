@@ -46,7 +46,12 @@ impl<'a> FnCx<'_, 'a> {
         let gives_itself = self.world.gives_itself(enter);
         let is_new = self.spot(made).is_none();
         let own = into.filter(|_| is_new && gives_itself).and_then(|into| self.new_name(into));
-        if let Some((name, into)) = own {
+        if self.loops > 0
+            && let Some((name, into)) = &own
+            && !stored(self.exprs, body).contains(name)
+        {
+            self.bind(name, of_made.clone(), *into);
+        } else if let Some((name, into)) = own {
             let local = self.bind(&name, of_made.clone(), into);
             let read = self.add(ExprKind::Local(local), of_made, at);
             let entered = self.send_wait(enter, (read, Vec::new()), at, is_async)?;
@@ -82,17 +87,30 @@ impl<'a> FnCx<'_, 'a> {
         });
         let entered = self.send_wait(enter, (read, Vec::new()), at, is_async)?;
         let ends = made_here.filter(|_| into.is_none() || !gives_itself && !self.lends(entered));
+        let mut held = read;
         match into {
             Some(into) if !gives_itself => before.extend(self.set_made(into, entered, of)?),
             Some(into) => {
                 before.push(StmtKind::Expr(entered));
                 before.extend(self.set_made(into, read, of)?);
+                if made_here.is_some() && self.owns_alone(into, read, inside.1) {
+                    held = self.expr(into)?;
+                }
             }
             None => before.push(StmtKind::Expr(entered)),
         }
-        let mut all = self.guarded(before, (read, exit), inside, span)?;
+        let mut all = self.guarded(before, (held, exit), inside, span)?;
         all.extend(ends.map(|local| Stmt { kind: StmtKind::Delete(local), span }));
         Ok(all)
+    }
+
+    fn owns_alone(&self, into: ast::ExprId, read: ExprId, body: &[ast::Stmt]) -> bool {
+        let Ast::Name(name) = &self.exprs[into].kind else {
+            return false;
+        };
+        let local = self.names.get(name).map(|local| &self.locals[large(local.0)]);
+        local.is_some_and(|local| local.kind == self.of(read) && !self.world.classes.is_shared(&local.kind))
+            && !stored(self.exprs, body).contains(name)
     }
 
     fn managed(&mut self, made: ExprId, is_async: bool, at: Span) -> Checked<(FuncId, FuncId)> {

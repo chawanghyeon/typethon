@@ -1,0 +1,32 @@
+at the end after 7
+b 1
+c None
+{'late': {'n': '1'}}
+at the end after 7
+b 1
+c None
+{'late': {'n': '1'}}
+at the end after 7
+b 1
+c None
+{'late': {'n': '1'}}
+at the end after 7
+b 1
+c None
+{'late': {'n': '1'}}
+at the end after 7
+b 1
+c None
+{'late': {'n': '2'}}
+at the end after 7
+b 1
+c None
+{'late': {'n': '2'}}
+left early after 7
+{'early': {'n': '2'}}
+left early after 7
+{'early': {'n': '3'}}
+7
+7
+7
+[(1, 1), (1, 1), (1, 1), (1, 1), (2, 2), (2, 2), (2, 2), (3, 3), (1, 1), (2, 2), (4, 4)] [7, 7, 7, 7, 7, 7, 7]

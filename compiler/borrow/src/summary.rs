@@ -149,7 +149,9 @@ impl<'a> Summaries<'a> {
         loop {
             let block = &body.blocks[large(at.0)];
             let tested = match &block.steps[..] {
-                [mir::Step { kind: mir::StepKind::Set(_, Value::Raised(caught)), .. }] => !is_caught(caught),
+                [ends @ .., mir::Step { kind: mir::StepKind::Set(_, Value::Raised(caught)), .. }] => {
+                    ends.iter().all(|step| matches!(step.kind, mir::StepKind::Drop(_))) && !is_caught(caught)
+                }
                 _ => false,
             };
             match block.end {

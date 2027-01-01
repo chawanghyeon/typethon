@@ -227,10 +227,16 @@ impl FnCx<'_, '_> {
         let last = self.either(rest, and, span)?;
         self.back_to(outer);
         self.agree(&[value, last])?;
-        self.chosen_side((value, last), and, span)
+        let gone = if and { Vec::new() } else { self.only_false(*first, value) };
+        self.chosen_side((value, last), (and, &gone), span)
     }
 
-    fn chosen_side(&mut self, (value, last): (ExprId, ExprId), and: bool, span: Span) -> Checked<ExprId> {
+    fn chosen_side(
+        &mut self,
+        (value, last): (ExprId, ExprId),
+        (and, gone): (bool, &[Type]),
+        span: Span,
+    ) -> Checked<ExprId> {
         if self.of(value) == Type::None && self.held_none(value) {
             return Ok(if and { value } else { self.after_made(value, last, span) });
         }
@@ -243,7 +249,7 @@ impl FnCx<'_, '_> {
             _ if self.is_lent_place(value) => (value, self.lent(value)),
             _ => (value, self.kept(value)),
         };
-        let (choice, joined) = self.one_of(read, last, and, span)?;
+        let (choice, joined) = self.one_of(read, last, (and, gone), span)?;
         Ok(self.add(ExprKind::Set(local, value, choice), joined, span))
     }
 
@@ -255,8 +261,14 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn one_of(&mut self, read: ExprId, last: ExprId, and: bool, span: Span) -> Checked<(ExprId, Type)> {
-        let left = self.of(read).without(|one| !and && *one == Type::None);
+    fn one_of(
+        &mut self,
+        read: ExprId,
+        last: ExprId,
+        (and, gone): (bool, &[Type]),
+        span: Span,
+    ) -> Checked<(ExprId, Type)> {
+        let left = self.of(read).without(|one| !and && (*one == Type::None || gone.contains(one)));
         let kept = self.seen_as(read, left.clone());
         let joined = self.one_type(&left, &self.of(last), span)?;
         let test = self.truth(read)?;

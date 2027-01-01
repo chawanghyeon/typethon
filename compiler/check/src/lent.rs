@@ -401,17 +401,17 @@ impl FnCx<'_, '_> {
         self.changes_lent(own, span)
     }
 
-    pub(crate) fn handed(&mut self, func: FuncId, own: Option<ExprId>, args: &[ExprId]) -> Checked<FuncId> {
+    pub(crate) fn shares(&self, func: FuncId) -> bool {
         let known = self.world.func(func);
-        let is_shares = known.scope.unit > 0
+        known.scope.unit > 0
             && self.world.func(self.id).scope.unit == 0
             && known.has(&self.world.units[known.scope.unit].module.exprs, "shares")
-            && known
-                .params
-                .as_ref()
-                .and_then(|params| params.first())
-                .is_some_and(|p| p.mode == Mode::Change);
-        let (Some(own), Some(other), true) = (own, args.last().copied(), is_shares) else {
+            && known.params.as_ref().and_then(|params| params.first()).is_some_and(|p| p.mode == Mode::Change)
+    }
+
+    pub(crate) fn handed(&mut self, func: FuncId, own: Option<ExprId>, args: &[ExprId]) -> Checked<FuncId> {
+        let known = self.world.func(func);
+        let (Some(own), Some(other), true) = (own, args.last().copied(), self.shares(func)) else {
             return Ok(func);
         };
         let name = known.name.clone();
@@ -422,7 +422,7 @@ impl FnCx<'_, '_> {
         let Some(item) = args.iter().find(|of| !self.world.classes.is_shared(of)) else {
             return Ok(func);
         };
-        if self.is_new(other) || self.is_kept_value(other) {
+        if self.is_new(other) || self.is_kept_value(other) || self.ends_here(other) {
             return Ok(self.world.method(class, &Name::from(format!("own_{name}"))).unwrap_or(func));
         }
         let span = self.tree[other].span;

@@ -184,11 +184,25 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<Option<ExprId>> {
         let right = self.expr(by)?;
+        let right = if op == Binary::Add { self.added_items(left, right, span)? } else { right };
         if let Some(done) = self.changed_in_place(op, left, right, span)? {
             out.push(StmtKind::Expr(done));
             return Ok(None);
         }
         self.combined(op, left, right, span).map(Some)
+    }
+
+    fn added_items(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
+        let of = self.of(right);
+        let is_tuple = matches!(of, Type::Tuple(_)) || self.world.many_of(&of).is_some();
+        let (left, decl) = (self.of(left), self.world.library_class("list"));
+        let is_list = left.class().is_some_and(|class| Some(self.world.infos[large(class.0)].decl) == decl);
+        if !is_tuple || !is_list {
+            return Ok(right);
+        }
+        let source = self.object_source(right, span)?;
+        let step = self.step_of(source, span);
+        self.gathered(ast::Many::List, step, Some(&left), span)
     }
 
     pub(crate) fn steady(&mut self, place: ExprId, span: Span) -> (ExprId, Vec<StmtKind>) {

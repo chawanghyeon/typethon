@@ -26,17 +26,10 @@ error[borrow-conflict]: cannot change `n` while iterator `more` borrows it
    |     ^^^^^
    = help: finish with `more` first, or give it a copy
 
-error[borrow-conflict]: cannot change `xs` while iterator `it` borrows it
-  --> iterator_borrows.py:49:5
-   |
-49 |     xs.append("b")
-   |     ^^^^^^^^^^^^^^
-   = help: finish with `it` first, or give it a copy
-
 error[unbound-variable]: `words` is used after `del` removed it
   --> iterator_borrows.py:55:11
    |
 55 |     print(words)
    |           ^^^^^
 
-6 errors
+5 errors

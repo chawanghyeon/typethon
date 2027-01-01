@@ -431,7 +431,7 @@ impl Loans<'_> {
         };
         let own = place.whole_local();
         let mut others = live.clone();
-        others.retain(|one| Some(*one) != own);
+        others.retain(|one| Some(*one) != own && !held.through.contains(one));
         let mut rest = now.clone();
         own.and_then(|own| rest.remove(&own));
         for changed in &held.changed {

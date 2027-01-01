@@ -1,0 +1,29 @@
+make a
+enter a
+body a
+exit a
+next
+make b
+enter b
+del a
+body b
+exit b
+next
+make c
+enter c
+del b
+body c
+exit c
+next
+caught no entry old
+after old
+body open
+leave open
+after open
+caught too late first
+enter second
+body second
+exit second
+after second
+end
+del c

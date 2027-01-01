@@ -169,6 +169,12 @@ class bytes:
         return False
 
     @inner
+    def only_byte(self) -> int:
+        if len(self) != 1:
+            raise TypeError(f"ord() expected a character, but string of length {len(self)} found")
+        return self[0]
+
+    @inner
     def begins(self, part: bytes) -> bool:
         size = len(part)
         return size <= len(self) and self.cut(0, size) == part
@@ -424,12 +430,16 @@ class bytes:
             table[old[at]] = new[at]
         return bytes_from(table)
 
-    def hex(self, sep: str | bytes = "", bytes_per_sep: int = 1) -> str:
+    def hex(self, sep: str | bytes = "\0\0", bytes_per_sep: int = 1) -> str:
         between = sep if isinstance(sep, str) else sep.held
         size = len(self)
-        if raw_text_bytes(between) > 1:
+        if bytes_per_sep != max(-2147483648, min(bytes_per_sep, 2147483647)):
+            raise OverflowError("Python int too large to convert to C int")
+        if between == "\0\0":
+            between = ""
+        elif len(sep) != 1:
             raise ValueError("sep must be length 1.")
-        if not str_isascii(between):
+        elif not str_isascii(between):
             raise ValueError("sep must be ASCII.")
         maker = TextMaker()
         maker.reserve(size * 3)

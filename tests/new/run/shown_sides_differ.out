@@ -1,0 +1,8 @@
+2 a 2 'yes' ? 0 None 3
+zero short 0
+1 short 1
+2 [2] 2
+97 b
+3 a
+4 b
+[1, 2, 3]

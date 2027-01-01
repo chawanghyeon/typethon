@@ -73,6 +73,7 @@ run/classes/flags.py
 run/classes/generator_method_of_a_stored_protocol.py
 run/classes/generator_method_of_each_subclass.py
 run/classes/generator_method_that_takes_a_list.py
+run/classes/generator_method_with_defaults_of_each_subclass.py
 run/classes/generic_base_of_optional.py
 run/classes/generic_bound_base.py
 run/classes/generic_class_features.py
@@ -89,6 +90,7 @@ run/classes/generic_subclass_variable_names.py
 run/classes/getattr_of_literal.py
 run/classes/inheritance.py
 run/classes/init_classes.py
+run/classes/init_returns_before_finally.py
 run/classes/init_uses_self_whole.py
 run/classes/int_enum_in_builtins.py
 run/classes/is_dataclass_of_each_value.py
@@ -228,6 +230,8 @@ run/collections/dict_removals.py
 run/collections/dict_setdefault.py
 run/collections/dict_union.py
 run/collections/dict_update.py
+run/collections/dict_update_pairs.py
+run/collections/dict_update_shifted_pairs.py
 run/collections/dicts.py
 run/collections/empty_by_name.py
 run/collections/empty_dict_filled_by_update.py
@@ -238,6 +242,7 @@ run/collections/enum_keys.py
 run/collections/enum_members_ordered.py
 run/collections/exchange_with_two_missing_places.py
 run/collections/expected_item_type.py
+run/collections/extend_iterables.py
 run/collections/extend_with_new_items.py
 run/collections/extreme_object_or_none.py
 run/collections/extremes_or_default.py
@@ -366,6 +371,7 @@ run/constants/module_values_chain.py
 run/constants/shadowed_constants.py
 run/constants/starts_as_none.py
 run/constants/tuple_of_types.py
+run/control/and_gives_operand.py
 run/control/assigned_in_assert.py
 run/control/chained_assignment.py
 run/control/choice_as_statement.py
@@ -396,6 +402,7 @@ run/control/loop_variable_per_loop.py
 run/control/loop_variable_split_beside_comprehension.py
 run/control/loop_variables_nested.py
 run/control/manager_ends_with_its_block.py
+run/control/manager_named_after_it_enters.py
 run/control/match.py
 run/control/match_args_written.py
 run/control/match_capture_beside_guard.py
@@ -541,7 +548,9 @@ run/functions/async_wait_for_gathered.py
 run/functions/async_wait_for_no_time.py
 run/functions/async_wait_for_tasks.py
 run/functions/async_with.py
+run/functions/async_with_field_as.py
 run/functions/async_worker_pool.py
+run/functions/builtin_keywords.py
 run/functions/builtin_names_as_variables.py
 run/functions/builtins_called_by_the_compiler.py
 run/functions/call_parts_in_order.py
@@ -581,6 +590,7 @@ run/functions/generics.py
 run/functions/iter_sentinel.py
 run/functions/iter_sentinel_stops.py
 run/functions/iterables_passed_on.py
+run/functions/iterator_keeps_value.py
 run/functions/iterator_of_own_class.py
 run/functions/keyword_arguments.py
 run/functions/lambdas_without_parameters.py
@@ -684,6 +694,7 @@ run/optionals/exchanged_names_keep_what_is_known.py
 run/optionals/field_kept_after_loop.py
 run/optionals/field_narrowed_passed_as_optional.py
 run/optionals/field_narrowing.py
+run/optionals/fields_taken_together.py
 run/optionals/frozenset_of_literals.py
 run/optionals/get_of_optional_values.py
 run/optionals/get_with_optional_default.py
@@ -700,6 +711,7 @@ run/optionals/lent_as_optional.py
 run/optionals/literal_fields_of_a_union.py
 run/optionals/loop_narrowing.py
 run/optionals/member_taken_out_after_a_test.py
+run/optionals/mixed_branches_shown.py
 run/optionals/named_expression_wrapped.py
 run/optionals/narrow_bool_ops.py
 run/optionals/narrowed_field_augmented.py
@@ -799,6 +811,7 @@ run/ownership/lending_dict_looped.py
 run/ownership/lending_functions.py
 run/ownership/lending_members.py
 run/ownership/lending_optionals.py
+run/ownership/lending_shapes.py
 run/ownership/lending_sources.py
 run/ownership/lending_through_a_lender.py
 run/ownership/lending_variables.py
@@ -811,6 +824,7 @@ run/ownership/lent_slices.py
 run/ownership/lent_tuple_unpacked.py
 run/ownership/links_taken_and_put_back.py
 run/ownership/list_filtered_into_its_name.py
+run/ownership/list_handed_to_extend.py
 run/ownership/local_borrows.py
 run/ownership/local_objects_stay_apart.py
 run/ownership/loop_changes_any_element.py
@@ -821,6 +835,7 @@ run/ownership/module_values_end_by_base_class.py
 run/ownership/module_values_end_emptied.py
 run/ownership/module_values_end_in_order.py
 run/ownership/moved_fields.py
+run/ownership/moved_from_one_of_several_new_values.py
 run/ownership/moves.py
 run/ownership/mutable_loop.py
 run/ownership/name_of_two_loops.py
@@ -873,6 +888,7 @@ run/strings/bytes_all_methods.py
 run/strings/bytes_basics.py
 run/strings/bytes_codecs.py
 run/strings/bytes_errors.py
+run/strings/bytes_hex_groups.py
 run/strings/bytes_joined_from_generator.py
 run/strings/bytes_methods.py
 run/strings/bytes_more_methods.py

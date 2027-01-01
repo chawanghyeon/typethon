@@ -46,18 +46,29 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn agree(&mut self, all: &[ExprId]) -> Checked<()> {
-        let mut is_new = false;
-        for one in all {
-            let of = self.of(*one);
-            if self.is_open_type(&of) {
-                let known = all
-                    .iter()
-                    .map(|other| self.of(*other))
-                    .find(|other| self.world.like(&of, other).is_some());
-                is_new |= known.is_some_and(|known| self.learn_from(*one, &known));
-            }
+        let kinds: Vec<Type> = all.iter().map(|one| self.of(*one)).collect();
+        let told = all.iter().map(|one| self.agrees_with(*one, &kinds));
+        if told.fold(false, |any, one| any | one) { Err(Failed) } else { Ok(()) }
+    }
+
+    fn agrees_with(&mut self, one: ExprId, kinds: &[Type]) -> bool {
+        let of = self.of(one);
+        if !self.is_open_type(&of) {
+            return false;
         }
-        if is_new { Err(Failed) } else { Ok(()) }
+        let ExprKind::Make(parts) = self.tree[one].kind.clone() else {
+            let known = kinds.iter().find(|other| self.world.like(&of, other).is_some());
+            return known.is_some_and(|known| self.learn_from(one, known));
+        };
+        let column = |at: usize| {
+            let rows = kinds.iter().filter_map(|kind| match kind {
+                Type::Tuple(all) if all.len() == parts.len() => Some(all[at].clone()),
+                _ => None,
+            });
+            rows.collect::<Vec<_>>()
+        };
+        let told = parts.iter().enumerate().map(|(at, part)| self.agrees_with(*part, &column(at)));
+        told.fold(false, |any, one| any | one)
     }
 
     pub(crate) fn borrows_later(&mut self, local: LocalId, wanted: &Type, made: ExprId) -> Checked<()> {

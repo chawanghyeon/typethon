@@ -1,0 +1,22 @@
+error[borrow-conflict]: cannot change `b` while `first` borrows it
+  --> held_value_used_again.py:20:21
+   |
+20 |         for name in b.taken():
+   |                     ^^^^^^^^^
+   = help: finish with `first` first and read it again after this, or copy what you need of it into a local
+
+error[borrow-conflict]: cannot use `b.names` while a loop changes its elements
+  --> held_value_used_again.py:26:13
+   |
+26 |             print(name, b.names)
+   |             ^^^^^^^^^^^^^^^^^^^^
+   = help: loop over a list of the keys or positions, and read each item where it changes
+
+error[borrow-conflict]: cannot change `b` while looping over it
+  --> held_value_used_again.py:30:25
+   |
+30 |             for name in b.taken():
+   |                         ^^^^^^^^^
+   = help: gather the changes in a list and make them after the loop, or loop over a copy
+
+3 errors

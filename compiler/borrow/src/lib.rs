@@ -15,7 +15,7 @@ mod traced;
 mod waiting;
 
 use mir::Body;
-use mir::types::syntax::diagnostics::{Diagnostic, Sources, Span};
+use mir::types::syntax::diagnostics::{Code, Diagnostic, Sources, Span};
 use mir::types::{Ends, Program};
 
 pub use mir;
@@ -34,7 +34,10 @@ pub fn check(bodies: &[Body], program: &Program, sources: &Sources) -> (Ends, Ve
         found.extend(tested::check(body, program, &known));
         found.extend(again::check(body, program, &known));
     }
-    found.retain(|one| seen.insert((one.span, one.message.clone())));
+    found.retain(|one| {
+        let is_conflict = one.code == Code::BorrowConflict;
+        seen.insert((one.span, if is_conflict { String::new() } else { one.message.clone() }))
+    });
     let told: Vec<(Span, String)> = found.iter().map(|one| (one.span, one.message.clone())).collect();
     found.retain(|one| !told.iter().any(|(span, text)| *text == one.message && is_within(*span, one.span)));
     (order, found)

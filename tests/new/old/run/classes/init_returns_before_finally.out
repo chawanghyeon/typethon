@@ -1,0 +1,5 @@
+1 101 new checked open
+5 100 new checked
+[0] [1, -1, 0] [1, -1, 2, -2]
+True ['start', 'finally']
+False ['start', 'slow', 'finally', 'end']

@@ -148,6 +148,7 @@ pub struct Function {
     pub gives: Option<Type>,
     pub stops: Vec<(ClassId, FuncId)>,
     pub lends: bool,
+    pub makes: Option<LocalId>,
     pub tree: Tree,
     pub body: Vec<Stmt>,
 }

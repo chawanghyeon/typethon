@@ -187,7 +187,7 @@ impl<'a> FnCx<'_, 'a> {
         Ok(())
     }
 
-    fn is_named_after(&self, name: &Name, end: u32) -> bool {
+    pub(crate) fn is_named_after(&self, name: &Name, end: u32) -> bool {
         let mut found = false;
         let exprs = self.exprs;
         crate::flow::each_expr(exprs, self.body, &mut |id| {

@@ -179,6 +179,9 @@ impl FnCx<'_, '_> {
             Builtin::Float => self.made_float(value, span),
             Builtin::Bool => self.truth(value),
             Builtin::Abs | Builtin::Round => self.by_type(name, &[value], span),
+            Builtin::Named("ord_str") if self.method_of(value, "only_byte").is_some() => {
+                self.part_of(value, "only_byte", Vec::new(), span)
+            }
             Builtin::Named(func) => self.of_library(func, name, value, span),
             Builtin::Len => self.length(value, span),
             Builtin::Str => self.shown_text(value, span),
@@ -330,7 +333,7 @@ impl FnCx<'_, '_> {
                 return self.fail_with(Code::InvalidArgumentType, span, text, fix);
             }
         }
-        if of.class().is_some() || matches!(of, Type::Tuple(_)) {
+        if of.class().is_some() || matches!(of, Type::Tuple(_) | Type::Str) {
             let steps = values.iter().map(|value| Step::of(*value)).collect();
             let list = self.filled(ast::Many::List, steps, Vec::new(), span)?;
             return self.best_in(list, name, (None, None), span);

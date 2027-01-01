@@ -116,7 +116,7 @@ impl FnCx<'_, '_> {
             all.words.push(word.and_then(|word| word.name.clone()));
             return Ok(());
         }
-        self.lends_value = param.is_some_and(|param| param.mode == Mode::Read);
+        self.lends_value = param.is_some_and(|param| param.mode == Mode::Read) && !self.shares(all.id);
         let value = ready.map_or_else(|| self.argument(all.id, given, param), Ok)?;
         let got = self.of(value);
         self.world.passed(all.id, at + all.skipped, got);
@@ -209,6 +209,9 @@ impl FnCx<'_, '_> {
     fn looped_for(&mut self, given: ast::ExprId, wanted: Option<&Type>, how: ast::Many) -> Checked<ExprId> {
         let span = self.exprs[given].span;
         let name = crate::displays::library(how).0;
+        if how == ast::Many::Dict && wanted.is_some() && self.is_empty_display(given) {
+            return self.listed(how, &[], wanted, span);
+        }
         let stops_early = std::mem::take(&mut self.iterates);
         self.iterates = matches!(self.exprs[given].kind, ast::ExprKind::Call(_));
         let made = self.expected(given, wanted)?;
@@ -218,7 +221,8 @@ impl FnCx<'_, '_> {
         if is_same || !(is_stepped || self.is_looped(made)) {
             return Ok(made);
         }
-        let source = self.object_source(made, span)?;
+        let source =
+            if how == ast::Many::Dict { self.drained(made, span)? } else { self.object_source(made, span)? };
         let step = self.step_of(source, span);
         self.gathered(how, step, wanted, span)
     }

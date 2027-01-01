@@ -124,6 +124,18 @@ impl FnCx<'_, '_> {
         value: ast::ExprId,
         span: Span,
     ) -> Checked<Option<Vec<StmtKind>>> {
+        match self.taken_together(targets, value, span)? {
+            None => self.exchanged_two(targets, value, span),
+            out => Ok(out),
+        }
+    }
+
+    fn exchanged_two(
+        &mut self,
+        targets: &[ast::ExprId],
+        value: ast::ExprId,
+        span: Span,
+    ) -> Checked<Option<Vec<StmtKind>>> {
         let into = targets.first().filter(|_| targets.len() == 1).and_then(|target| self.two_of(*target));
         let (Some([name, place]), Some([old, new])) = (into, self.two_of(value)) else {
             return Ok(None);
@@ -143,6 +155,56 @@ impl FnCx<'_, '_> {
         } else {
             self.taken([name, place, new], value, span)
         }
+    }
+
+    fn taken_together(
+        &mut self,
+        targets: &[ast::ExprId],
+        value: ast::ExprId,
+        span: Span,
+    ) -> Checked<Option<Vec<StmtKind>>> {
+        let all = self.fields_emptied(targets, value);
+        let (names, narrowed) = (self.names.clone(), self.narrowed.clone());
+        let mut out = Vec::new();
+        for one in &all {
+            let Some(made) = self.taken(*one, value, span)? else {
+                (self.names, self.narrowed) = (names, narrowed);
+                return Ok(None);
+            };
+            out.extend(made);
+        }
+        Ok((!all.is_empty()).then_some(out))
+    }
+
+    fn fields_emptied(&self, targets: &[ast::ExprId], value: ast::ExprId) -> Vec<[ast::ExprId; 3]> {
+        let ([target], AstKind::Tuple(given)) = (targets, &self.exprs[value].kind) else {
+            return Vec::new();
+        };
+        let AstKind::Tuple(into) = &self.exprs[*target].kind else {
+            return Vec::new();
+        };
+        let (count, text) = (into.len() / 2, |id: ast::ExprId| self.world.text(self.scope.unit, id));
+        if count < 2 || into.len() != given.len() || into.len() % 2 != 0 {
+            return Vec::new();
+        }
+        let (names, places) = into.split_at(count);
+        let (old, new) = given.split_at(count);
+        let is_kept = places.iter().enumerate().all(|(at, one)| {
+            let is_apart = places[..at].iter().all(|before| text(*before) != text(*one));
+            is_apart && text(*one) == text(old[at]) && self.is_field_beside(*one, names)
+        });
+        let is_named = names.iter().all(|id| self.exprs[*id].name().is_some());
+        let is_fixed = new.iter().all(|id| matches!(self.exprs[*id].kind, AstKind::Literal(_)));
+        let rows = names.iter().zip(places).zip(new).map(|((name, place), new)| [*name, *place, *new]);
+        rows.filter(|_| is_kept && is_named && is_fixed).collect()
+    }
+
+    fn is_field_beside(&self, id: ast::ExprId, names: &[ast::ExprId]) -> bool {
+        let AstKind::Attribute(of, _) = &self.exprs[id].kind else {
+            return false;
+        };
+        let root = self.exprs[*of].name();
+        root.is_some_and(|root| names.iter().all(|one| self.exprs[*one].name() != Some(root)))
     }
 
     fn known_of(&self, place: ExprId) -> Option<Type> {

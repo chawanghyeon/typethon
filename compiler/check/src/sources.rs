@@ -225,8 +225,10 @@ impl FnCx<'_, '_> {
     }
 
     fn numbered(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {
-        let word = call.keywords.iter().find(|word| word.name.as_deref() == Some("start"));
-        let (items, start) = match (call.args.as_slice(), word) {
+        let named = |name: &str| call.keywords.iter().find(|word| word.name.as_deref() == Some(name));
+        let (word, items) = (named("start"), named("iterable").map(|word| word.value));
+        let args: Vec<ast::ExprId> = items.into_iter().chain(call.args.iter().copied()).collect();
+        let (items, start) = match (args.as_slice(), word) {
             ([items], None) => (*items, None),
             ([items, start], None) => (*items, Some(*start)),
             ([items], Some(start)) => (*items, Some(start.value)),

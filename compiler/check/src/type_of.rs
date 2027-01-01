@@ -53,7 +53,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn expr_shown(&mut self, id: ast::ExprId) -> Checked<ExprId> {
         let Some(value) = self.asks_type(id) else {
-            return self.expr(id);
+            return self.or_shown(id);
         };
         let span = self.exprs[id].span;
         let made = self.expr(value)?;

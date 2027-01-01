@@ -1,0 +1,15 @@
+error[borrow-conflict]: this call changes the module-level `LOG` while it is still borrowed here
+  --> generator_end_changes_a_list.py:26:14
+   |
+26 |         it = each()
+   |              ^^^^^^
+   = help: copy what it needs of `LOG` into a local first
+
+error[borrow-conflict]: cannot change `LOG` while looping over it
+  --> generator_end_changes_a_list.py:27:20
+   |
+27 |         print(one, next(it))
+   |                    ^^^^^^^^
+   = help: gather the changes in a list and make them after the loop, or loop over a copy
+
+2 errors

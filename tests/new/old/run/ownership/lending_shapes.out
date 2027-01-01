@@ -1,0 +1,12 @@
+Node(label='d', children=[], parent='c') True
+a 0
+b 1
+top ['a', 'b']
+9.0 square
+last 2
+Node(label='front', children=[], parent=None) 1 s
+under
+{'k': [[1, 2, 9], [3]]} 12 front
+'front' [1, 2, 9]
+picked front
+Node(label='front', children=[], parent=None)

@@ -171,6 +171,13 @@ impl<'a> Builder<'a> {
     }
 
     fn returned(&mut self, value: Option<ExprId>, span: Span) {
+        let is_made = value.is_some_and(|id| match self.tree[id].kind {
+            ExprKind::Local(local) => self.makes == Some(local),
+            _ => false,
+        });
+        if is_made {
+            self.leave_to(0, span);
+        }
         match (value, self.answer) {
             (Some(id), Some(answer)) if self.lends => self.refer_into(answer, id),
             (Some(id), Some(answer)) => match self.last_read(id) {
@@ -184,7 +191,9 @@ impl<'a> Builder<'a> {
         self.temps.clone_from(&temps);
         self.drop_temps(span);
         self.temps = temps;
-        self.leave_to(0, span);
+        if !is_made {
+            self.leave_to(0, span);
+        }
         self.leave(End::Goto(self.exit), span);
     }
 
