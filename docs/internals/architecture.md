@@ -1,5 +1,7 @@
 # Architecture
 
+This page describes the compiler in Python. The one in Rust, which replaces it, is described in [compiler.md](compiler.md).
+
 ## Stages
 
 `src/typethon/` holds one package per stage, as rustc keeps one crate per stage in `compiler/`, and a package imports only
