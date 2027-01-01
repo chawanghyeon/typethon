@@ -117,7 +117,7 @@ impl<'a> FnCx<'_, 'a> {
         self.add(ExprKind::Make(vec![at]), self.world.own_type(class), span)
     }
 
-    fn held_value(&mut self, members: &Members, at: usize, span: Span) -> Checked<ExprId> {
+    pub(crate) fn held_value(&mut self, members: &Members, at: usize, span: Span) -> Checked<ExprId> {
         match &members.all[at].1 {
             Held::Known(value) => self.literal(value, span),
             Held::Written(id) => {
@@ -130,7 +130,7 @@ impl<'a> FnCx<'_, 'a> {
         }
     }
 
-    fn value_type(&mut self, members: &Members, span: Span) -> Checked<Type> {
+    pub(crate) fn value_type(&mut self, members: &Members, span: Span) -> Checked<Type> {
         let mut all = Vec::new();
         for at in 0..members.all.len() {
             let made = self.held_value(members, at, span)?;
@@ -139,7 +139,7 @@ impl<'a> FnCx<'_, 'a> {
         Ok(Type::union(all))
     }
 
-    pub(super) fn member_attribute(
+    pub(crate) fn member_attribute(
         &mut self,
         made: ExprId,
         name: &str,

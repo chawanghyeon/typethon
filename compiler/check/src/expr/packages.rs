@@ -99,7 +99,7 @@ impl FnCx<'_, '_> {
             Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.goes_out(one)),
             Type::Lent(inner) | Type::To(inner) => self.goes_out(inner),
             _ if self.plain_border(of).is_some() || self.is_object(of) => true,
-            _ if self.object_type(of).is_some() => true,
+            _ if self.world.crosses_as_class(of).is_some() => true,
             _ => HOLDERS
                 .iter()
                 .find_map(|(name, ..)| self.world.args_as(of, name))
@@ -122,7 +122,7 @@ impl FnCx<'_, '_> {
                 let seen = self.add(ExprKind::Member(made), (**inner).clone(), span);
                 self.package_shown(seen)
             }
-            _ if self.object_type(&of).is_some() => self.object_given(made, Sends::Part(false)),
+            _ if self.world.crosses_as_class(&of).is_some() => self.class_sent(made),
             Type::Union(_) => self.by_member(made, span, |cx, one| cx.package_shown(one).ok_or(Failed)).ok(),
             Type::Tuple(all) => self.package_of_tuple(made, all, span),
             _ => {
@@ -131,6 +131,10 @@ impl FnCx<'_, '_> {
                 self.made_by(known.1, args, vec![made], span)
             }
         }
+    }
+
+    fn class_sent(&mut self, made: ExprId) -> Option<ExprId> {
+        self.value_shown(made).or_else(|| self.object_given(made, Sends::Part(false)))
     }
 
     fn package_of_tuple(&mut self, made: ExprId, all: &[Type], span: Span) -> Option<ExprId> {
@@ -157,7 +161,7 @@ impl FnCx<'_, '_> {
         Ok(self.world.class_type(decl, Vec::new()))
     }
 
-    fn packages_listed(&mut self, steps: Vec<Step>, span: Span) -> Checked<ExprId> {
+    pub(crate) fn packages_listed(&mut self, steps: Vec<Step>, span: Span) -> Checked<ExprId> {
         let of = self.package_type()?;
         self.filled(Many::List, steps, vec![of], span)
     }
@@ -196,6 +200,9 @@ impl FnCx<'_, '_> {
         if self.object_type(wanted).is_some() {
             return self.object_read(made, wanted);
         }
+        if self.world.crosses_as_value(wanted).is_some() {
+            return self.value_read(made, wanted);
+        }
         match wanted {
             Type::Tuple(all) => self.parts_typed(made, all, title),
             Type::Union(all) => self.member_typed(made, (wanted, all), title),
@@ -212,19 +219,20 @@ impl FnCx<'_, '_> {
         let count = self.literal_int(i64::try_from(all.len()).ok()?, span);
         let title = self.text_literal(title, span);
         let list = self.library(functions::PACKAGE_PARTS, vec![made, count, title], span).ok()?;
-        self.parts_made(list, all, |cx, part, (_, one)| cx.typed_from(part, one))
+        self.parts_made(list, (all, Type::Tuple(all.into())), |cx, part, (_, one)| cx.typed_from(part, one))
     }
 
     fn member_typed(&mut self, made: ExprId, (whole, all): (&Type, &[Type]), title: &str) -> Option<ExprId> {
         let span = self.tree[made].span;
         let mut order: Vec<&Type> = all.iter().collect();
-        order.sort_by_key(|one| (self.is_object(one), **one == Type::Float));
+        let is_class = |one: &Type| self.world.crosses_as_class(one).is_some();
+        order.sort_by_key(|one| (self.is_object(one), **one == Type::Float, !is_class(one)));
         let (last, tested) = order.split_last()?;
         let read = self.typed_read(made, last, title)?;
         let mut out = self.add(ExprKind::Into(read), whole.clone(), span);
         for one in tested {
             if let Some(is) = self.object_is(made, one) {
-                let read = self.object_read(made, one)?;
+                let read = self.typed_read(made, one, title)?;
                 out = self.picked_member(is, read, out);
                 continue;
             }

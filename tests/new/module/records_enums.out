@@ -1,0 +1,15 @@
+[<Color.RED: 1>, <Color.GREEN: 'g'>] 1 Color.GREEN Color.RED RED=1
+Color.GREEN True
+6 True True [<Level.LOW: 1>, <Level.HIGH: 5>]
+{<Kind.A: 'a'>: 2, <Kind.B: 'b'>: 1} True b
+Can.READ|WRITE True
+Spot(x=1, color=<Color.RED: 1>, note='none') none True ('x', 'color', 'note') {'note': 'none'}
+Spot(x=2, color=<Color.RED: 1>, note='none') 4 True Color.RED None
+2 Color.RED none records_enums Spot records_enums
+ValueError 9 is not a valid Color
+[Spot(x=1, color=<Color.RED: 1>, note='none')]
+[<Color.RED: 1>] [[<Level.LOW: 1>, <Level.HIGH: 5>]]
+True red Planet.EARTH Planet.MARS 2
+3 2 box of 3 Box(spots=[Spot(x=0, color=<Color.GREEN: 'g'>, note='none'), Spot(x=1, color=<Color.GREEN: 'g'>, note='none'), Spot(x=2, color=<Color.GREEN: 'g'>, note='none')], names={'a': <Kind.A: 'a'>}) True
+0 1
+['color RED', 'kind B', 'spot 4', 'int 7']

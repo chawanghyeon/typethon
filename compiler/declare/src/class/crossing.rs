@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 use types::syntax::diagnostics::{Code, Fix, Span, large, small};
-use types::syntax::{self as ast, Name, StmtKind};
+use types::syntax::{self as ast, Name};
 use types::{ClassId, FuncId, Mode, Offered, ParamType, Start, Type};
 
-use crate::func::funcs::{Func, Key, has};
+use crate::func::funcs::{Func, Key};
 use crate::func::goes::has_yield;
 use crate::name::names::{Helper, functions};
 use crate::world::{PROGRAM, World};
@@ -175,9 +175,10 @@ impl World<'_> {
     fn told_shape(&self, of: &Type, class: ClassId) -> Crosses {
         let info = &self.infos[large(class.0)];
         let span = self.class_span(info.decl);
-        if self.members_of(class).is_some() {
+        if self.builds_members(class) {
             let help = format!("pass its `value` across, and build the member with `{of}(value)` inside");
-            return refused(span, format!("`{of}` is an enum, and {REACHED} one yet"), help);
+            let text = format!("`{of}` is an enum whose members call its `__init__`, and {REACHED} one yet");
+            return refused(span, text, help);
         }
         if self.classes[class].is_protocol || (matches!(of, Type::Class(..)) && self.classes[class].is_open) {
             let held = if self.classes[class].is_protocol { "is a protocol" } else { "has subclasses" };
@@ -188,24 +189,12 @@ impl World<'_> {
             let text = format!("`{of}` is a copy of a generic class, and {REACHED} one yet");
             return refused(span, text, OTHERS);
         }
-        self.told_record(info.decl)
+        Ok(())
     }
 
     fn class_span(&self, decl: usize) -> Span {
         let (class, span) = self.units[PROGRAM].found.classes[decl];
         self.past_decorators(&class.decorators, span)
-    }
-
-    fn told_record(&self, at: usize) -> Crosses {
-        let decl = self.class_decls[at].decl;
-        let exprs = &self.units[PROGRAM].module.exprs;
-        let has_methods = decl.body.iter().any(|stmt| matches!(stmt.kind, StmtKind::Function(_)));
-        if !has_methods || !has(exprs, &decl.bases, "NamedTuple") {
-            return Ok(());
-        }
-        let text =
-            format!("`{}` is a NamedTuple with methods, and Python would get one without them", decl.name);
-        refused(self.class_span(at), text, "use a `@dataclass` class for a value with methods")
     }
 
     fn crosses_class(&self, class: ClassId, entered: &mut BTreeSet<ClassId>) -> Crosses {
@@ -313,20 +302,36 @@ impl World<'_> {
     }
 
     pub fn crosses_as_object(&self, of: &Type) -> Option<ClassId> {
+        self.crosses_as_class(of).filter(|class| !self.is_value(*class))
+    }
+
+    pub fn crosses_as_value(&self, of: &Type) -> Option<ClassId> {
+        self.crosses_as_class(of).filter(|class| self.is_value(*class))
+    }
+
+    pub fn crosses_as_class(&self, of: &Type) -> Option<ClassId> {
         let class = of.class()?;
         let info = &self.infos[large(class.0)];
         let (decl, known) = (&self.class_decls[info.decl], &self.classes[class]);
-        let is_data = info.data.is_some_and(|data| data.is_record || data.is_keyed);
         let is_many = !info.args.is_empty() || known.is_protocol || known.is_open || decl.is_open;
-        let is_plain = decl.in_program() && !is_many && !is_data;
-        (is_plain && self.is_whole(class)).then_some(class)
+        let is_keyed = info.data.is_some_and(|data| data.is_keyed);
+        (decl.in_program() && !is_many && !is_keyed && self.is_whole(class)).then_some(class)
+    }
+
+    fn is_value(&self, class: ClassId) -> bool {
+        self.members_of(class).is_some() || self.infos[large(class.0)].data.is_some_and(|data| data.is_record)
+    }
+
+    fn builds_members(&self, class: ClassId) -> bool {
+        let builds = |name: &str| self.find_method(class, name).is_some();
+        self.members_of(class).is_some() && (builds("__init__") || builds("__new__"))
     }
 
     fn is_whole(&self, class: ClassId) -> bool {
-        self.members_of(class).is_none()
+        !self.builds_members(class)
+            && self.find_method(class, "__del__").is_none()
             && self.parts_left(class).is_empty()
             && self.abstract_method(class).is_none()
-            && self.find_method(class, "__del__").is_none()
     }
 
     pub fn offer_number(&mut self, class: ClassId) -> usize {
@@ -359,7 +364,7 @@ impl World<'_> {
                 continue;
             }
             let class = self.class(at, Vec::new());
-            out.extend(self.crosses_as_object(&self.own_type(class)).map(|class| (name, class)));
+            out.extend(self.crosses_as_class(&self.own_type(class)).map(|class| (name, class)));
         }
         out
     }
@@ -418,7 +423,6 @@ impl World<'_> {
             return self.crosses_generic(&name, self.class_span(at), ("uses", help));
         }
         let class = self.class(at, Vec::new());
-        self.told_record(at)?;
         self.crosses_class(class, entered)
     }
 }

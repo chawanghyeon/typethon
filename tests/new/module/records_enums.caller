@@ -1,0 +1,38 @@
+import contextlib
+import io
+import sys
+
+sys.path.append("tests/packages")
+with contextlib.redirect_stdout(io.StringIO()):
+    import tinypkg
+
+import records_enums as m
+from records_enums import Can, Color, Kind, Level, Spot
+
+
+def tried(run):
+    try:
+        print(run())
+    except Exception as e:
+        print(type(e).__name__, e)
+
+
+print(list(Color), Color.RED.value, Color("g"), Color["RED"], Color.RED.shown())
+print(m.turned(Color.RED), m.turned(Color.GREEN) is Color.RED)
+print(m.raised(Level.HIGH), Level.LOW < 3, isinstance(Level.LOW, int), list(Level))
+print(m.kinds([Kind.A, Kind.B, Kind.A]), Kind.A == "a", str(Kind.B))
+print(m.both(Can.READ), m.both(Can.WRITE) == Can.WRITE)
+s = Spot(1, Color.RED)
+print(s, s.note, s == (1, Color.RED, "none"), Spot._fields, Spot._field_defaults)
+print(m.moved(s), m.moved(s, by=3).x, type(m.moved(s)) is Spot, m.maybe(s), m.maybe(None))
+x, color, note = m.moved(s)
+print(x, color, note, Color.__module__, Spot.__name__, Spot.__module__)
+tried(lambda: Color(9))
+m.given()
+from records_enums import Box, Planet
+
+print(Planet.HOME is Planet.EARTH, Planet.MARS.tint, Planet.first(), Planet((0.6, "red")), len(Planet))
+box = m.boxed(3)
+print(box.size(), box.far, str(box), repr(box), box.names["a"] is Kind.A)
+print(Box([], {}).size(), {Spot(1, Color.RED): 1}[Spot(1, Color.RED)])
+print([m.either(one) for one in (Color.RED, Kind.B, Spot(4, Color.RED), 7)])

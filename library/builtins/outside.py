@@ -6,10 +6,23 @@ from typethon import inout, own
 __all__ = []
 
 CLASS_MADE = """
-def tt_class(base, name, title, about, parts, known):
-    home = globals()
-    body = {"__slots__": ("__weakref__",), "__module__": __name__, "__qualname__": title}
-    kinds, reads, writes, data = {}, {}, {}, None
+def tt_record(name, title, how, members, kinds):
+    from collections import namedtuple
+    made = namedtuple(name, list(kinds), defaults=[part for _, part in members], module=__name__)
+    made.__qualname__ = title
+    made.__annotations__ = made.__new__.__annotations__ = kinds
+    return made
+
+def tt_enum(name, title, how, members, kinds):
+    import enum
+    *mixed, base = how.split()
+    more = {"type": {"int": int, "str": str, "float": float, "bytes": bytes}[mixed[0]]} if mixed else {}
+    return getattr(enum, base)(name, members, module=__name__, qualname=title, **more)
+
+def tt_class(own, lines, parts):
+    name, title, how, *about = lines
+    home, known = globals(), own.setdefault("tt_known", {})
+    body, kinds, reads, writes, members, data = {}, {}, {}, {}, [], None
     made = None
     def same(part):
         def call(self, other):
@@ -17,7 +30,7 @@ def tt_class(base, name, title, about, parts, known):
         return call
     for line, part in zip(about, parts):
         kind, word, *rest = line.split(" ", 2)
-        if kind == "method":
+        if kind in ("method", "value"):
             body[word] = part
         elif kind == "same":
             body[word] = same(part)
@@ -27,8 +40,8 @@ def tt_class(base, name, title, about, parts, known):
             reads[word] = part
         elif kind == "write":
             writes[word] = part
-        elif kind == "value":
-            body[word] = part
+        elif kind == "member":
+            members.append((word, part))
         elif kind == "data":
             data = word == "frozen"
         elif kind == "field":
@@ -39,17 +52,23 @@ def tt_class(base, name, title, about, parts, known):
                 kinds[word] = ForwardRef(rest[0])
     if "__eq__" in body:
         body.setdefault("__hash__", None)
-    if kinds:
-        body["__annotations__"] = kinds
-    made = type(name, (base,), body)
+    if how == "class":
+        head = {"__slots__": ("__weakref__",), "__module__": __name__, "__qualname__": title}
+        made = type(name, (own["tt_base"],), head | body | ({"__annotations__": kinds} if kinds else {}))
+        body = {}
+    else:
+        made = own["tt_record" if how == "record" else "tt_enum"](name, title, how, members, kinds)
     if data is not None:
         from dataclasses import dataclass
         dataclass(init=False, repr=False, eq=False, frozen=data)(made)
+    for word, part in body.items():
+        setattr(made, word, part)
     for word, part in reads.items():
         setattr(made, word, property(part, writes.get(word)))
     def refused(cls, **more):
         raise TypeError(f"type '{made.__module__}.{title}' is not an acceptable base type")
-    made.__init_subclass__ = classmethod(refused)
+    if how == "class":
+        made.__init_subclass__ = classmethod(refused)
     known[title] = made
     return made
 """
@@ -234,6 +253,22 @@ def outside_is(of: PackageObject, at: int) -> bool:
     return py_is_held(of.at, at)
 
 
+def outside_record(at: int, parts: list[PackageObject]) -> PackageObject:
+    return package_call(outside_type(at), parts, "")
+
+
+def outside_parts(of: PackageObject, at: int, count: int, wanted: str) -> list[PackageObject]:
+    if not py_is_held(of.at, at):
+        not_expected(of, wanted)
+    return package_parts(of, count, wanted)
+
+
+def outside_value(of: PackageObject, at: int, wanted: str) -> PackageObject:
+    if not py_is_held(of.at, at):
+        not_expected(of, wanted)
+    return package_read(of, "value")
+
+
 def outside_type(at: int) -> PackageObject:
     return package(py_class_at(at))
 
@@ -271,18 +306,12 @@ def outside_known(at: int) -> bool:
 
 def outside_class(at: int, about: list[str], parts: list[PackageObject], ends: own[Callable[[int], int]]) -> None:
     home, hidden = package(py_home(False)), package(py_home(True))
-    key, base, known = package_of_str("tt_class"), package_of_str("tt_base"), package_of_str("tt_known")
+    key = package_of_str("tt_class")
     if not package_holds(key, hidden):
         outside_run(CLASS_MADE, home, hidden)
-        package_put(hidden, base, package(py_base()))
-        package_put(hidden, known, package_of_rows([]))
+        package_put(hidden, package_of_str("tt_base"), package(py_base()))
     maker = package_call(package_read(hidden, "get"), [key], "")
-    given = [package_call(package_read(hidden, "get"), [base], "")]
-    for line in about[:2]:
-        given.append(package_of_str(line))
-    given.append(package_of_list(about[2:]))
-    given.append(package_of_list(parts))
-    given.append(package_call(package_read(hidden, "get"), [known], ""))
+    given = [hidden, package_of_list(about), package_of_list(parts)]
     made = package_call(maker, given, "")
     held: Raw[Callable[[int], int]] = raw_new(1)
     raw_put(held, 0, ends)

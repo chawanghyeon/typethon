@@ -189,10 +189,10 @@ impl FnCx<'_, '_> {
         self.world.infos[large(class.0)].args.last().cloned().ok_or(Failed)
     }
 
-    pub(super) fn parts_made(
+    pub(crate) fn parts_made(
         &mut self,
         list: ExprId,
-        all: &[Type],
+        (all, whole): (&[Type], Type),
         mut read: impl FnMut(&mut Self, ExprId, (i64, &Type)) -> Option<ExprId>,
     ) -> Option<ExprId> {
         let span = self.tree[list].span;
@@ -205,7 +205,7 @@ impl FnCx<'_, '_> {
             parts.push(read(self, part, (at, one))?);
         }
         let start = self.starts(local, list);
-        let whole = self.add(ExprKind::Make(parts), Type::Tuple(all.into()), span);
+        let whole = self.add(ExprKind::Make(parts), whole, span);
         Some(self.blocked(vec![start], whole, span))
     }
 
@@ -219,7 +219,7 @@ impl FnCx<'_, '_> {
         let span = self.tree[made].span;
         let count = self.literal_int(i64::try_from(all.len()).ok()?, span);
         let list = self.library(functions::TO_PARTS, vec![made, count, faults], span).ok()?;
-        self.parts_made(list, all, |cx, part, (at, one)| {
+        self.parts_made(list, (all, Type::Tuple(all.into())), |cx, part, (at, one)| {
             cx.part_read(faults, &at.to_string(), |cx| cx.read_any(part, faults, one))
         })
     }

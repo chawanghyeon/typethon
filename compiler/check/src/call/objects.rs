@@ -42,16 +42,23 @@ pub(crate) enum Sends {
 }
 
 #[derive(Default)]
-struct Parts {
+pub(super) struct Parts {
     first: Vec<StmtKind>,
     about: Vec<String>,
     given: Vec<ExprId>,
 }
 
-struct Shown {
-    class: ClassId,
+impl Parts {
+    pub(super) fn tell(&mut self, line: String, part: ExprId) {
+        self.about.push(line);
+        self.given.push(part);
+    }
+}
+
+pub(super) struct Shown {
+    pub(super) class: ClassId,
     name: Name,
-    span: Span,
+    pub(super) span: Span,
 }
 
 fn is_special(name: &str) -> bool {
@@ -92,7 +99,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn object_is(&mut self, made: ExprId, of: &Type) -> Option<ExprId> {
         let span = self.tree[made].span;
-        let number = self.object_number(self.world.crosses_as_object(of)?, span);
+        let number = self.object_number(self.world.crosses_as_class(of)?, span);
         self.library(functions::OUTSIDE_IS, vec![made, number], span).ok()
     }
 
@@ -207,15 +214,13 @@ impl FnCx<'_, '_> {
         let (unit, body) = (self.world.class_decls[info].unit, &self.world.class_decls[info].decl.body);
         if let Some(text) = self.doc_of(unit, body) {
             let text = self.text_literal(&text, span);
-            parts.about.push("value __doc__".to_owned());
-            parts.given.push(self.library(functions::PACKAGE_OF_STR, vec![text], span)?);
+            let text = self.library(functions::PACKAGE_OF_STR, vec![text], span)?;
+            parts.tell("value __doc__".to_owned(), text);
         }
-        self.object_data(&shown, &mut parts)?;
-        self.object_methods(&shown, &mut parts)?;
-        self.object_fields(&shown, &mut parts)?;
+        let how = self.object_whole(&shown, &mut parts)?;
         let holder = self.package_type()?;
         let mut about =
-            vec![self.world.class_decls[info].decl.own_name().to_string(), shown.name.to_string()];
+            vec![self.world.class_decls[info].decl.own_name().to_string(), shown.name.to_string(), how];
         about.append(&mut parts.about);
         let about = about.iter().map(|line| Step::of(self.text_literal(line, span))).collect();
         let about = self.filled(Many::List, about, vec![Type::Str], span)?;
@@ -230,6 +235,18 @@ impl FnCx<'_, '_> {
         parts.first.push(StmtKind::Expr(done));
         let make = parts.first.into_iter().map(|kind| Stmt { kind, span }).collect();
         Ok(vec![StmtKind::If(known, Vec::new(), make), StmtKind::Return(Some(at))])
+    }
+
+    fn object_whole(&mut self, shown: &Shown, parts: &mut Parts) -> Checked<String> {
+        if let Some(how) = self.value_whole(shown, parts)? {
+            self.object_methods(shown, parts)?;
+            return Ok(how);
+        }
+        self.object_data(shown, parts)?;
+        self.object_part(shown, ("method", "__init__", Target::Start(shown.class)), parts)?;
+        self.object_methods(shown, parts)?;
+        self.object_fields(shown, parts)?;
+        Ok("class".to_owned())
     }
 
     fn object_ends(&mut self, class: ClassId, span: Span) -> Checked<ExprId> {
@@ -264,8 +281,7 @@ impl FnCx<'_, '_> {
         let is_bound = kind == "method";
         let made =
             if is_bound { self.library(functions::OUTSIDE_METHOD, vec![made], shown.span)? } else { made };
-        parts.about.push(format!("{kind} {word}"));
-        parts.given.push(made);
+        parts.tell(format!("{kind} {word}"), made);
         Ok(())
     }
 
@@ -286,8 +302,7 @@ impl FnCx<'_, '_> {
             return Ok(());
         };
         let none = self.library(functions::PACKAGE_OF_NONE, Vec::new(), shown.span)?;
-        parts.about.push(format!("data {}", if data.is_frozen { "frozen" } else { "open" }));
-        parts.given.push(none);
+        parts.tell(format!("data {}", if data.is_frozen { "frozen" } else { "open" }), none);
         let whole = self.world.type_of(shown.class);
         let known: [(bool, &str, &str, Helper); 5] = [
             (data.shows, "method", "__repr__", functions::OUTSIDE_REPR),
@@ -306,7 +321,6 @@ impl FnCx<'_, '_> {
     }
 
     fn object_methods(&mut self, shown: &Shown, parts: &mut Parts) -> Checked<()> {
-        self.object_part(shown, ("method", "__init__", Target::Start(shown.class)), parts)?;
         for name in self.world.own_methods(shown.class) {
             if INSIDE.contains(&&*name) {
                 continue;
@@ -314,7 +328,7 @@ impl FnCx<'_, '_> {
             let func = self.world.method(shown.class, &name).ok_or(Failed)?;
             let params = self.world.func(func).params.clone().unwrap_or_default();
             let word = name.strip_suffix('=');
-            let is_own = |one: &ParamType| self.world.crosses_as_object(&one.kind) == Some(shown.class);
+            let is_own = |one: &ParamType| self.world.crosses_as_class(&one.kind) == Some(shown.class);
             let exprs = &self.world.units[self.world.func(func).scope.unit].module.exprs;
             let is_read =
                 self.world.func(func).decl.is_some_and(|decl| has(exprs, &decl.decorators, "property"));
@@ -335,14 +349,18 @@ impl FnCx<'_, '_> {
         let is_data = self.data_of(&self.world.own_type(shown.class)).is_some();
         for (at, field) in fields.iter().enumerate().filter(|(_, field)| !field.name.starts_with('$')) {
             if is_data {
-                self.objects_before(shown, &field.kind, parts);
-                let none = self.library(functions::PACKAGE_OF_NONE, Vec::new(), shown.span)?;
-                parts.about.push(format!("field {} {}", field.name, field.kind));
-                parts.given.push(none);
+                self.field_told(shown, field, parts)?;
             }
             self.object_part(shown, ("read", &field.name, Target::Field(shown.class, at, false)), parts)?;
             self.object_part(shown, ("write", &field.name, Target::Field(shown.class, at, true)), parts)?;
         }
+        Ok(())
+    }
+
+    pub(super) fn field_told(&mut self, shown: &Shown, field: &Field, parts: &mut Parts) -> Checked<()> {
+        self.objects_before(shown, &field.kind, parts);
+        let none = self.library(functions::PACKAGE_OF_NONE, Vec::new(), shown.span)?;
+        parts.tell(format!("field {} {}", field.name, field.kind), none);
         Ok(())
     }
 
@@ -351,7 +369,7 @@ impl FnCx<'_, '_> {
             Type::Tuple(all) | Type::Union(all) => all.iter().for_each(|one| self.classes_named(one, found)),
             _ => {
                 let Some(class) = of.class() else { return };
-                found.extend(self.world.crosses_as_object(of));
+                found.extend(self.world.crosses_as_class(of));
                 let args = &self.world.infos[large(class.0)].args;
                 args.iter().for_each(|one| self.classes_named(one, found));
             }
@@ -404,6 +422,6 @@ impl FnCx<'_, '_> {
             return None;
         }
         let class = self.world.class(decl, Vec::new());
-        self.world.crosses_as_object(&self.world.own_type(class))
+        self.world.crosses_as_class(&self.world.own_type(class))
     }
 }
