@@ -97,16 +97,7 @@ impl Reader<'_> {
         self.nesting.hidden += 1;
         let value = self.expr(&e.body);
         self.nesting.hidden -= 1;
-        ExprKind::Lambda(Box::new(Function {
-            name: Name::from("<lambda>"),
-            signature_end: span.at_start(),
-            params,
-            result: None,
-            body: vec![Stmt { kind: StmtKind::Return(Some(value)), span }],
-            decorators: Vec::new(),
-            vars: Vec::new(),
-            is_async: false,
-        }))
+        arrow(params, value, span)
     }
 
     fn suspended(&mut self, expr: &py::Expr) -> ExprKind {
@@ -243,10 +234,24 @@ impl Reader<'_> {
         let callee = self.expr(&e.func);
         let args = self.exprs(&e.arguments.args);
         let keywords = self.keywords(&e.arguments.keywords);
-        let call = Call { callee, args, keywords };
+        let mut call = Call { callee, args, keywords };
+        self.opened(&mut call);
         self.hoists(&call, self.span(e));
         call
     }
+}
+
+pub(crate) fn arrow(params: Vec<crate::Param>, value: ExprId, span: diagnostics::Span) -> ExprKind {
+    ExprKind::Lambda(Box::new(Function {
+        name: Name::from("<lambda>"),
+        signature_end: span.at_start(),
+        params,
+        result: None,
+        body: vec![Stmt { kind: StmtKind::Return(Some(value)), span }],
+        decorators: Vec::new(),
+        vars: Vec::new(),
+        is_async: false,
+    }))
 }
 
 fn literal(expr: &py::Expr) -> Option<Literal> {

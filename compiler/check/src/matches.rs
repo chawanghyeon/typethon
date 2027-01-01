@@ -8,15 +8,15 @@ use crate::{Checked, Failed};
 
 const SELF_MATCHED: [&str; 7] = ["bytes", "dict", "frozenset", "list", "set", "str", "tuple"];
 
-struct Matched {
-    test: Option<ExprId>,
+pub(crate) struct Matched {
+    pub(crate) test: Option<ExprId>,
     yes: Known,
     no: Option<Known>,
     binds: Vec<(ast::Name, Span, ExprId)>,
 }
 
 impl Matched {
-    fn always(binds: Vec<(Name, Span, ExprId)>) -> Self {
+    pub(crate) fn always(binds: Vec<(Name, Span, ExprId)>) -> Self {
         Self { test: None, yes: Known::new(), no: None, binds }
     }
 }
@@ -35,13 +35,16 @@ impl<'a> FnCx<'_, 'a> {
         let (mut ways, mut rows, mut hazy) = (Vec::new(), Vec::new(), Vec::new());
         let of = self.of(read);
         for (at, case) in cases.iter().enumerate() {
-            if !self.reached {
+            if !self.reached || crate::sequences::is_repeated(&cases[..at], case) {
                 let fix = Fix::safe(
                     "remove the case",
                     vec![Edit { span: self.world.input.sources.whole_lines(case.span), text: String::new() }],
                 );
                 let text = "this case can never run: the cases before it match all it matches";
                 self.world.error_with(Code::UnreachablePattern, case.pattern.span, text, fix);
+                if self.reached {
+                    continue;
+                }
                 break;
             }
             let (test, mut body) = self.case(case, read, (&mut ways, &mut hazy))?;
@@ -261,7 +264,7 @@ impl<'a> FnCx<'_, 'a> {
         (local, value)
     }
 
-    fn pattern(&mut self, pattern: &Pattern, subject: ExprId) -> Checked<Matched> {
+    pub(crate) fn pattern(&mut self, pattern: &Pattern, subject: ExprId) -> Checked<Matched> {
         let span = pattern.span;
         match &pattern.kind {
             PatternKind::Capture(name, inner) => {
@@ -319,7 +322,7 @@ impl<'a> FnCx<'_, 'a> {
         Ok(Matched { test: Some(test), yes, no, binds: Vec::new() })
     }
 
-    fn told(&mut self, test: ExprId, subject: ExprId, holds: impl Fn(&Type) -> bool) -> Matched {
+    pub(crate) fn told(&mut self, test: ExprId, subject: ExprId, holds: impl Fn(&Type) -> bool) -> Matched {
         let of = self.of(subject);
         let (yes, no) = match self.spot(subject) {
             Some(spot) => {
@@ -367,42 +370,13 @@ impl<'a> FnCx<'_, 'a> {
         }
     }
 
-    fn joined_pattern(&mut self, whole: &mut Matched, inner: Matched, span: Span) {
+    pub(crate) fn joined_pattern(&mut self, whole: &mut Matched, inner: Matched, span: Span) {
         if inner.test.is_some() {
             whole.no = None;
         }
         whole.test = self.both(whole.test, inner.test, span);
         whole.yes.extend(inner.yes);
         whole.binds.extend(inner.binds);
-    }
-
-    fn sequence_pattern(&mut self, all: &[Pattern], subject: ExprId, span: Span) -> Checked<Matched> {
-        if let Type::Union(members) = self.of(subject)
-            && let Some(one) =
-                members.iter().find(|one| matches!(one, Type::Tuple(of) if of.len() == all.len()))
-        {
-            let test = self.is_member(subject, vec![one.clone()], span);
-            let mut whole = self.told(test, subject, |of| of == one);
-            let seen = self.seen_as(subject, one.clone());
-            let inner = self.sequence_pattern(all, seen, span)?;
-            self.joined_pattern(&mut whole, inner, span);
-            return Ok(whole);
-        }
-        let Some(parts) = self.world.sides_of(&self.of(subject)) else {
-            return self.unsupported(&format!("a sequence pattern of {}", self.of(subject)), span);
-        };
-        if parts.len() != all.len() {
-            let of = self.of(subject);
-            let text = format!("a sequence pattern of {} items can never match {of}", all.len());
-            return self.fail(Code::InvalidPattern, span, text);
-        }
-        let mut whole = Matched::always(Vec::new());
-        for (at, (pattern, kind)) in all.iter().zip(parts.iter()).enumerate() {
-            let part = self.add(ExprKind::Field(subject, at), kind.clone(), span);
-            let inner = self.pattern(pattern, part)?;
-            self.joined_pattern(&mut whole, inner, span);
-        }
-        Ok(whole)
     }
 
     fn member_written(&self, class: ast::ExprId, of: &Type) -> Option<Type> {

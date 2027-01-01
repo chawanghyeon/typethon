@@ -269,7 +269,7 @@ impl FnCx<'_, '_> {
         })
     }
 
-    fn side_by_side(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {
+    pub(crate) fn side_by_side(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {
         let is_strict = self.is_strict(call, span)?;
         if let [only] = call.args.as_slice()
             && let Ast::Star(rows) = self.exprs[*only].kind

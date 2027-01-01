@@ -371,7 +371,9 @@ run/collections/values_searched.py
 run/collections/var_tuple_constants.py
 run/collections/var_tuple_owners.py
 run/collections/var_tuples.py
+run/collections/zip_turns_rows.py
 run/collections/zip_with_dict_items.py
+run/constants/annotated_operators.py
 run/constants/assigned_together.py
 run/constants/changed_globals_alias.py
 run/constants/constant_not.py
@@ -427,6 +429,7 @@ run/control/match_capture_beside_guard.py
 run/control/match_capture_of_failed_guard.py
 run/control/match_capture_of_subject.py
 run/control/match_guard_raises.py
+run/control/match_lists.py
 run/control/match_names_when_guard_raises.py
 run/control/match_unions.py
 run/control/name_twice_in_target.py

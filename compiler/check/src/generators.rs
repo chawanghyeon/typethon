@@ -416,13 +416,23 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn mapped(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {
-        let [func, items] = call.args[..] else {
-            return self.unsupported("`map` over several values", span);
+        let Some((func, rows)) = call.args.split_first().filter(|(_, rows)| !rows.is_empty()) else {
+            return self.miscounted("map", call.args.len(), span);
         };
-        let mut source = self.source(items)?;
-        let gives = source.taken();
-        let item = self.joined_up(gives, span);
-        source.gives = Gives::One(self.applied(func, item, &mut source, span)?);
+        let mut source = match rows {
+            [items] => self.source(*items)?,
+            rows => {
+                let rows = ast::Call { args: rows.to_vec(), ..call.clone() };
+                self.side_by_side(&rows, span)?
+            }
+        };
+        let values = match source.taken() {
+            Gives::Many(all) if rows.len() > 1 => {
+                all.into_iter().map(|one| self.joined_up(one, span)).collect()
+            }
+            gives => vec![self.joined_up(gives, span)],
+        };
+        source.gives = Gives::One(self.applied(*func, &values, &mut source, span)?);
         source.iterator = None;
         Ok(source)
     }
@@ -442,7 +452,7 @@ impl<'a> FnCx<'_, 'a> {
         let gives = source.taken();
         let item = self.joined_up(gives, span);
         let (local, read) = self.item_held(item);
-        let test = if self.is_none(func) { read } else { self.applied(func, read, &mut source, span)? };
+        let test = if self.is_none(func) { read } else { self.applied(func, &[read], &mut source, span)? };
         let test = self.truth(test)?;
         let starts = vec![self.starts(local, item)];
         source.keeps = Some(match before {

@@ -1,0 +1,14 @@
+push 3
+slot 1
+slot 2
+call f 4
+other
+nothing
+simple halt
+other
+3 9 -1
+5
+none same same 3 0 3
+one 5 9 123 k [] ? z [1]
+['a=b', 'c']
+Item(name='i0', sizes=[0, 1]) Item(name='i1', sizes=[1, 2])

@@ -7,6 +7,10 @@ use crate::displays::Step;
 use crate::sources::Source;
 use crate::{Checked, Failed};
 
+pub(crate) fn least(count: usize, star: Option<usize>) -> Checked<i64> {
+    Ok(i64::try_from(count).map_err(|_| Failed)? - i64::from(star.is_some()))
+}
+
 impl FnCx<'_, '_> {
     fn star(&mut self, targets: &[ast::ExprId], span: Span) -> Checked<Option<usize>> {
         let is_star = |id: &ast::ExprId| matches!(self.exprs[*id].kind, Ast::Star(_));
@@ -86,6 +90,15 @@ impl FnCx<'_, '_> {
         };
         let (local, read) = self.lent(made);
         out.push(self.starts(local, made));
+        self.around_star((count, star), (read, all), span)
+    }
+
+    pub(crate) fn around_star(
+        &mut self,
+        (count, star): (usize, usize),
+        (read, all): (ExprId, &[Type]),
+        span: Span,
+    ) -> Checked<Vec<ExprId>> {
         let mut items = self.fields_of(read, all, span);
         let end = star + 1 + all.len() - count;
         let steps = items[star..end].iter().map(|one| Step::of(*one)).collect();
@@ -116,10 +129,20 @@ impl FnCx<'_, '_> {
         let (local, read) = self.lent(list);
         out.push(self.starts(local, list));
         let long = self.part_of(read, "__len__", Vec::new(), span)?;
-        let least = i64::try_from(count).map_err(|_| Failed)? - i64::from(star.is_some());
+        let least = least(count, star)?;
         let wanted = self.literal_int(least, span);
         let more = self.add(ExprKind::Literal(Literal::Bool(star.is_some())), Type::Bool, span);
         out.push(StmtKind::Expr(self.library("fail_unpack", vec![long, wanted, more], span)?));
+        self.items_apart((count, star), (read, long), span)
+    }
+
+    pub(crate) fn items_apart(
+        &mut self,
+        (count, star): (usize, Option<usize>),
+        (read, long): (ExprId, ExprId),
+        span: Span,
+    ) -> Checked<Vec<ExprId>> {
+        let least = least(count, star)?;
         let mut parts = Vec::new();
         for (at, number) in (0..count).zip(0..) {
             if star == Some(at) {
@@ -143,7 +166,7 @@ impl FnCx<'_, '_> {
         Ok(parts)
     }
 
-    fn stops_after(&mut self, source: &mut Source, count: usize, span: Span) -> Checked<()> {
+    pub(crate) fn stops_after(&mut self, source: &mut Source, count: usize, span: Span) -> Checked<()> {
         let (taken, start) = self.counter_from(0, span);
         source.before.push(start);
         let most = i64::try_from(count).map_err(|_| Failed)?;

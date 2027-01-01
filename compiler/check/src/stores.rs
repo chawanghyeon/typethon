@@ -68,6 +68,9 @@ impl<'a> FnCx<'_, 'a> {
         if let Some(done) = self.exchanged(targets, value, span)? {
             return Ok(done);
         }
+        if let Some(done) = self.told_columns(targets, value, span)? {
+            return Ok(done);
+        }
         if let [target] = targets
             && let Some(done) = self.trimmed((*target, value), wanted.as_ref(), span)?
         {
@@ -161,7 +164,7 @@ impl<'a> FnCx<'_, 'a> {
         }
     }
 
-    fn set(&mut self, target: ast::ExprId, given: &Given) -> Checked<Vec<StmtKind>> {
+    pub(crate) fn set(&mut self, target: ast::ExprId, given: &Given) -> Checked<Vec<StmtKind>> {
         let exprs = self.exprs;
         match &exprs[target].kind {
             AstKind::Tuple(all) | AstKind::List(all) => self.spread(all, given),

@@ -1,6 +1,7 @@
 use diagnostics::Span;
 
 use crate::Reader;
+use crate::exprs::arrow;
 use crate::tree::{
     Binary, Call, Expr, ExprId, ExprKind, Function, Literal, Loop, Many, Name, Over, Param, Passing, Stmt,
     StmtKind,
@@ -8,10 +9,18 @@ use crate::tree::{
 
 const READERS: [&str; 6] = ["iter", "map", "filter", "zip", "enumerate", "reversed"];
 
+const FOLDS: [&str; 7] = ["sum", "any", "all", "sorted", "min", "max", "pow"];
+
 impl Reader<'_> {
     pub(crate) fn generated(&mut self, stmt: &Stmt) -> Option<Stmt> {
         let value = match &stmt.kind {
-            StmtKind::Assign(targets, value) if targets.len() == 1 => *value,
+            StmtKind::Assign(targets, value) if targets.len() == 1 => {
+                let is_name = self.exprs[targets[0]].name().is_some();
+                if !is_name && self.has_star(*value) {
+                    return None;
+                }
+                *value
+            }
             StmtKind::Annotated { value: Some(value), .. } => *value,
             _ => return None,
         };
@@ -21,6 +30,37 @@ impl Reader<'_> {
             _ => false,
         };
         (is_reader && self.is_inside).then(|| self.as_generator(value, stmt.span))
+    }
+
+    pub(crate) fn opened(&mut self, call: &mut Call) {
+        let count = call.args.len().saturating_sub(1);
+        let takes = match &self.exprs[call.callee].kind {
+            ExprKind::Name(name) | ExprKind::Attribute(_, name) => &**name,
+            _ => return,
+        };
+        let is_over = ["map", "filter"].contains(&takes) && count > 0;
+        let is_sorting = ["sorted", "min", "max", "sort"].contains(&takes);
+        if let Some(func) = call.args.first_mut().filter(|_| is_over) {
+            *func = self.called_later(*func, count);
+        }
+        for word in call.keywords.iter_mut().filter(|_| is_sorting) {
+            if word.name.as_deref() == Some("key") {
+                word.value = self.called_later(word.value, 1);
+            }
+        }
+    }
+
+    fn called_later(&mut self, func: ExprId, count: usize) -> ExprId {
+        let is_folding = self.exprs[func].name().is_some_and(|name| FOLDS.contains(&&**name));
+        if !is_folding {
+            return func;
+        }
+        let span = self.exprs[func].span;
+        let params: Vec<Param> = (0..count).map(|at| self.param_for(at, func)).collect();
+        let args =
+            params.iter().map(|param| self.exprs.add(ExprKind::Name(param.name.clone()), span)).collect();
+        let value = self.exprs.add(ExprKind::Call(Call { callee: func, args, keywords: Vec::new() }), span);
+        self.exprs.add(arrow(params, value, span), span)
     }
 
     pub(crate) fn hoists(&mut self, call: &Call, whole: Span) {
@@ -205,7 +245,15 @@ impl Reader<'_> {
     fn is_reader(&self, call: &Call) -> bool {
         matches!(&self.exprs[call.callee].kind, ExprKind::Name(name) if READERS.contains(&&**name))
             && call.keywords.iter().all(|word| word.name.is_some())
-            && !call.args.iter().any(|arg| matches!(self.exprs[*arg].kind, ExprKind::Star(_)))
+    }
+
+    fn is_range(&self, call: &Call) -> bool {
+        self.exprs[call.callee].name().is_some_and(|name| &**name == "range")
+    }
+
+    fn has_star(&self, value: ExprId) -> bool {
+        matches!(&self.exprs[value].kind, ExprKind::Call(call)
+            if call.args.iter().any(|arg| matches!(self.exprs[*arg].kind, ExprKind::Star(_))))
     }
 
     fn param_for(&self, at: usize, id: ExprId) -> Param {
@@ -220,29 +268,20 @@ impl Reader<'_> {
 
     fn lent(&mut self, items: ExprId, given: &mut Vec<ExprId>) -> ExprId {
         let span = self.exprs[items].span;
+        if let ExprKind::Star(of) = self.exprs[items].kind {
+            let of = self.given(of, given);
+            return self.exprs.add(ExprKind::Star(of), span);
+        }
         let inner = match &self.exprs[items].kind {
-            ExprKind::Call(call) if self.is_reader(call) => Some(call.clone()),
+            ExprKind::Call(call) if self.is_reader(call) || self.is_range(call) => Some(call.clone()),
             ExprKind::Lambda(_) | ExprKind::Literal(_) | ExprKind::Many { how: Many::Each, .. } => {
                 return items;
-            }
-            ExprKind::Call(call) if matches!(&self.exprs[call.callee].kind, ExprKind::Name(name) if &**name == "range") => {
-                Some(call.clone())
             }
             _ => None,
         };
         if let Some(call) = inner {
-            let kept = matches!(&self.exprs[call.callee].kind,
-                ExprKind::Name(name) if matches!((&**name, call.args.len()), ("map" | "filter", _) | ("iter", 2)));
-            let mut args = Vec::new();
-            for (at, arg) in call.args.iter().enumerate() {
-                args.push(if kept && at == 0 { *arg } else { self.lent(*arg, given) });
-            }
-            let mut keywords = Vec::new();
-            for mut word in call.keywords.iter().cloned() {
-                word.value = self.lent(word.value, given);
-                keywords.push(word);
-            }
-            return self.exprs.add(ExprKind::Call(Call { callee: call.callee, args, keywords }), span);
+            let call = self.call_lent(&call, given);
+            return self.exprs.add(ExprKind::Call(call), span);
         }
         if let Some((of, name)) = self.view(items) {
             let place = self.exprs[of].span;
@@ -252,6 +291,21 @@ impl Reader<'_> {
             return self.exprs.add(ExprKind::Call(call), span);
         }
         self.given(items, given)
+    }
+
+    fn call_lent(&mut self, call: &Call, given: &mut Vec<ExprId>) -> Call {
+        let kept = matches!(&self.exprs[call.callee].kind,
+            ExprKind::Name(name) if matches!((&**name, call.args.len()), ("map" | "filter", _) | ("iter", 2)));
+        let mut args = Vec::new();
+        for (at, arg) in call.args.iter().enumerate() {
+            args.push(if kept && at == 0 { *arg } else { self.lent(*arg, given) });
+        }
+        let mut keywords = Vec::new();
+        for mut word in call.keywords.iter().cloned() {
+            word.value = self.lent(word.value, given);
+            keywords.push(word);
+        }
+        Call { callee: call.callee, args, keywords }
     }
 
     fn view(&self, items: ExprId) -> Option<(ExprId, Name)> {

@@ -1,0 +1,22 @@
+error[non-exhaustive-match]: the cases do not cover `[]`
+ --> sequence_patterns.py:2:11
+  |
+2 |     match xs:
+  |           ^^
+  = help: add `case []:` that raises (unsafe fix)
+
+error[unreachable-pattern]: this case can never run: the cases before it match all it matches
+  --> sequence_patterns.py:13:14
+   |
+13 |         case [a, b, *rest]:
+   |              ^^^^^^^^^^^^^
+   = help: remove the case (safe fix)
+
+error[borrow-conflict]: cannot change `xs` while `a` borrows it
+  --> sequence_patterns.py:21:13
+   |
+21 |             xs.append([3])
+   |             ^^^^^^^^^^^^^^
+   = help: finish with `a` first and read it again after this, or copy what you need of it into a local
+
+3 errors

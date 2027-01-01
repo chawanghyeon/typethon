@@ -2,8 +2,8 @@ use types::syntax::diagnostics::{Code, Edit, Fix, Span};
 use types::syntax::{Binary, Compare, Literal};
 use types::{ExprId, ExprKind, Type};
 
-use crate::Checked;
 use crate::context::FnCx;
+use crate::{Checked, Failed};
 
 enum How {
     Plain(Type),
@@ -58,6 +58,7 @@ impl FnCx<'_, '_> {
         let (left, right) = (self.plain(left)?, self.plain(right)?);
         let (left, right) = self.both_erased(left, right);
         let left = self.loosened(left, &self.of(right)).unwrap_or(left);
+        let left = self.as_row(op, left, right)?.unwrap_or(left);
         if let Some(made) =
             self.either_number((left, right), span, |cx, left, right| cx.combined(op, left, right, span))
         {
@@ -80,6 +81,23 @@ impl FnCx<'_, '_> {
             }
             None => self.not_combined(left, right, span),
         }
+    }
+
+    fn as_row(&mut self, op: Binary, left: ExprId, right: ExprId) -> Checked<Option<ExprId>> {
+        let (Type::Tuple(parts), by) = (self.of(left), self.of(right)) else {
+            return Ok(None);
+        };
+        let of = match (op, parts.first()) {
+            (Binary::Add, _) => self.world.many_of(&by),
+            (Binary::Mul, Some(first)) if matches!(by, Type::Int | Type::Bool) => {
+                Some(first.clone()).filter(|first| parts.iter().all(|part| part == first))
+            }
+            _ => None,
+        };
+        let Some(of) = of else { return Ok(None) };
+        let decl = self.world.library_class("tuple").ok_or(Failed)?;
+        let row = self.world.class_type(decl, vec![of]);
+        Ok(self.fitted(left, &row))
     }
 
     fn not_combined<T>(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<T> {

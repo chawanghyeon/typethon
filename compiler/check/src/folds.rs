@@ -305,7 +305,7 @@ impl FnCx<'_, '_> {
         let mut source = self.object_source(list, span)?;
         let gives = source.taken();
         let item = self.joined_up(gives, span);
-        let made = self.applied(key, item, &mut source, span)?;
+        let made = self.applied(key, &[item], &mut source, span)?;
         let step = crate::displays::Step::over(source, made);
         let keys = self.filled(Many::List, vec![step], Vec::new(), span)?;
         let (local, read) = self.kept(keys);
@@ -324,7 +324,7 @@ impl FnCx<'_, '_> {
     pub(crate) fn applied(
         &mut self,
         func: ast::ExprId,
-        value: ExprId,
+        values: &[ExprId],
         source: &mut Source,
         span: Span,
     ) -> Checked<ExprId> {
@@ -332,31 +332,20 @@ impl FnCx<'_, '_> {
         if let Ast::Lambda(made) = &exprs[func].kind
             && let Some(body) = made.answer()
         {
-            let [param] = made.params.as_slice() else {
-                return self.fail(
-                    Code::InvalidArguments,
-                    exprs[func].span,
-                    "this function takes one argument",
-                );
-            };
-            let names = self.names.clone();
-            let (local, _) = self.lent(value);
-            self.names.insert(param.name.clone(), local);
-            let made = self.expr(body);
-            self.names = names;
-            let made = made?;
-            let of = self.of(made);
-            return Ok(self.add(ExprKind::Set(local, value, made), of, span));
+            return self.lambda_applied((&made.params, body), values, func, span);
+        }
+        if let Some(made) = self.gathered_again(func, values, span)? {
+            return Ok(made);
         }
         if let Ast::Attribute(of, name) = &exprs[func].kind
             && !matches!(&exprs[*of].kind, Ast::Name(class) if self.names.contains_key(class))
-            && let Some(method) = self.method_of(value, name)
+            && let Some(method) = self.method_of(values[0], name)
         {
-            return self.send(method, value, Vec::new(), span);
+            return self.send(method, values[0], values[1..].to_vec(), span);
         }
         if let Some(aim) = self.aimed_at(func, None)? {
             let mut args: Vec<ExprId> = aim.front.iter().map(|(one, _)| self.early(*one, source)).collect();
-            args.push(value);
+            args.extend(values);
             return self.aimed(&aim.target, args, span);
         }
         let held = self.expr(func)?;
@@ -364,9 +353,35 @@ impl FnCx<'_, '_> {
         if let Some(class) = self.of(held).class()
             && let Some(calls) = self.world.method(class, crate::functions::CALLS)
         {
-            return self.send(calls, held, vec![value], span);
+            return self.send(calls, held, values.to_vec(), span);
         }
         self.unsupported("this function as a value", exprs[func].span)
+    }
+
+    fn lambda_applied(
+        &mut self,
+        (params, body): (&[ast::Param], ast::ExprId),
+        values: &[ExprId],
+        func: ast::ExprId,
+        span: Span,
+    ) -> Checked<ExprId> {
+        if params.len() != values.len() {
+            let text = match values.len() {
+                1 => "this function takes one argument".to_owned(),
+                count => format!("this function takes {count} arguments"),
+            };
+            return self.fail(Code::InvalidArguments, self.exprs[func].span, text);
+        }
+        let names = self.names.clone();
+        let mut kept = Vec::new();
+        for (param, value) in params.iter().zip(values) {
+            let (local, _) = self.lent(*value);
+            self.names.insert(param.name.clone(), local);
+            kept.push((local, *value));
+        }
+        let made = self.expr(body);
+        self.names = names;
+        Ok(self.after_all(kept, made?, span))
     }
 
     fn best_of(&mut self, name: &str, call: &ast::Call, span: Span) -> Checked<ExprId> {

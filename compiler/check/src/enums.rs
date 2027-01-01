@@ -424,6 +424,13 @@ impl<'a> FnCx<'_, 'a> {
         Some(self.literal_int(i64::try_from(count).unwrap_or(0), span))
     }
 
+    fn kinds_left(&self, cases: &[ast::Case], of: &Type) -> Option<Vec<String>> {
+        if self.is_row(of) {
+            return crate::sequences::lengths_left(cases);
+        }
+        of.class().and_then(|class| self.classes_left(cases, class))
+    }
+
     pub(crate) fn left_over(&mut self, cases: &'a [ast::Case], of: &Type) -> Option<Vec<String>> {
         let members = of.class().and_then(|class| self.world.members_of(class));
         if members.as_ref().is_some_and(|members| members.is_bits) {
@@ -432,7 +439,7 @@ impl<'a> FnCx<'_, 'a> {
         let mut left: Vec<String> = match &members {
             Some(members) => members.all.iter().map(|(name, _)| format!("{of}.{name}")).collect(),
             None if *of == Type::Bool => vec!["True".to_owned(), "False".to_owned()],
-            None => return of.class().and_then(|class| self.classes_left(cases, class)),
+            None => return self.kinds_left(cases, of),
         };
         let mut waiting: Vec<&ast::Pattern> =
             cases.iter().filter(|case| case.guard.is_none()).map(|case| &case.pattern).collect();

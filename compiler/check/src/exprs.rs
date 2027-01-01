@@ -125,14 +125,27 @@ impl FnCx<'_, '_> {
         if let Some(made) = self.of_keys(op, sides, span)? {
             return Ok(made);
         }
-        let is_list = |of: &&Type| of.class().is_some() && self.world.erased(of) != **of;
-        let wanted = wanted.filter(|_| op == Binary::Add).filter(is_list);
-        let left = self.expected(sides.0, wanted)?;
+        let holds = |of: &&Type| {
+            of.class().is_some_and(|class| {
+                !self.world.infos[types::syntax::diagnostics::large(class.0)].args.is_empty()
+            })
+        };
+        let is_tuple = wanted.is_some_and(|of| self.world.many_of(of).is_some());
+        let takes = op == Binary::Add || op == Binary::Mul && is_tuple;
+        let wanted = wanted.filter(|_| takes).filter(holds);
+        let left = self.side(sides.0, wanted)?;
         if let Some(made) = self.percent_of(op, left, sides.1, span)? {
             return Ok(made);
         }
-        let right = self.expected(sides.1, wanted)?;
+        let right = self.side(sides.1, wanted)?;
         self.combined(op, left, right, span)
+    }
+
+    fn side(&mut self, side: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
+        let made = self.expected(side, wanted)?;
+        let many = wanted.filter(|wanted| self.world.many_of(wanted).is_some());
+        let whole = many.filter(|_| self.world.sides_of(&self.of(made)).is_some());
+        Ok(whole.and_then(|many| self.fitted(made, many)).unwrap_or(made))
     }
 
     fn walrus(&mut self, target: ast::ExprId, value: ast::ExprId, span: Span) -> Checked<ExprId> {

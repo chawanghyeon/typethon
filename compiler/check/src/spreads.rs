@@ -142,38 +142,6 @@ impl FnCx<'_, '_> {
         Ok(of.map(|of| self.world.class_type(decl, vec![of])))
     }
 
-    pub(crate) fn turned_rows(&mut self, rows: ast::ExprId, is_strict: bool, span: Span) -> Checked<Source> {
-        let made = self.expr(rows)?;
-        let made = match self.item_of(made).as_ref().and_then(|of| self.item_in(of)) {
-            Some(of) if self.world.classes.is_shared(&of) => {
-                let (local, read) = self.lent(made);
-                let first = self.starts(local, made);
-                let mut before = vec![first];
-                if is_strict {
-                    let check = self.world.library_for("check_rows", vec![of.clone()])?;
-                    self.result_of(check, span)?;
-                    before.push(StmtKind::Expr(self.add(
-                        ExprKind::Call(check, vec![read]),
-                        Type::None,
-                        span,
-                    )));
-                }
-                let turn = self.world.library_for("turned_rows", vec![of])?;
-                let result = self.result_of(turn, span)?;
-                let turned = self.add(ExprKind::Call(turn, vec![read]), result, span);
-                self.blocked(before, turned, span)
-            }
-            _ => {
-                let text = format!(
-                    "`zip(*...)` takes a list of lists of values that never change, got {}",
-                    self.of(made)
-                );
-                return self.fail(Code::InvalidArgumentType, self.exprs[rows].span, text);
-            }
-        };
-        self.object_source(made, span)
-    }
-
     pub(crate) fn picked(&mut self, of: ExprId, all: &[Type], index: ExprId, span: Span) -> Checked<ExprId> {
         let same = all.first().filter(|first| all.iter().all(|one| one == *first)).cloned();
         let Some(kind) = same.filter(|kind| self.world.classes.is_shared(kind)) else {
@@ -217,11 +185,11 @@ impl FnCx<'_, '_> {
         Ok(found)
     }
 
-    fn item_of(&self, made: ExprId) -> Option<Type> {
+    pub(crate) fn item_of(&self, made: ExprId) -> Option<Type> {
         self.item_in(&self.of(made))
     }
 
-    fn item_in(&self, of: &Type) -> Option<Type> {
+    pub(crate) fn item_in(&self, of: &Type) -> Option<Type> {
         let info = &self.world.infos[large(of.class()?.0)];
         let is_list = self.world.library_class("list") == Some(info.decl);
         info.args.first().filter(|_| is_list).cloned()
