@@ -11,6 +11,7 @@ edition = "2024"
 borrow = { path = "compiler/borrow" }
 check = { path = "compiler/check" }
 codegen = { path = "compiler/codegen" }
+declare = { path = "compiler/declare" }
 diagnostics = { path = "compiler/diagnostics" }
 driver = { path = "compiler/driver" }
 mir = { path = "compiler/mir" }

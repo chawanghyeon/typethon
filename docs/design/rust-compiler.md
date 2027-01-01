@@ -45,7 +45,8 @@ One Cargo workspace. A crate uses only the crates named beside it; `cargo xtask 
 | `compiler/syntax` | the parser, and trees in arenas named by numbers | diagnostics |
 | `compiler/types` | types, signatures, the tables that later stages share | syntax |
 | `compiler/resolve` | names and the files of a program | types |
-| `compiler/check` | the type of every expression | types, resolve |
+| `compiler/declare` | what each file declares: classes, signatures, imports and written types | types, resolve |
+| `compiler/check` | the type of every expression | types, resolve, declare |
 | `compiler/mir` | the control-flow form, its construction and passes | types |
 | `compiler/borrow` | ownership and borrows over that form | mir |
 | `compiler/codegen` | machine code from that form | mir |

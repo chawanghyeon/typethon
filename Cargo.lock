@@ -158,6 +158,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "declare"
+version = "0.1.0"
+dependencies = [
+ "resolve",
+ "types",
+]
+
+[[package]]
 name = "diagnostics"
 version = "0.1.0"
 
