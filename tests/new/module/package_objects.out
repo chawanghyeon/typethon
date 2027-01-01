@@ -47,3 +47,4 @@ Box(10) 10
 4 KeyError ('plain',) None
 again too much
 5 CodedError ('too much',) None
+beg0

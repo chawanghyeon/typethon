@@ -17,6 +17,8 @@ impl<'a> FnCx<'_, 'a> {
             let count = self.world.units[unit].found.values.len();
             (first..first + count).for_each(|at| out.extend(self.value_loaded(at)));
         }
+        let span = self.world.input.program.span.at_start();
+        out.extend(self.errors_offered(span).into_iter().map(|kind| Stmt { kind, span }));
         let loads = std::mem::take(&mut self.world.units[PROGRAM].found.loads);
         for load in &loads {
             match load {

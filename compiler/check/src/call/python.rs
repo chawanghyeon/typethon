@@ -89,8 +89,13 @@ impl FnCx<'_, '_> {
                 };
                 let result = self.result_of(id, span)?;
                 let func = self.world.func(id);
-                let params = func.params.clone().unwrap_or_default();
-                Some(Called { params, result, waits: func.is_async() })
+                let (mut params, waits) = (func.params.clone().unwrap_or_default(), func.is_async());
+                if let Some(own) = params.first_mut()
+                    && let Some(class) = own.kind.class().filter(|_| self.error_goes(&own.kind))
+                {
+                    own.kind = self.world.type_of(class);
+                }
+                Some(Called { params, result, waits })
             }
         })
     }
@@ -100,6 +105,14 @@ impl FnCx<'_, '_> {
             let count = Field { name: "$holders".into(), kind: Type::Int };
             Ok((vec![count], vec![cx.literal_int(0, span)], Vec::new()))
         })
+    }
+
+    pub(super) fn calls_kept(&mut self) -> Checked<()> {
+        for helper in [functions::OUTSIDE_CALL, functions::OUTSIDE_END, functions::OUTSIDE_LEFT] {
+            let known = self.world.library(helper)?;
+            self.world.at_least_checked(known);
+        }
+        Ok(())
     }
 
     pub(crate) fn outside_function(
@@ -118,10 +131,7 @@ impl FnCx<'_, '_> {
         }
         let of =
             self.world.callable(FuncType { params: vec![(Mode::Read, Type::Int)], result: Type::Int })?;
-        for helper in [functions::OUTSIDE_CALL, functions::OUTSIDE_END] {
-            let known = self.world.library(helper)?;
-            self.world.at_least_checked(known);
-        }
+        self.calls_kept()?;
         let (fields, parts, pointed) = held(self, &aim)?;
         let adapt = Adapt { target: aim.target, pointed, is_outside: true };
         let class = self.world.closure(&of, fields, adapt, (name.clone(), span, self.id))?;
@@ -195,14 +205,19 @@ impl FnCx<'_, '_> {
             return out;
         }
         self.scope.unit = PROGRAM;
+        if self.world.sends_chains() && self.calls_kept().is_err() {
+            return out;
+        }
         for id in self.world.exports() {
             if !self.world.is_bare(id) {
                 let sent = self.export_sent(id).ok().flatten();
                 out.extend(sent.map(|made| Stmt { kind: StmtKind::Expr(made), span: self.tree[made].span }));
             }
         }
-        for (name, class) in self.world.exported_classes() {
-            let span = self.world.input.program.span.at_start();
+        let span = self.world.input.program.span.at_start();
+        let errors = self.sent_errors().into_iter().filter(|(name, _)| self.world.is_offered(name));
+        let errors: Vec<_> = errors.collect();
+        for (name, class) in self.world.exported_classes().into_iter().chain(errors) {
             let made = self.object_class(class, span).and_then(|made| {
                 let name = self.text_literal(&name, span);
                 self.library(functions::OUTSIDE_OFFER, vec![name, made], span)
@@ -272,9 +287,18 @@ impl FnCx<'_, '_> {
         Ok(out)
     }
 
+    fn is_sent_to(&self, id: FuncId, own: ExprId) -> bool {
+        let takes = self.world.func(id).params.as_ref().and_then(|params| params.first());
+        self.error_goes(&self.of(own)) && takes.is_some_and(|one| one.kind != self.of(own))
+    }
+
     fn called_outside(&mut self, target: &Target, mut args: Vec<ExprId>, span: Span) -> Checked<ExprId> {
         match target {
             Target::Function(id) => {
+                if let Some(own) = args.first().copied().filter(|own| self.is_sent_to(*id, *own)) {
+                    args.remove(0);
+                    return self.send(*id, own, args, span);
+                }
                 let result = self.result_of(*id, span)?;
                 Ok(self.called((*id, false), args, result, span))
             }

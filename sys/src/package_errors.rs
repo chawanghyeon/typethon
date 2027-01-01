@@ -49,25 +49,61 @@ unsafe extern "C" fn tt_py_error_text(state: *mut State, error: Object, is_args:
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_error_plain(state: *mut State, error: Object) -> Str {
+    let text = ran(state, || unsafe {
+        let lines = attribute(py::class_of(error), "__mro__");
+        let all = (0..py::PyTuple_Size(lines.0)).map(|at| py::PyTuple_GetItem(lines.0, at));
+        let builtin = all.into_iter().find(|one| said(&attribute(*one, "__module__")) == "builtins");
+        let shows = attribute(builtin.unwrap_or(py::PyExc_BaseException), "__str__");
+        said(&Owned(py::PyObject_Vectorcall(shows.0, &raw const error, 1, std::ptr::null_mut())))
+    });
+    Str::new(unsafe { &mut *state }, &text)
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn tt_py_named_error(state: *mut State, name: Text, text: Text, quoted: Text) -> Object {
     ran(state, || unsafe {
         let builtins = Owned(py::PyImport_ImportModule(c"builtins".as_ptr()));
         let found = attribute(builtins.0, name.read());
         py::PyErr_Clear();
         let class = if found.0.is_null() { attribute(builtins.0, "Exception") } else { found };
-        let text = named(text);
+        py::PyObject_Call(class.0, Owned(args_of(text, quoted)).0, std::ptr::null_mut())
+    })
+}
+
+unsafe fn args_of(text: Text, quoted: Text) -> Object {
+    unsafe {
         if !quoted.read().is_empty() {
             let ast = Owned(py::PyImport_ImportModule(c"ast".as_ptr()));
             let reads = attribute(ast.0, "literal_eval");
             let quoted = named(quoted);
-            let args = Owned(py::PyObject_Vectorcall(reads.0, &raw const quoted.0, 1, std::ptr::null_mut()));
-            if !args.0.is_null() {
-                return py::PyObject_Call(class.0, args.0, std::ptr::null_mut());
+            let args = py::PyObject_Vectorcall(reads.0, &raw const quoted.0, 1, std::ptr::null_mut());
+            if !args.is_null() {
+                return args;
             }
             py::PyErr_Clear();
         }
-        py::PyObject_Vectorcall(class.0, &raw const text.0, 1, std::ptr::null_mut())
-    })
+        let one = py::PyTuple_New(1);
+        py::PyTuple_SetItem(one, 0, named(text).given());
+        one
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_error_args(state: *mut State, text: Text, quoted: Text) -> Object {
+    ran(state, || unsafe { args_of(text, quoted) })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_chained(_: *mut State, of: Object, other: Object, is_cause: bool) -> i64 {
+    unsafe {
+        if is_cause {
+            py::PyException_SetCause(of, given(other));
+        } else if Owned(py::PyException_GetContext(of)).0.is_null() && other != of {
+            py::PyException_SetContext(of, given(other));
+        }
+    }
+    0
 }
 
 #[unsafe(no_mangle)]

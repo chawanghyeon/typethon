@@ -156,9 +156,8 @@ impl World<'_> {
             return parts.into_iter().try_for_each(|one| self.crosses(one, span, entered));
         }
         let info = &self.infos[large(class.0)];
-        if self.is_error_class(info.decl) {
-            let text = format!("an exception is a value only inside the module, and {REACHED} one yet");
-            return refused(span, text, "raise it, or pass its `str(e)` across");
+        if self.is_error_class(info.decl) && info.args.is_empty() {
+            return Ok(());
         }
         let decl = &self.class_decls[info.decl];
         if !decl.in_program() {
@@ -318,6 +317,27 @@ impl World<'_> {
         (decl.in_program() && !is_many && !is_keyed && self.is_whole(class)).then_some(class)
     }
 
+    pub fn is_sent_error(&self, class: ClassId) -> bool {
+        let info = &self.infos[large(class.0)];
+        self.is_error_class(info.decl)
+            && info.args.is_empty()
+            && info.data.is_none()
+            && self.abstract_method(class).is_none()
+    }
+
+    pub fn program_errors(&mut self) -> Vec<(Name, ClassId)> {
+        let mut out = Vec::new();
+        for at in 0..self.class_decls.len() {
+            let decl = &self.class_decls[at];
+            let name = decl.decl.name.clone();
+            if decl.in_program() && self.is_error_class(at) && self.class_vars(at).is_empty() {
+                let class = self.class(at, Vec::new());
+                out.extend(self.is_sent_error(class).then_some((name, class)));
+            }
+        }
+        out
+    }
+
     fn is_value(&self, class: ClassId) -> bool {
         self.members_of(class).is_some() || self.infos[large(class.0)].data.is_some_and(|data| data.is_record)
     }
@@ -386,16 +406,20 @@ impl World<'_> {
         let is_given = |func: &Func| func.adapts.as_ref().is_some_and(|adapt| adapt.is_outside);
         let ids = self.made.values().copied();
         let given: Vec<FuncId> = ids.filter(|id| is_given(self.func(*id))).collect();
-        let calls = self.outside_calls().filter(|_| !given.is_empty());
+        let calls = self.outside_calls();
         Offered { to_python: !self.input.is_program, functions, given, left, calls }
     }
 
-    fn outside_calls(&self) -> Option<[FuncId; 2]> {
+    fn outside_calls(&self) -> Option<[FuncId; 3]> {
         let known = |helper: Helper| {
             let (unit, at) = self.library_function(helper.text())?;
             self.made.get(&Key::Function { unit, at, args: Vec::new() }).copied()
         };
-        Some([known(functions::OUTSIDE_CALL)?, known(functions::OUTSIDE_END)?])
+        Some([
+            known(functions::OUTSIDE_CALL)?,
+            known(functions::OUTSIDE_END)?,
+            known(functions::OUTSIDE_LEFT)?,
+        ])
     }
 
     fn exported_function(&self, at: usize, entered: &mut BTreeSet<ClassId>) -> Crosses {

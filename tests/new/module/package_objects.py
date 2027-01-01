@@ -137,3 +137,19 @@ def main() -> None:
     print(hidden())
     builtin()
     stores()
+
+
+def tested() -> str:
+    box = tinypkg.box(0)
+    told = ""
+    if box.n == 7:
+        told += "a"
+    if box.n == 0:
+        told += "b"
+    while box.n != 0:
+        told += "c"
+        break
+    told += "d" if box.n > 3 else "e"
+    told += "f" if not (box.n < 3) else "g"
+    assert box.n <= 0
+    return told + str(len([1 for _ in range(3) if box.n == 1]))

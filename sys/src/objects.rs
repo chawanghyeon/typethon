@@ -20,6 +20,7 @@ struct Holder {
 pub(crate) struct Class {
     object: Object,
     ends: *mut c_void,
+    way: *mut c_void,
 }
 
 const CHANGING: isize = -1;
@@ -73,16 +74,56 @@ unsafe extern "C" fn tt_py_method(_: *mut State, of: Object) -> Object {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_py_class_put(state: *mut State, at: usize, of: Object, ends: *mut c_void) -> i64 {
+    unsafe { put(state, at, Class { object: given(of), ends, way: std::ptr::null_mut() }) };
+    0
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_error_put(state: *mut State, at: usize, of: Object, way: *mut c_void) -> i64 {
+    unsafe {
+        put(state, at, Class { object: given(of), ends: std::ptr::null_mut(), way });
+        if (*state).raised.is_null() {
+            (*state).raised = Box::into_raw(Box::default());
+        }
+        (*(*state).raised).push(at);
+    }
+    0
+}
+
+unsafe fn raised(state: *const State) -> &'static [usize] {
+    unsafe { if (*state).raised.is_null() { &[] } else { &*(*state).raised } }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_error_at(state: *const State, back: usize) -> i64 {
+    let all = unsafe { raised(state) };
+    all.iter().rev().nth(back).map_or(-1, |at| at.cast_signed() as i64)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_error_kind(state: *mut State, of: Object) -> i64 {
+    unsafe {
+        let fits = |at: &&usize| is_a(of, class(state, **at).object);
+        raised(state).iter().rev().find(fits).map_or(-1, |at| at.cast_signed() as i64)
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_error_way(state: *mut State, at: usize) -> *mut c_void {
+    unsafe { class(state, at).way }
+}
+
+unsafe fn put(state: *mut State, at: usize, of: Class) {
     let classes = unsafe {
         if (*state).classes.is_null() {
             (*state).classes = Box::into_raw(Box::default());
         }
         &mut *(*state).classes
     };
-    let none = Class { object: std::ptr::null_mut(), ends: std::ptr::null_mut() };
+    let nothing = std::ptr::null_mut();
+    let none = Class { object: nothing, ends: nothing, way: nothing };
     classes.resize(classes.len().max(at + 1), none);
-    classes[at] = Class { object: given(of), ends };
-    0
+    classes[at] = of;
 }
 
 #[unsafe(no_mangle)]

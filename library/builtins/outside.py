@@ -28,6 +28,7 @@ def tt_class(own, lines, parts):
         def call(self, other):
             return part(self, other) if type(other) is made else NotImplemented
         return call
+    bases = []
     for line, part in zip(about, parts):
         kind, word, *rest = line.split(" ", 2)
         if kind in ("method", "value"):
@@ -40,6 +41,8 @@ def tt_class(own, lines, parts):
             reads[word] = part
         elif kind == "write":
             writes[word] = part
+        elif kind == "base":
+            bases.append(part)
         elif kind == "member":
             members.append((word, part))
         elif kind == "data":
@@ -55,6 +58,9 @@ def tt_class(own, lines, parts):
     if how == "class":
         head = {"__slots__": ("__weakref__",), "__module__": __name__, "__qualname__": title}
         made = type(name, (own["tt_base"],), head | body | ({"__annotations__": kinds} if kinds else {}))
+        body = {}
+    elif how == "error":
+        made = type(name, tuple(bases), {"__module__": __name__, "__qualname__": title} | body)
         body = {}
     else:
         made = own["tt_record" if how == "record" else "tt_enum"](name, title, how, members, kinds)
@@ -304,7 +310,7 @@ def outside_known(at: int) -> bool:
     return py_class_known(at)
 
 
-def outside_class(at: int, about: list[str], parts: list[PackageObject], ends: own[Callable[[int], int]]) -> None:
+def outside_made(about: list[str], parts: list[PackageObject]) -> PackageObject:
     home, hidden = package(py_home(False)), package(py_home(True))
     key = package_of_str("tt_class")
     if not package_holds(key, hidden):
@@ -312,7 +318,11 @@ def outside_class(at: int, about: list[str], parts: list[PackageObject], ends: o
         package_put(hidden, package_of_str("tt_base"), package(py_base()))
     maker = package_call(package_read(hidden, "get"), [key], "")
     given = [hidden, package_of_list(about), package_of_list(parts)]
-    made = package_call(maker, given, "")
+    return package_call(maker, given, "")
+
+
+def outside_class(at: int, about: list[str], parts: list[PackageObject], ends: own[Callable[[int], int]]) -> None:
+    made = outside_made(about, parts)
     held: Raw[Callable[[int], int]] = raw_new(1)
     raw_put(held, 0, ends)
     py_class_put(at, made.at, held)

@@ -99,7 +99,7 @@ impl FnCx<'_, '_> {
             Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.goes_out(one)),
             Type::Lent(inner) | Type::To(inner) => self.goes_out(inner),
             _ if self.plain_border(of).is_some() || self.is_object(of) => true,
-            _ if self.world.crosses_as_class(of).is_some() => true,
+            _ if self.world.crosses_as_class(of).is_some() || self.error_goes(of) => true,
             _ => HOLDERS
                 .iter()
                 .find_map(|(name, ..)| self.world.args_as(of, name))
@@ -122,7 +122,7 @@ impl FnCx<'_, '_> {
                 let seen = self.add(ExprKind::Member(made), (**inner).clone(), span);
                 self.package_shown(seen)
             }
-            _ if self.world.crosses_as_class(&of).is_some() => self.class_sent(made),
+            _ if self.error_goes(&of) || self.world.crosses_as_class(&of).is_some() => self.class_sent(made),
             Type::Union(_) => self.by_member(made, span, |cx, one| cx.package_shown(one).ok_or(Failed)).ok(),
             Type::Tuple(all) => self.package_of_tuple(made, all, span),
             _ => {
@@ -134,7 +134,9 @@ impl FnCx<'_, '_> {
     }
 
     fn class_sent(&mut self, made: ExprId) -> Option<ExprId> {
-        self.value_shown(made).or_else(|| self.object_given(made, Sends::Part(false)))
+        self.error_shown(made)
+            .or_else(|| self.value_shown(made))
+            .or_else(|| self.object_given(made, Sends::Part(false)))
     }
 
     fn package_of_tuple(&mut self, made: ExprId, all: &[Type], span: Span) -> Option<ExprId> {
@@ -199,6 +201,9 @@ impl FnCx<'_, '_> {
         }
         if self.object_type(wanted).is_some() {
             return self.object_read(made, wanted);
+        }
+        if self.error_goes(wanted) {
+            return self.error_read((made, shown), wanted);
         }
         if self.world.crosses_as_value(wanted).is_some() {
             return self.value_read(made, wanted);

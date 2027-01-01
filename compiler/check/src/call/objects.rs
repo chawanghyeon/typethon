@@ -1,6 +1,8 @@
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Literal, Many, Name, Passing};
-use types::{ClassId, ExprId, ExprKind, Field, LocalId, Mode, ParamType, Start, Stmt, StmtKind, Type};
+use types::{
+    ClassId, ExprId, ExprKind, Field, FuncId, LocalId, Mode, ParamType, Start, Stmt, StmtKind, Type,
+};
 
 use crate::call::functions::Aim;
 use crate::call::python::Given;
@@ -178,6 +180,10 @@ impl FnCx<'_, '_> {
             self.made_of_parts(class, parts, Vec::new(), span)?
         };
         let of = self.world.type_of(class);
+        if self.error_goes(&of) {
+            let made = self.error_fitted(made)?;
+            return self.library(functions::OUTSIDE_ERROR_START, vec![own, made], span);
+        }
         let made = self.fitted(made, &of).ok_or(Failed)?;
         let (mut args, of) = self.object_asked(own, &of).ok_or(Failed)?;
         args.insert(2, made);
@@ -217,6 +223,7 @@ impl FnCx<'_, '_> {
             let text = self.library(functions::PACKAGE_OF_STR, vec![text], span)?;
             parts.tell("value __doc__".to_owned(), text);
         }
+        let is_error = self.error_goes(&self.world.type_of(class));
         let how = self.object_whole(&shown, &mut parts)?;
         let holder = self.package_type()?;
         let mut about =
@@ -230,14 +237,23 @@ impl FnCx<'_, '_> {
             vec![holder],
             span,
         )?;
-        let ends = self.object_ends(class, span)?;
-        let done = self.library(functions::OUTSIDE_CLASS, vec![at, about, given, ends], span)?;
+        let done = if is_error {
+            let way = self.error_way(class, span)?;
+            self.library(functions::OUTSIDE_ERROR, vec![at, about, given, way], span)?
+        } else {
+            let ends = self.object_ends(class, span)?;
+            self.library(functions::OUTSIDE_CLASS, vec![at, about, given, ends], span)?
+        };
         parts.first.push(StmtKind::Expr(done));
         let make = parts.first.into_iter().map(|kind| Stmt { kind, span }).collect();
         Ok(vec![StmtKind::If(known, Vec::new(), make), StmtKind::Return(Some(at))])
     }
 
     fn object_whole(&mut self, shown: &Shown, parts: &mut Parts) -> Checked<String> {
+        if self.error_whole(shown, parts)? {
+            self.object_methods(shown, parts)?;
+            return Ok("error".to_owned());
+        }
         if let Some(how) = self.value_whole(shown, parts)? {
             self.object_methods(shown, parts)?;
             return Ok(how);
@@ -250,11 +266,19 @@ impl FnCx<'_, '_> {
     }
 
     fn object_ends(&mut self, class: ClassId, span: Span) -> Checked<ExprId> {
-        let func = types::FuncType { params: vec![(Mode::Read, Type::Int)], result: Type::Int };
-        let of = self.world.callable(func)?;
         let whole = self.world.type_of(class);
-        let target = Target::Function(self.world.library_for(functions::OUTSIDE_ENDS, vec![whole])?);
-        let adapt = Adapt { target, pointed: Vec::new(), is_outside: false };
+        let func = self.world.library_for(functions::OUTSIDE_ENDS, vec![whole])?;
+        self.closure_of(func, (Type::Int, Type::Int), span)
+    }
+
+    pub(super) fn closure_of(
+        &mut self,
+        func: FuncId,
+        (takes, result): (Type, Type),
+        span: Span,
+    ) -> Checked<ExprId> {
+        let of = self.world.callable(types::FuncType { params: vec![(Mode::Read, takes)], result })?;
+        let adapt = Adapt { target: Target::Function(func), pointed: Vec::new(), is_outside: false };
         let count = Field { name: "$holders".into(), kind: Type::Int };
         let made = self.world.closure(&of, vec![count], adapt, ("ends".into(), span, self.id))?;
         let parts = vec![self.literal_int(0, span)];
@@ -262,7 +286,7 @@ impl FnCx<'_, '_> {
         Ok(self.add(ExprKind::Into(made), of, span))
     }
 
-    fn object_part(
+    pub(super) fn object_part(
         &mut self,
         shown: &Shown,
         (kind, word, target): (&str, &str, Target),
@@ -422,6 +446,7 @@ impl FnCx<'_, '_> {
             return None;
         }
         let class = self.world.class(decl, Vec::new());
-        self.world.crosses_as_class(&self.world.own_type(class))
+        let is_error = self.error_goes(&self.world.type_of(class));
+        self.world.crosses_as_class(&self.world.own_type(class)).or(is_error.then_some(class))
     }
 }

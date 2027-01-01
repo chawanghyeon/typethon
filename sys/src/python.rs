@@ -133,6 +133,8 @@ unsafe extern "C" {
     pub(crate) fn PyException_GetTraceback(of: Object) -> Object;
     pub(crate) fn PyErr_GivenExceptionMatches(error: Object, classes: Object) -> c_int;
     pub(crate) fn PyException_SetCause(of: Object, cause: Object);
+    pub(crate) fn PyException_SetContext(of: Object, context: Object);
+    pub(crate) fn PyException_GetContext(of: Object) -> Object;
     pub(crate) fn PyObject_IsInstance(of: Object, class: Object) -> c_int;
     pub(crate) fn PyNumber_Negative(of: Object) -> Object;
     pub(crate) fn PyNumber_Positive(of: Object) -> Object;

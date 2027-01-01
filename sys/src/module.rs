@@ -50,7 +50,7 @@ struct Module {
     values: *const Value,
     kept: usize,
     starts: Option<unsafe extern "C" fn() -> bool>,
-    outside: [Option<Call>; 2],
+    outside: [Option<Call>; 3],
 }
 
 const TEXT: u64 = 4;
@@ -263,10 +263,23 @@ fn address(of: *mut c_void) -> Slot {
     Slot { bits: of.expose_provenance() as u64, ..EMPTY }
 }
 
+unsafe fn shown(state: *mut State, error: &mut Boxed) -> Option<Owned> {
+    unsafe {
+        let show = (*state).outside[2]?;
+        let mut into = EMPTY;
+        let raised = show([address(std::ptr::from_mut(error).cast())].as_ptr(), &raw mut into);
+        crate::state::forget(&mut *state);
+        let made = std::ptr::with_exposed_provenance_mut(into.bits.try_into().unwrap_or(0));
+        (!raised).then_some(Owned(made))
+    }
+}
+
 unsafe fn left(state: *mut State) {
     unsafe {
-        let mut error: Boxed = (*state).error;
-        let origin = error.origin();
+        let mut error = std::mem::replace(&mut (*state).error, Boxed::NONE);
+        let whole = error;
+        let object = shown(state, &mut error);
+        let origin = object.as_ref().map_or(error.origin(), |made| made.0);
         if !origin.is_null() {
             crate::package_errors::restored(origin);
         } else if py::PyErr_Occurred().is_null() {
@@ -281,7 +294,7 @@ unsafe fn left(state: *mut State) {
                 let _ = raise::<()>(&kind, error.message());
             }
         }
-        crate::state::forget(&mut *state);
+        whole.drop(&mut *state);
     }
 }
 

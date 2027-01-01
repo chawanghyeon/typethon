@@ -202,7 +202,7 @@ pub struct Offered {
     pub functions: Vec<FuncId>,
     pub given: Vec<FuncId>,
     pub left: Vec<Name>,
-    pub calls: Option<[FuncId; 2]>,
+    pub calls: Option<[FuncId; 3]>,
 }
 
 #[derive(Debug, Clone, Default)]

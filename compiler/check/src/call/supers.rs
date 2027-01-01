@@ -174,21 +174,7 @@ impl FnCx<'_, '_> {
 
     fn filled_from(&mut self, base: ClassId, boxed: ExprId, span: Span) -> Checked<Vec<types::StmtKind>> {
         let mut out = Vec::new();
-        let mut made = boxed;
-        loop {
-            made = match self.tree[made].kind.clone() {
-                ExprKind::Into(inner) => inner,
-                ExprKind::Block(stmts, value) => {
-                    out.extend(stmts.into_iter().map(|stmt| stmt.kind));
-                    value
-                }
-                ExprKind::Set(local, value, then) => {
-                    out.push(types::StmtKind::Set(local, value));
-                    then
-                }
-                _ => break,
-            };
-        }
+        let made = self.unboxed(boxed, &mut out);
         let own = self.own_name().ok_or(Failed)?;
         let own = self.named(&own, span)?;
         let (local, read) = self.kept(made);
@@ -203,5 +189,23 @@ impl FnCx<'_, '_> {
             }
         }
         Ok(out)
+    }
+
+    pub(super) fn unboxed(&self, mut made: ExprId, out: &mut Vec<types::StmtKind>) -> ExprId {
+        loop {
+            made = match self.tree[made].kind.clone() {
+                ExprKind::Into(inner) => inner,
+                ExprKind::Block(stmts, value) => {
+                    out.extend(stmts.into_iter().map(|stmt| stmt.kind));
+                    value
+                }
+                ExprKind::Set(local, value, then) => {
+                    out.push(types::StmtKind::Set(local, value));
+                    then
+                }
+                _ => break,
+            };
+        }
+        made
     }
 }

@@ -1,0 +1,41 @@
+import contextlib
+import io
+import sys
+
+sys.path.append("tests/packages")
+with contextlib.redirect_stdout(io.StringIO()):
+    import tinypkg
+
+import errors_cross as m
+from errors_cross import AppError, Coded, Missing, Worded
+
+
+def tried(run):
+    try:
+        print(run())
+    except Exception as e:
+        print(type(e).__name__, type(e).__module__, e, e.args, vars(e), repr(e))
+        print("  ", repr(e.__cause__), repr(e.__context__), e.__suppress_context__)
+
+
+for kind in ("app", "missing", "coded", "worded", "inner", "from", "none"):
+    tried(lambda kind=kind: m.fails(kind))
+for kind in ("app", "missing", "coded", "worded", "inner", "from", "none"):
+    print(m.passed(kind))
+print([one.__name__ for one in Missing.__mro__], AppError.__doc__, Worded.__bases__, Coded.__qualname__)
+e = Coded(3)
+print(e, e.code, e.parts, e.is_big, e.told(), e.told(mark="?"), e.args, m.told(e))
+e.code = 20
+print(m.told(e), e.is_big, m.told(Worded("four")), m.made("five").word, m.kind_of(e), m.kind_of(KeyError("a")))
+tried(lambda: Coded())
+
+
+class Own(Coded):
+    def __init__(self):
+        super().__init__(5)
+        self.more = 1
+
+
+print(m.told(Own()), isinstance(Own(), AppError), vars(Own()))
+with contextlib.suppress(AppError):
+    raise Missing("x")

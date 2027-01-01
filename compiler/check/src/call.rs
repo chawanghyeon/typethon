@@ -17,6 +17,7 @@ pub(crate) mod objects;
 pub(crate) mod overrides;
 pub(crate) mod protocols;
 pub(crate) mod python;
+pub(crate) mod raised;
 pub(crate) mod sent;
 pub(crate) mod setters;
 pub(crate) mod shells;

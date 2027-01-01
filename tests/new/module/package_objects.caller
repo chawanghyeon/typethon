@@ -14,3 +14,4 @@ for kind in range(6):
         package_objects.raises(kind)
     except BaseException as error:
         print(kind, type(error).__name__, error.args, repr(error.__cause__))
+print(package_objects.tested())

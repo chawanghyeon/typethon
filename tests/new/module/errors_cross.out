@@ -1,0 +1,26 @@
+AppError errors_cross ('app', 'app') ('app', 'app') {} AppError('app', 'app')
+   None None False
+Missing errors_cross 'missing' ('missing',) {} Missing('missing')
+   None None False
+Coded errors_cross code 12 ('code 12',) {'code': 12, 'parts': ['a', 'b']} Coded('code 12')
+   None None False
+Worded errors_cross <abc> ('code 3',) {'code': 3, 'parts': ['abc'], 'word': 'abc'} Worded('code 3')
+   None None False
+_Inner errors_cross inner ('inner',) {} _Inner('inner')
+   None None False
+Missing errors_cross 'second' ('second',) {} Missing('second')
+   Coded('code 1') Coded('code 1') True
+None
+app ('app', 'app')
+missing 'missing' Missing('missing')
+coded 12 ['a', 'b'] True
+worded abc 3 ['abc']
+value _Inner inner
+missing 'second' Missing('second')
+none
+['Missing', 'AppError', 'KeyError', 'LookupError', 'Exception', 'BaseException', 'object'] Any failure of this module. (<class 'errors_cross.Coded'>,) Coded
+code 3 3 [] False code 3! code 3? ('code 3',) 3 code 3?
+20 code 3? True 4 <four>? five Coded KeyError
+TypeError builtins Coded.__init__() missing 1 required positional argument: 'code' ("Coded.__init__() missing 1 required positional argument: 'code'",) {} TypeError("Coded.__init__() missing 1 required positional argument: 'code'")
+   None None False
+5 code 5? True {'code': 5, 'parts': [], 'more': 1}

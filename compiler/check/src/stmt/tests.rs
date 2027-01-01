@@ -67,6 +67,7 @@ impl FnCx<'_, '_> {
             _ => {
                 let known = self.values_told(left, rest);
                 let made = self.expr(id)?;
+                let made = self.truth(made)?;
                 match rest {
                     [(op, right)] => {
                         Ok(self.proved((made, known), &[left, *right], *op == Compare::Eq, span))

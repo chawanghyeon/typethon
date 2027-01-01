@@ -277,6 +277,9 @@ def error_named(name: str) -> BaseException | None:
 
 
 def error_from(origin: int) -> BaseException:
+    kind = py_error_kind(origin)
+    if kind >= 0:
+        return error_of_way(PackageObject(origin), raw_at(py_error_way(kind), 0))
     at = 0
     error = error_named(py_error_class(origin, at))
     while error is None:
@@ -303,11 +306,15 @@ def package_error(error: BaseException) -> PackageObject:
     if origin != 0:
         return PackageObject(py_share(origin))
     quoted = error._BaseException__quoted
+    made = error_sent(error)
+    if made is not None:
+        return made
     return package(py_named_error(type(error).__name__, error._BaseException__text, "" if quoted is None else quoted))
 
 
 def package_catches(error: BaseException, classes: PackageObject) -> bool:
-    return package_done(py_catches(package_error(error).at, classes.at)) != 0
+    made = package_error(error)
+    return package_done(py_catches(made.at, classes.at)) != 0
 
 
 def package_thrown(of: PackageObject) -> BaseException:
@@ -347,8 +354,10 @@ class PackageObject:
 
     def __exit__(self, error: BaseException | None, same: BaseException | None, trace: BaseException | None) -> bool:
         if error is None:
-            return bool(package(py_exit(self.at, 0, False)))
-        return bool(package(py_exit(self.at, package_error(error).at, False)))
+            package(py_exit(self.at, 0, False))
+            return False
+        made = package_error(error)
+        return bool(package(py_exit(self.at, made.at, False)))
 
     def __len__(self) -> int:
         return package_done(py_size(self.at))
