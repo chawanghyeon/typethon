@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
-use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
 use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Many, StmtKind as AstStmt};
 use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::displays::Step;
 use crate::flow::each_expr;
+use crate::paired::{only_returned, waits_for_first};
 use crate::sources::{Gives, Source, wrapped, wrapped_until};
 use crate::world::World;
 use crate::{Checked, Failed};
@@ -63,6 +64,12 @@ impl<'a> FnCx<'_, 'a> {
             return Some(Yields { gives: Some(Type::None), result, delegates: false });
         }
         match (has_yield, parts, result) {
+            (true, Some((Type::None, _)), _) if func.scope.unit == 0 => {
+                let text = format!("`{name}` yields values; an `Iterator[None]` yields nothing");
+                let span = decl.result.map_or(span, |id| self.item_span(id));
+                self.world.error(Code::InvalidGenerator, span, text);
+                Some(Yields { gives: Some(Type::Unknown), result: Type::Unknown, delegates: false })
+            }
             (true, Some((gives, result)), _) => Some(Yields { gives: Some(gives), result, delegates: false }),
             (true, None, None) => Some(Yields { gives: None, result: Type::None, delegates: false }),
             (true, None, Some(result)) => {
@@ -81,6 +88,36 @@ impl<'a> FnCx<'_, 'a> {
         }
     }
 
+    fn item_span(&self, id: ast::ExprId) -> Span {
+        match self.exprs[id].kind {
+            Ast::Subscript(_, held) => self.exprs[held].span,
+            _ => self.exprs[id].span,
+        }
+    }
+
+    fn yielded_fix(&self) -> Fix {
+        let text = |span: Span| self.world.input.sources.text(span);
+        let Some((value, last)) = only_returned(self.body) else {
+            return Fix::help("an iterator comes only from calling a function that yields");
+        };
+        let whole = match &self.exprs[value].kind {
+            Ast::Call(call) if self.exprs[call.callee].name().is_some_and(|name| **name == *"iter") => {
+                call.args.first().copied().unwrap_or(value)
+            }
+            _ => value,
+        };
+        let line = format!("yield from {}", text(self.exprs[whole].span));
+        if self.world.runs_unseen(self.body) {
+            return Fix::unsafe_one(format!("write `{line}`"), vec![Edit { span: last, text: line }]);
+        }
+        let held = self.world.func(self.id).decl.and_then(|decl| decl.result);
+        let item = held.map_or("T", |id| text(self.item_span(id)));
+        Fix::help(format!(
+            "return a list, as in `-> list[{item}]`: with `{line}` the call runs nothing until the first item is \
+             read"
+        ))
+    }
+
     fn needs_yield(&mut self, name: &str, span: Span) {
         if self.is_left_open() {
             return;
@@ -89,9 +126,15 @@ impl<'a> FnCx<'_, 'a> {
         let is_text = |stmt: &ast::Stmt| matches!(stmt.kind, AstStmt::Expr(id) if matches!(exprs[id].kind, Ast::Literal(_)));
         let mut body = self.body.iter().skip_while(|stmt| is_text(stmt));
         let first = body.next().map(|stmt| &stmt.kind);
-        if !matches!((first, body.next()), (Some(AstStmt::Return(Some(_)) | AstStmt::Raise(..)), None)) {
+        let is_waiting = match (first, body.next()) {
+            (Some(AstStmt::Return(Some(value))), None) => waits_for_first(exprs, *value),
+            (Some(AstStmt::Raise(..)), None) => true,
+            _ => false,
+        };
+        if !is_waiting {
             let text = format!("`{name}` returns an iterator but has no `yield`");
-            self.world.error(Code::InvalidGenerator, span, text);
+            let fix = self.yielded_fix();
+            self.world.error_with(Code::InvalidGenerator, span, text, fix);
         }
     }
 
@@ -295,6 +338,14 @@ impl<'a> FnCx<'_, 'a> {
         let of = self.of(made);
         if let (Some(next), None) = (self.method_of(made, "__next__"), other) {
             return self.send(next, made, Vec::new(), span);
+        }
+        let is_open = of.class().is_some_and(|class| self.world.classes[class].is_open);
+        if other.is_some() && is_open && self.method_of(made, "__next__").is_some() {
+            let shown = self.world.input.sources.text(self.tree[made].span);
+            let text =
+                format!("`next` with a default reads one class, and `{shown}` may be any subclass of {of}");
+            let help = "write `next(...)` without the default in a `try`, and catch `StopIteration`";
+            return self.fail_with(Code::InvalidGenerator, span, text, Fix::help(help));
         }
         if self.world.iterated(&of).is_none() && self.method_of(made, "__next__").is_none() {
             return self.fail(Code::InvalidCall, span, format!("`next` takes an iterator, got {of}"));

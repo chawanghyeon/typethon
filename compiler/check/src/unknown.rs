@@ -34,13 +34,23 @@ impl FnCx<'_, '_> {
                 ))),
             )
         } else if owners.is_empty() {
-            (format!("unknown method `{name}`"), None)
+            (format!("unknown method `{name}`"), self.world.near_member(of, name, span))
         } else {
             (format!("`{name}` needs a {}, got {of}", owners.join(" or ")), None)
         };
+        self.fail_near(Code::UnresolvedAttribute, span, text, fix)
+    }
+
+    pub(crate) fn fail_near<T>(
+        &mut self,
+        code: Code,
+        span: Span,
+        text: String,
+        fix: Option<Fix>,
+    ) -> Checked<T> {
         match fix {
-            Some(fix) => self.fail_with(Code::UnresolvedAttribute, span, text, fix),
-            None => self.fail(Code::UnresolvedAttribute, span, text),
+            Some(fix) => self.fail_with(code, span, text, fix),
+            None => self.fail(code, span, text),
         }
     }
 }

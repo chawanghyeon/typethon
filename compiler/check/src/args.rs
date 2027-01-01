@@ -1,11 +1,12 @@
-use types::syntax::diagnostics::{Code, Span};
-use types::syntax::{self as ast, Name, Passing};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span};
+use types::syntax::{self as ast, Literal, Name, Passing};
 use types::{ExprId, ExprKind, FuncId, Mode, ParamType, Type};
 
 use crate::context::FnCx;
 use crate::displays::Step;
 use crate::funcs::Func;
-use crate::signatures::as_float;
+use crate::near::near;
+use crate::signatures::{as_float, literal_type};
 use crate::{Checked, Failed};
 
 type Written = Vec<(usize, ast::ExprId)>;
@@ -292,6 +293,27 @@ impl FnCx<'_, '_> {
         self.not_taken(name, param, at, value)
     }
 
+    fn passed_instead(&self, (got, wanted): (&Type, &Type), span: Span) -> Option<Fix> {
+        let written = self.world.input.sources.text(span);
+        let made = |told: &str, text: String| {
+            Some(Fix::unsafe_one(format!("{told}: `{text}`"), vec![Edit { span, text }]))
+        };
+        let members = got.class().and_then(|class| self.world.members_of(class));
+        if let Some(members) = members {
+            let is_kind = |(_, value): (_, &Literal)| literal_type(value) == *wanted;
+            let is_whole = !members.has_written() && members.known().all(is_kind);
+            return is_whole.then(|| made("pass its value", format!("{written}.value"))).flatten();
+        }
+        let forms = [("list", "tuple"), ("set", "frozenset")];
+        forms.into_iter().find_map(|(from, into)| {
+            let held = self.world.args_as(got, from)?;
+            let is_it = self.world.args_as(wanted, into).is_some_and(|other| other == held);
+            is_it
+                .then(|| made(&format!("pass a `{into}` of its items"), format!("{into}({written})")))
+                .flatten()
+        })
+    }
+
     fn not_taken(
         &mut self,
         name: &Name,
@@ -313,10 +335,8 @@ impl FnCx<'_, '_> {
         let text = format!("argument {} of `{name}` must be {}, got {got}", at.0 + 1, param.kind);
         let fix = if param.kind == Type::Float { as_float(self.world, self.scope.unit, at.1) } else { None };
         let span = self.exprs[at.1].span;
-        match fix {
-            Some(fix) => self.fail_with(Code::InvalidArgumentType, span, text, fix),
-            None => self.fail(Code::InvalidArgumentType, span, text),
-        }
+        let fix = fix.or_else(|| self.passed_instead((&got, &param.kind), span));
+        self.fail_near(Code::InvalidArgumentType, span, text, fix)
     }
 
     pub(crate) fn placed(
@@ -374,7 +394,13 @@ impl FnCx<'_, '_> {
                 self.fail(Code::InvalidArguments, span, text)
             }
             Some(at) => Ok(at),
-            None => self.fail(Code::InvalidArguments, span, format!("`{name}` has no parameter `{word}`")),
+            None => {
+                let known: Vec<String> = params.iter().map(|param| param.0.to_string()).collect();
+                let near = near(word, &known, (4, 5));
+                let fix = near.map(|near| Fix::help(format!("did you mean `{near}`?")));
+                let text = format!("`{name}` has no parameter `{word}`");
+                self.fail_near(Code::InvalidArguments, span, text, fix)
+            }
         }
     }
 

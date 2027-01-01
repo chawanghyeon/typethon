@@ -56,6 +56,8 @@ class Cell:
         self.value: int | None = value
 
     def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Cell):
+            return NotImplemented
         return False
 
 

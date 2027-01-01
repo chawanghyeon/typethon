@@ -55,6 +55,17 @@ impl<'a> FnCx<'_, 'a> {
             let text = format!("`raise` takes an exception, got {of}");
             return self.fail(Code::InvalidRaise, span, text);
         }
+        if matches!(self.exprs[what].kind, AstKind::Attribute(..) | AstKind::Subscript(..))
+            && self.lends(made)
+            && of
+                .class()
+                .is_some_and(|class| self.world.class_decls[self.world.infos[large(class.0)].decl].unit == 0)
+        {
+            let shown = self.world.text(self.scope.unit, what);
+            let text = format!("`raise` takes the exception, and `{shown}` stays in its owner; raise a copy");
+            let help = self.world.copied().fix((&of, shown), self.exprs[what].span, "raise");
+            return self.fail_with(Code::MoveOutOfBorrow, self.exprs[what].span, text, help);
+        }
         let cause = cause.map(|cause| self.cause_at(cause, span)).transpose()?;
         let (mut out, made) = self.caused(made, cause, span)?;
         out.push(StmtKind::Raise(made));
@@ -200,7 +211,7 @@ impl<'a> FnCx<'_, 'a> {
         if let AstKind::Name(name) = &self.exprs[id].kind
             && self.world.bound(self.scope.unit, name).is_none()
         {
-            return self.fail(Code::UnresolvedReference, span, format!("`{name}` is not defined"));
+            return self.unknown_name(name, span).map(|_| ClassId(0));
         }
         self.fail(Code::InvalidExcept, span, NOT_CLASSES)
     }

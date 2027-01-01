@@ -3,16 +3,16 @@ class Box:
         self.held: int = held
 
 
-def made(n: int) -> Box:
+def made(n: int) -> Box | None:
     print("make", n)
-    return Box(n)
+    return Box(n) if n else None
 
 
 def main() -> None:
-    print(print("a") is None, print("b") is not None)
+    print(made(0) is None, made(1) is not None)
     if isinstance(made(1), Box):
         print("a box")
-    if print("c") is None and isinstance(made(2), Box):
+    if made(0) is None and isinstance(made(2), Box):
         print("both")
 
 

@@ -184,6 +184,9 @@ impl FnCx<'_, '_> {
                 }
                 return false;
             };
+            if self.has_value(*id, value).is_err() {
+                return false;
+            }
             if let Some(annotation) = param.annotation {
                 let got = self.of(value);
                 binding.bind(self.world, annotation, &got);

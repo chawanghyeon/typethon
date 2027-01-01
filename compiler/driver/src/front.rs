@@ -2,7 +2,7 @@ use check::Input;
 use diagnostics::{Code, Diagnostic, Fix, Sources, Span};
 use mir::Body;
 use syntax::Module;
-use types::{FuncId, Program, Type};
+use types::{FuncId, Function, Program, Type};
 
 use crate::Home;
 
@@ -86,9 +86,10 @@ pub(crate) fn stages(
 fn starts_none(module: &Module, sources: &Sources, program: &Program, span: Span) -> Option<Fix> {
     let start = |id: FuncId| program.signatures.get(diagnostics::large(id.0)).map(|one| one.span);
     let around = |id| start(id).filter(|one| one.file == span.file && one.start <= span.start);
-    let function = program.functions.iter().filter(|one| around(one.id).is_some());
-    let function = function.max_by_key(|one| start(one.id).map(|span| span.start))?;
     let name = sources.text(span);
+    let holds = |one: &&Function| one.locals.iter().any(|local| *local.name == *name);
+    let function = program.functions.iter().filter(holds).filter(|one| around(one.id).is_some());
+    let function = function.max_by_key(|one| start(one.id).map(|span| span.start))?;
     let mut kinds = function.locals.iter().filter(|local| *local.name == *name).map(|local| &local.kind);
     let kind = kinds.next().filter(|kind| !kind.members().contains(&Type::None))?;
     let is_one = kinds.all(|other| other == kind);

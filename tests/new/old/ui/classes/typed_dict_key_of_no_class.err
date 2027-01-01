@@ -10,11 +10,11 @@ error[unsupported-syntax]: typethon does not have `TypedDict` yet
 4 | Rule = TypedDict("Rule", {"from": str, "to": str})
   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[invalid-index]: `Leaf` has no key `__kind`.
+error[invalid-index]: `Leaf` has no key `__kind`. Did you mean `_Leaf__kind`?
   --> typed_dict_key_of_no_class.py:13:19
    |
 13 |     leaf: Leaf = {"__kind": "oak", "size": 3}
    |                   ^^^^^^^^
-   = help: the keys are `_Leaf__kind`, `size`
+   = help: rename `__kind`: in a class Python reads a name that starts with `__` as a name of that class alone
 
 3 errors

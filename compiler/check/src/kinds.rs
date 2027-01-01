@@ -169,7 +169,7 @@ fn named(world: &mut World, scope: &Scope, name: &Name, span: Span) -> Checked<T
             if scope.unit == 0 && world.absent(name, span) {
                 return Failed;
             }
-            world.error(Code::InvalidTypeForm, span, format!("unknown type `{name}`"));
+            world.unknown_type(name, span);
             Failed
         }),
     }

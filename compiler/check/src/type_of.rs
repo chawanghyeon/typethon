@@ -145,7 +145,11 @@ impl FnCx<'_, '_> {
                 let (one, other) = (self.type_number(one, span)?, self.type_number(other, span)?);
                 self.add(ExprKind::Compare(Compare::Eq, one, other), Type::Bool, span)
             }
-            (Some(value), None) => self.is_exactly(value, *second, span)?,
+            (Some(value), None) => {
+                let made = self.is_exactly(value, *second, span)?;
+                self.exactly_told((first, value), *second, is_not)?;
+                made
+            }
             (None, Some(value)) => self.is_exactly(value, first, span)?,
             _ => return Ok(None),
         };
@@ -198,6 +202,18 @@ impl FnCx<'_, '_> {
         let is_wanted = |one: &&Type| **one == wanted || self.world.fits(&wanted, one);
         let all: Vec<&Type> = of.members().iter().filter(is_wanted).collect();
         self.any_member(made, &all, span, |cx, _, _, seen| cx.has_type(seen, &wanted, span))
+    }
+
+    fn exactly_told(
+        &mut self,
+        at: (ast::ExprId, ast::ExprId),
+        class: ast::ExprId,
+        is_not: bool,
+    ) -> Checked<()> {
+        let made = self.expr(at.1)?;
+        let made = self.any_behind(made);
+        let wanted = self.classes_tested(class, &self.of(made))?;
+        self.one_answer(at, made, (&wanted, true, is_not))
     }
 
     fn has_type(&mut self, made: ExprId, wanted: &Type, span: Span) -> Checked<ExprId> {

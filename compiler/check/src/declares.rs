@@ -8,6 +8,14 @@ use crate::world::World;
 type Group<'a> = (&'a Stmt, Vec<(usize, Span, Name)>);
 
 impl<'a> World<'a> {
+    pub(crate) fn is_declared_around(&self, span: Span, name: &Name) -> bool {
+        let module = self.units[0].module;
+        let declares = |stmt: &Stmt| matches!(&stmt.kind, StmtKind::Global(names) if names.contains(name));
+        path_to(&module.body, span.start)
+            .iter()
+            .any(|step| matches!(&step.stmt().kind, StmtKind::Function(f) if f.body.iter().any(declares)))
+    }
+
     pub(crate) fn declare_globals_together(&mut self) {
         let module: &'a ast::Module = self.units[0].module;
         let all = std::mem::take(&mut self.undeclared);

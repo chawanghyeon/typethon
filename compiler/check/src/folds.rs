@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Span};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span};
 use types::syntax::{self as ast, Binary, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
@@ -195,6 +195,24 @@ impl FnCx<'_, '_> {
         Ok(self.blocked(body, read, span))
     }
 
+    fn needs_start(&self, of: &Type) -> bool {
+        self.scope.unit == 0 && *of == Type::Float
+    }
+
+    fn no_start(&mut self, of: &Type, call: &ast::Call, span: Span) -> Checked<ExprId> {
+        let text =
+            format!("a {of} sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items");
+        let Some(items) = call.args.first().map(|id| self.exprs[*id].span) else { return Err(Failed) };
+        let edits = if items.end == span.end {
+            let close = Edit { span: items.at_end(), text: ", 0.0)".to_owned() };
+            vec![Edit { span: items.at_start(), text: "(".to_owned() }, close]
+        } else {
+            vec![Edit { span: items.at_end(), text: ", 0.0".to_owned() }]
+        };
+        let fix = Fix::unsafe_one("give the start: `0.0`", edits);
+        self.fail_with(Code::InvalidArgumentType, span, text, fix)
+    }
+
     fn sum(&mut self, items: ast::ExprId, call: &ast::Call, span: Span) -> Checked<ExprId> {
         let step = self.steps_over(items, span)?;
         let item = step.only()?;
@@ -202,6 +220,7 @@ impl FnCx<'_, '_> {
         let of = self.of(item);
         let start = match call.args.get(1).copied().or(word(call, "start")) {
             Some(start) => self.expr(start)?,
+            None if self.needs_start(&of) => return self.no_start(&of, call, span),
             None => self.literal_int(0, span),
         };
         let start = self.widened(start, &of);

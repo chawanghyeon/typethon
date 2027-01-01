@@ -25,7 +25,8 @@ impl FnCx<'_, '_> {
         if self.world.absent(name, span) {
             return Err(Failed);
         }
-        self.fail(Code::UnresolvedReference, span, format!("`{name}` is not defined"))
+        let (text, fix) = (format!("`{name}` is not defined"), self.near_name(name, span));
+        self.fail_near(Code::UnresolvedReference, span, text, fix)
     }
 
     pub(crate) fn named(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
@@ -237,7 +238,8 @@ impl FnCx<'_, '_> {
         {
             return Ok(self.after_made(of, names, span));
         }
-        self.fail(Code::UnresolvedAttribute, span, format!("`{kind}` has no field `{name}`"))
+        let fix = self.key_written(&kind, name, span).or_else(|| self.world.near_member(&kind, name, span));
+        self.fail_near(Code::UnresolvedAttribute, span, format!("`{kind}` has no field `{name}`"), fix)
     }
 
     pub(crate) fn may_be_none<T>(&mut self, what: &str, of: ExprId, span: Span) -> Checked<T> {

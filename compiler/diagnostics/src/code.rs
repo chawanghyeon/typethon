@@ -17,6 +17,7 @@ pub enum Code {
     InvalidConstant,
     InvalidEntryPoint,
     InvalidExcept,
+    InvalidExport,
     InvalidFormat,
     InvalidGenerator,
     InvalidIndex,

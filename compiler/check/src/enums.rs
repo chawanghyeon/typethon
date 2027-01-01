@@ -32,6 +32,10 @@ impl Members {
         self.all.iter().position(|(known, _)| **known == *name).or(alias)
     }
 
+    pub(crate) fn has_written(&self) -> bool {
+        self.all.iter().any(|(_, held)| matches!(held, Held::Written(_)))
+    }
+
     pub(crate) fn known(&self) -> impl Iterator<Item = (&Name, &Literal)> {
         self.all.iter().filter_map(|(name, held)| match held {
             Held::Known(value) => Some((name, value)),
@@ -219,10 +223,16 @@ impl<'a> FnCx<'_, 'a> {
         if &**name == "__dataclass_fields__" && self.world.data_home(&of).is_some() {
             return self.field_table(&of, span).map(Some);
         }
-        self.fail(Code::UnresolvedAttribute, span, {
-            let what = self.world.members_of(id).map_or("attribute", |_| "member");
-            format!("`{class}` has no {what} `{name}`")
-        })
+        self.no_attribute((class, id), name, span)
+    }
+
+    fn no_attribute<T>(&mut self, (class, id): (&Name, ClassId), name: &Name, span: Span) -> Checked<T> {
+        let members = self.world.members_of(id);
+        let what = if members.is_some() { "member" } else { "attribute" };
+        let known: Vec<String> =
+            members.iter().flat_map(|found| &found.all).map(|(name, _)| name.to_string()).collect();
+        let fix = self.world.near_fix(span, name, &known);
+        self.fail_near(Code::UnresolvedAttribute, span, format!("`{class}` has no {what} `{name}`"), fix)
     }
 
     fn member(&mut self, class: ClassId, at: usize, span: Span) -> ExprId {

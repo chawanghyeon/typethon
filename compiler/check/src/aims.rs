@@ -155,6 +155,9 @@ impl<'a> FnCx<'_, 'a> {
         if self.fits_func(own, &got, wanted) {
             return Ok(());
         }
+        if self.world.func(func).is_broken {
+            return Err(Failed);
+        }
         let text = format!("`{shown}` is {got}, but this parameter takes {wanted}");
         self.fail(Code::InvalidArgumentType, span, text)
     }

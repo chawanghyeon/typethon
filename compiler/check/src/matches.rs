@@ -26,6 +26,7 @@ impl<'a> FnCx<'_, 'a> {
         cases: &'a [Case],
         span: Span,
     ) -> Checked<Vec<StmtKind>> {
+        let cases = self.without_never(subject, cases);
         let made = self.expr(subject)?;
         let mut out = Vec::new();
         let (read, hidden) = self.subject(made, cases, &mut out);

@@ -137,7 +137,7 @@ impl FnCx<'_, '_> {
                 _ if !is_alone && self.is_empty_display(*id) => {
                     self.literal(&ast::Literal::None, self.exprs[*id].span).map(Step::of)
                 }
-                _ => self.expected(*id, held.get(at)).map(Step::of),
+                _ => self.item_made(*id, held.get(at)).map(Step::of),
             });
         }
         let mut whole = Step { around: Vec::new(), made: Vec::new(), is_whole: row.len() == 1 };
@@ -222,6 +222,11 @@ impl FnCx<'_, '_> {
         self.gathered(Many::List, step, None, span)
     }
 
+    fn item_made(&mut self, id: ast::ExprId, held: Option<&Type>) -> Checked<ExprId> {
+        let made = self.expected(id, held)?;
+        self.has_value(id, made)
+    }
+
     fn inside(&mut self, over: &[ast::Over], made: &[ast::ExprId], held: &[Type]) -> Checked<Step> {
         let tests = over.iter().flat_map(|one| one.tests.iter().copied().chain([one.items]));
         let changed = given_by(self.exprs, &tests.chain(made.iter().copied()).collect::<Vec<_>>());
@@ -250,7 +255,7 @@ impl FnCx<'_, '_> {
             return Ok(Step { around, made: vec![self.wrapped_wait(wraps, made)?], is_whole: false });
         }
         for (at, id) in made.iter().enumerate() {
-            values.push(self.expected(*id, held.get(at))?);
+            values.push(self.item_made(*id, held.get(at))?);
         }
         Ok(Step { around, made: values, is_whole: false })
     }

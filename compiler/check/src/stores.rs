@@ -75,6 +75,7 @@ impl<'a> FnCx<'_, 'a> {
         self.unpacks = matches!(targets, [target] if self.is_parts(*target))
             && matches!(self.exprs[value].kind, AstKind::Await(of) if matches!(self.exprs[of].kind, AstKind::Call(_)));
         let made = self.expected(value, wanted.as_ref())?;
+        let made = self.given_value(targets, value, made)?;
         self.unpacks = false;
         if let [target] = targets {
             return self.set(*target, &Given { made, written: value });
@@ -203,6 +204,7 @@ impl<'a> FnCx<'_, 'a> {
             && got != Type::Never
         {
             let seen = wanted.without(|one| !self.world.fits(one, &got) && !self.world.fits(&got, one));
+            self.put.insert(spot.clone());
             self.narrowed.insert(spot, seen);
         }
     }

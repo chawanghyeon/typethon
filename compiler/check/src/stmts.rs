@@ -65,6 +65,7 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn expr_stmt(&mut self, id: ast::ExprId, span: Span) -> Checked<Vec<StmtKind>> {
+        self.misplaced_never(id, span)?;
         if matches!(self.exprs[id].kind, AstKind::Literal(Literal::Str(_))) {
             return Ok(Vec::new());
         }

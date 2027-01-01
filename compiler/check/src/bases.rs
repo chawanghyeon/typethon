@@ -83,9 +83,11 @@ impl<'a> World<'a> {
             self.method_rules(&of);
             self.told_start(&of);
             self.told_slots(&of);
+            self.told_conflicts(&of);
             if self.errors.len() > known {
                 self.refused.insert(at);
             }
+            self.told_pairs(&of);
             self.told_init(&of);
             self.told_body_values(&of);
             self.told_base_part(&of);

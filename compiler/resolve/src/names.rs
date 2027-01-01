@@ -5,6 +5,7 @@ use types::syntax::{
     Binary, Call, Class, ExprId, ExprKind, Exprs, Function, Import, ImportName, Literal, Name, Stmt, StmtKind,
 };
 
+use crate::exports::exports;
 use crate::{File, Folded, entry, fold};
 
 const TOP_LEVEL: &str = "the top level holds def, class, imports, `NAME = value`, statements that run when the module loads \
@@ -49,6 +50,10 @@ pub struct Resolved<'a> {
 impl Resolved<'_> {
     pub fn bound(&self, name: &str) -> Option<&Bound> {
         self.named.get(name)
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &Name> {
+        self.named.keys()
     }
 
     pub fn is_failed(&self, name: &str) -> bool {
@@ -104,6 +109,7 @@ pub fn resolve<'a>(file: &mut File<'a>) -> Resolved<'a> {
     }
     let mut found = reader.found;
     entry::guard(file, &mut found);
+    exports(file, &found);
     found
 }
 

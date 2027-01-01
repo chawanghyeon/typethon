@@ -67,7 +67,7 @@ pub(crate) struct World<'a> {
     pub(crate) open_fields: Vec<OpenField>,
     pub(crate) undeclared: Vec<(Span, Name)>,
     pub(crate) stored: BTreeMap<(ClassId, ClassId), Span>,
-    library: BTreeMap<Name, (usize, Bound)>,
+    pub(crate) library: BTreeMap<Name, (usize, Bound)>,
     pub(crate) modules: BTreeMap<Name, usize>,
 }
 
@@ -138,6 +138,7 @@ pub fn check(input: Input) -> (Option<Program>, Vec<Diagnostic>) {
     world.reach_virtuals();
     signatures::missing(&mut world);
     world.told_open_fields();
+    world.told_exports();
     world.finished((entry, starts), own)
 }
 

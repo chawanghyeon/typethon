@@ -163,6 +163,7 @@ impl FnCx<'_, '_> {
         for (at, id) in all.iter().enumerate() {
             let part = parts.get(at).filter(|part| !part.is_unknown());
             let one = self.expected(*id, part)?;
+            let one = self.has_value(*id, one)?;
             made.push(part.and_then(|part| self.fitted(one, part)).unwrap_or(one));
         }
         let of = Type::Tuple(made.iter().map(|one| self.of(*one)).collect());
@@ -313,6 +314,7 @@ impl FnCx<'_, '_> {
             return Ok(known);
         }
         let ((test, _), then, other) = (test?, then?, other?);
+        self.note_empty([(sides.0, then), (sides.1, other)]);
         self.agree(&[then, other])?;
         let joined = match wanted {
             _ if self.of(then) == self.of(other) => self.of(then),

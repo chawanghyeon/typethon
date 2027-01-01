@@ -93,6 +93,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn narrow(&mut self, known: &Known) {
+        self.put.retain(|spot| known.iter().all(|(one, _)| one != spot));
         self.narrowed.extend(known.iter().cloned());
     }
 

@@ -36,6 +36,10 @@ pub(crate) enum Builtin {
     Member,
 }
 
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+    NAMED.iter().map(|(name, _)| *name)
+}
+
 const NAMED: [(&str, Builtin); 32] = [
     ("print", Builtin::Print),
     ("range", Builtin::Range),

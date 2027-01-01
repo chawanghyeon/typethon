@@ -177,6 +177,12 @@ impl FnCx<'_, '_> {
         }
     }
 
+    fn fail_none_test<T>(&mut self, id: ast::ExprId, text: String, answer: bool) -> Checked<T> {
+        let asked = self.asked_in(id);
+        let fix = self.without_test(asked, answer, true);
+        self.fail_with(Code::OptionalValue, self.exprs[asked].span, text, fix)
+    }
+
     fn none_test(&mut self, id: ast::ExprId, is: bool, span: Span) -> Checked<Tested> {
         let made = self.expr(id)?;
         let made = self.any_behind(made);
@@ -188,7 +194,11 @@ impl FnCx<'_, '_> {
                 return Ok((answer, Sides::default()));
             }
             let text = format!("this value is {of} and never None");
-            return self.fail(Code::OptionalValue, span, text);
+            return self.fail_none_test(id, text, !is);
+        }
+        let is_put = || self.spot(made).is_some_and(|spot| self.put.contains(&spot));
+        if of == Type::None && span.file == 0 && !self.held_none(made) && !is_put() {
+            return self.fail_none_test(id, "this value is always None".to_owned(), is);
         }
         let test = self.is_member(made, vec![Type::None], span);
         let known = match self.tested_spot(made) {
@@ -245,6 +255,7 @@ impl FnCx<'_, '_> {
         for id in written {
             wanted.extend(self.classes_tested(id, &of)?);
         }
+        self.one_answer((call.callee, value), made, (&wanted, false, false))?;
         self.class_tested(made, &wanted, span)
     }
 

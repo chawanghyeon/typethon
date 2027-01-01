@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, StmtKind as Written};
 use types::{ClassId, ExprId, ExprKind, Field, StmtKind, Type};
 
@@ -6,6 +6,7 @@ use crate::context::FnCx;
 use crate::data::{Data, Rule};
 use crate::funcs::{Scope, has};
 use crate::kinds;
+use crate::near::near;
 use crate::sources::{Gives, wrapped};
 use crate::world::World;
 use crate::{Checked, Failed};
@@ -143,11 +144,30 @@ impl FnCx<'_, '_> {
         match keyed.at(&text) {
             Some(at) => Ok(at),
             None => {
-                let shown = format!("`{}` has no key `{text}`.", keyed.name);
-                let fix = Fix::help(format!("the keys are {}", keyed.listed()));
+                let known: Vec<String> =
+                    keyed.fields.iter().skip(1).map(|one| one.name.to_string()).collect();
+                let Some(close) = near(&text, &known, (3, 5)) else {
+                    let shown = format!("`{}` has no key `{text}`.", keyed.name);
+                    let fix = Fix::help(format!("the keys are {}", keyed.listed()));
+                    return self.fail_with(Code::InvalidIndex, span, shown, fix);
+                };
+                let shown = format!("`{}` has no key `{text}`. Did you mean `{close}`?", keyed.name);
+                let fix = self.key_instead(&text, &close, span);
                 self.fail_with(Code::InvalidIndex, span, shown, fix)
             }
         }
+    }
+
+    fn key_instead(&self, key: &str, close: &str, span: Span) -> Fix {
+        let written = self.world.input.sources.text(span);
+        if key.starts_with("__") && close.ends_with(key) {
+            let text = format!(
+                "rename `{key}`: in a class Python reads a name that starts with `__` as a name of that class alone"
+            );
+            return Fix::help(text);
+        }
+        let edit = Edit { span, text: written.replacen(key, close, 1) };
+        Fix::unsafe_one(format!("use the key `{close}`"), vec![edit])
     }
 
     pub(crate) fn key_read(&mut self, made: ExprId, key: ast::ExprId, span: Span) -> Checked<Option<ExprId>> {

@@ -1,5 +1,5 @@
 use resolve::Bound;
-use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ClassId, ExprId, FuncId, StmtKind, Type};
 
@@ -129,7 +129,8 @@ impl FnCx<'_, '_> {
                     let value = self.send(func, made, Vec::new(), span)?;
                     return self.called_value(value, call, span)?.ok_or(Failed);
                 }
-                let fix = Fix::help("read it without `()`");
+                let text = self.world.input.sources.text(self.exprs[call.callee].span).to_owned();
+                let fix = Fix::unsafe_one("read it without `()`", vec![Edit { span, text }]);
                 return self.fail_with(Code::InvalidCall, span, format!("`{name}` is a property"), fix);
             }
             self.known_class(&kind, (class, name), func, span)?;

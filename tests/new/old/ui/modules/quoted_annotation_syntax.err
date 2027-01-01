@@ -3,5 +3,6 @@ error[invalid-type-form]: unknown type `list[`
   |
 1 | def f(x: "list[") -> None:
   |          ^^^^^^^
+  = help: did you mean `list`?
 
 1 error

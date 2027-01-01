@@ -1,0 +1,7 @@
+[2, 1, 0] [(0, 'done 0'), (1, 'done 1'), (2, 'done 2')]
+one ['a', 'b']
+['start', 'launched']
+launch returned
+slow saw ['start', 'launched', 'late']
+finished
+[1, 2, 3, 3, 4]

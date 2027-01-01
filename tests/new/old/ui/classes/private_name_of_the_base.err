@@ -1,0 +1,8 @@
+error[unresolved-attribute]: `Savings` has no field `_Savings__total`
+  --> private_name_of_the_base.py:11:16
+   |
+11 |         return self.__total * 2
+   |                ^^^^^^^^^^^^
+   = help: did you mean `_Account__total`? (unsafe fix)
+
+1 error

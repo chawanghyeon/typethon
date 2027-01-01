@@ -46,6 +46,9 @@ impl FnCx<'_, '_> {
         if self.globals.contains(&name) || func.scope.unit > 0 || func.decl.is_none() {
             return Ok(());
         }
+        if self.world.is_declared_around(span, &name) {
+            return Ok(());
+        }
         let text = format!("`{}` changes the module value `{name}`", func.name);
         self.world.undeclared.push((span, name));
         self.fail(Code::ReadonlyGlobal, span, text)
