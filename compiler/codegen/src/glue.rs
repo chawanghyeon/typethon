@@ -84,6 +84,7 @@ impl Out<'_> {
             let name = self.glue(how, &of);
             let mut parts = Parts { code: String::new(), made: 0 };
             let params = if how == Glue::Copy { "ptr %to, ptr %from" } else { "ptr %from" };
+            let placed = if how == Glue::Drop && self.holds_itself(&of) { " noinline" } else { "" };
             match how {
                 Glue::Copy => self.copied(&of, &mut parts),
                 Glue::Drop if matches!(of, Type::Class(..)) && self.kinds.classes.is_deep(&of) => {
@@ -94,9 +95,17 @@ impl Out<'_> {
                 }
                 _ => self.dropped(&of, &mut parts),
             }
-            let _ = writeln!(whole, "define internal void {name}({params}) {{\n{}  ret void\n}}", parts.code);
+            let code = parts.code;
+            let _ = writeln!(whole, "define internal void {name}({params}){placed} {{\n{code}  ret void\n}}");
         }
         whole
+    }
+
+    fn holds_itself(&self, of: &Type) -> bool {
+        let Type::Class(id, _) = of else {
+            return false;
+        };
+        self.kinds.classes[*id].fields.iter().any(|field| field.kind.members().contains(of))
     }
 
     fn part(&mut self, how: Glue, of: &Type, (to, from): (&str, &str), parts: &mut Parts) {
