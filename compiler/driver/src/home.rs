@@ -15,6 +15,10 @@ pub struct Home {
     folder: PathBuf,
 }
 
+fn is_other(path: &Path) -> bool {
+    path.file_stem().is_some_and(|stem| stem.to_string_lossy().contains('.'))
+}
+
 impl Home {
     pub fn find() -> io::Result<Self> {
         let program = std::env::current_exe()?;
@@ -51,11 +55,18 @@ impl Home {
         Ok(())
     }
 
-    pub(crate) fn imported(&self, program: &Module, sources: &mut Sources) -> Result<Imported, Diagnostic> {
+    pub(crate) fn imported(
+        &self,
+        program: &Module,
+        sources: &mut Sources,
+        is_program: bool,
+    ) -> Result<Imported, Diagnostic> {
         let mut found: Imported = Vec::new();
         let mut waiting = program.imports();
         while let Some(name) = waiting.pop() {
             let path = self.folder.join(name.replace('.', "/")).with_extension("py");
+            let other = path.with_extension("module.py");
+            let path = if !is_program && other.is_file() { other } else { path };
             let is_known = &*name == "builtins" || found.iter().any(|(known, _)| *known == name);
             let Some(text) = (!is_known).then(|| fs::read_to_string(&path).ok()).flatten() else {
                 continue;
@@ -72,7 +83,7 @@ impl Home {
 
     pub(crate) fn home_of(&self, name: &str) -> Option<Name> {
         let files = fs::read_dir(&self.folder).ok()?.filter_map(|entry| Some(entry.ok()?.path()));
-        let mut files: Vec<PathBuf> = files.filter(|path| path.is_file()).collect();
+        let mut files: Vec<PathBuf> = files.filter(|path| path.is_file() && !is_other(path)).collect();
         files.sort();
         if files.iter().any(|path| path.file_stem().is_some_and(|stem| stem == name)) {
             return Some(name.into());

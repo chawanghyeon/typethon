@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from typing import NoReturn, Self
 
 from typethon import inout, own
@@ -281,6 +281,8 @@ def error_named(name: str) -> BaseException | None:
 
 def error_from(origin: int) -> BaseException:
     kind = py_error_kind(origin)
+    if py_is_group(origin):
+        return group_read(PackageObject(origin))
     if kind >= 0:
         return error_of_way(PackageObject(origin), raw_at(py_error_way(kind), 0))
     at = 0
@@ -292,6 +294,22 @@ def error_from(origin: int) -> BaseException:
     error._BaseException__quoted = py_error_text(origin, True)
     error._BaseException__origin = Origin(origin, py_class_name(origin))
     return error
+
+
+def py_is_group(of: int) -> bool: ...
+
+
+def group_read(of: PackageObject) -> BaseException:
+    parts = [error_from(py_share(part.at)) for part in package_rows(package_read(of, "exceptions"), TUPLE, "tuple")]
+    made = ExceptionGroup(package_text(package_read(of, "message")), only_errors(parts))
+    made._BaseException__origin = Origin(py_share(of.at), py_class_name(of.at))
+    return made
+
+
+def group_sent(error: ExceptionGroup) -> PackageObject:
+    parts = package_of_list([package_error(part) for part in error.exceptions])
+    kind = package_part("builtins", "builtins", "ExceptionGroup")
+    return package_call(kind, [package_of_str(error.message), parts], "")
 
 
 def raise_package() -> NoReturn:
@@ -309,6 +327,8 @@ def package_error(error: BaseException) -> PackageObject:
     if origin != 0:
         return PackageObject(py_share(origin))
     quoted = error._BaseException__quoted
+    if isinstance(error, ExceptionGroup):
+        return group_sent(error)
     made = error_sent(error)
     if made is not None:
         return made
@@ -361,6 +381,21 @@ class PackageObject:
             return False
         made = package_error(error)
         return bool(package(py_exit(self.at, made.at, False)))
+
+    def __await__(self) -> Generator[None, None, PackageObject]:
+        return (yield from package_awaited(self))
+
+    async def __aenter__(self) -> PackageObject:
+        return await package(py_enter(self.at, True))
+
+    async def __aexit__(self, error: BaseException | None, same: BaseException | None, trace: BaseException | None) -> bool:
+        return await package_exited(self, error)
+
+    def __aiter__(self) -> PackageObject:
+        return package_call(package_read(self, "__aiter__"), [], "")
+
+    async def __anext__(self) -> PackageObject:
+        return await package_call(package_read(self, "__anext__"), [], "")
 
     def __len__(self) -> int:
         return package_done(py_size(self.at))

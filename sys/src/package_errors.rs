@@ -34,6 +34,15 @@ unsafe extern "C" fn tt_py_error_class(state: &mut State, error: Object, at: i64
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_is_group(_: *mut State, error: Object) -> bool {
+    unsafe {
+        let builtins = Owned(py::PyImport_ImportModule(c"builtins".as_ptr()));
+        let group = attribute(builtins.0, "ExceptionGroup");
+        !group.0.is_null() && py::is_a(error, group.0)
+    }
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn tt_py_error_text(state: *mut State, error: Object, is_args: bool) -> Str {
     let text = ran(state, || {
         if is_args {

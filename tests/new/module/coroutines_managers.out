@@ -1,0 +1,8 @@
+inside ['open a']
+after ['close a None']
+caught in b ['enter b', 'exit b']
+went on ['open quiet', "close quiet <class 'ValueError'>"]
+['enter loop0', 'open in', 'close in None', 'exit loop0', 'enter loop1', 'open in', 'close in None', 'exit loop1', 'enter loop2', 'open in', 'close in None', 'exit loop2']
+7 ['enter r', 'exit r']
+cancelled ['enter w', 'exit w']
+<class 'TypeError'> 'Later' object does not support the asynchronous context manager protocol

@@ -181,6 +181,14 @@ impl<'a> World<'a> {
         }
     }
 
+    pub fn in_language(&self, unit: usize) -> bool {
+        (LIBRARY..LIBRARY + self.input.library.len()).contains(&unit)
+    }
+
+    pub fn module_named(&self, unit: usize) -> Option<Name> {
+        self.modules.iter().find(|(_, home)| **home == unit).map(|(name, _)| name.clone())
+    }
+
     pub fn module_unit(&self, unit: usize, name: &str) -> Option<usize> {
         match self.units[unit].found.bound(name) {
             Some(Bound::Module(module)) => self.modules.get(module).copied(),

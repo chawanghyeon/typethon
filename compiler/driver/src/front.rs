@@ -52,8 +52,8 @@ pub(crate) fn stages(
 ) -> Result<(Program, Vec<Body>), Vec<Diagnostic>> {
     let text = sources.0.first().map_or("", |source| source.text.as_str());
     let mut module = syntax::read(0, text).map_err(|error| vec![error])?;
-    let modules = home.imported(&module, sources).map_err(|error| vec![error])?;
     let is_program = kind == Kind::Program;
+    let modules = home.imported(&module, sources, is_program).map_err(|error| vec![error])?;
     let home_of = |name: &str| home.home_of(name);
     if !is_program {
         let has = |name: &str| home_of(name).is_some_and(|home| *home == *name);

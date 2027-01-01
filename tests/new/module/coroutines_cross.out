@@ -1,0 +1,29 @@
+['in a', 'out a', 'in b', 'out b', 'in c', 'out c']
+slow left 3.0
+timeout
+slow left 4.0
+wait_for
+done
+slow left 0.001
+slow left 0.002
+slow left 5.0
+group (KeyError('bad1'),)
+3
+count left
+[0, 1, 2]
+[0, 1, 2, 3, 4]
+x4
+xpq
+made
+6
+lookup 3
+asyncio.run() cannot be called from a running event loop
+slow left 3.0
+[CancelledError('')]
+Task exception was never retrieved KeyError('bad0')
+slow left 9.0
+closed
+slow left 0.001
+0.001
+y
+[0, 1, 2, 3, 4]

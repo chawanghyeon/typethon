@@ -334,7 +334,7 @@ impl World<'_> {
         for at in 0..self.class_decls.len() {
             let decl = &self.class_decls[at];
             let name = decl.decl.name.clone();
-            if decl.in_program() && self.is_error_class(at) && self.class_vars(at).is_empty() {
+            if !self.in_language(decl.unit) && self.is_error_class(at) && self.class_vars(at).is_empty() {
                 let class = self.class(at, Vec::new());
                 out.extend(self.is_sent_error(class).then_some((name, class)));
             }

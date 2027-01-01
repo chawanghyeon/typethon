@@ -1,0 +1,13 @@
+import sys
+
+sys.path.append("tests/packages")
+import tinyaio
+
+tinyaio.told()
+
+import asyncio, coroutines_managers
+coroutines_managers.main()
+try:
+    asyncio.run(coroutines_managers.not_manager())
+except Exception as e:
+    print(type(e), e)

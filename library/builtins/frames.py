@@ -5,7 +5,7 @@ from typethon import own
 __all__ = []
 
 
-def py_frames(about: str, make: Raw[Callable[[int], Generator[PackageObject, None, PackageObject]]]) -> int: ...
+def py_frames(about: str, make: Raw[Callable[[int], Generator[PackageObject, None, PackageObject]]], waits: bool) -> int: ...
 
 
 def frame_begin(make: Raw[Callable[[int], Generator[PackageObject, None, PackageObject]]], args: int) -> Raw[Generator[PackageObject, None, PackageObject]]:
@@ -43,7 +43,7 @@ def frame_left(make: Raw[Callable[[int], Generator[PackageObject, None, PackageO
     raw_free(make)
 
 
-def outside_frames(about: str, make: own[Callable[[int], Generator[PackageObject, None, PackageObject]]]) -> PackageObject:
+def outside_frames(about: str, make: own[Callable[[int], Generator[PackageObject, None, PackageObject]]], waits: bool) -> PackageObject:
     held: Raw[Callable[[int], Generator[PackageObject, None, PackageObject]]] = raw_new(1)
     raw_put(held, 0, make)
-    return package(py_frames(about, held))
+    return package(py_frames(about, held, waits))

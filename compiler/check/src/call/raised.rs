@@ -13,7 +13,22 @@ use declare::world::in_program;
 
 impl FnCx<'_, '_> {
     fn is_programs(&self, class: ClassId) -> bool {
+        !self.world.in_language(self.world.class_decls[self.world.infos[large(class.0)].decl].unit)
+    }
+
+    pub(super) fn is_own(&self, class: ClassId) -> bool {
         self.world.class_decls[self.world.infos[large(class.0)].decl].in_program()
+    }
+
+    pub(super) fn error_known(&mut self, class: ClassId, at: ExprId, span: Span) -> Checked<Option<ExprId>> {
+        let decl = &self.world.class_decls[self.world.infos[large(class.0)].decl];
+        let Some(home) = self.world.module_named(decl.unit) else {
+            return Ok(None);
+        };
+        let args = [&home, &home, &decl.decl.name].map(|text| self.text_literal(text, span));
+        let of = self.library(functions::PACKAGE_PART, args.to_vec(), span)?;
+        let way = self.error_way(class, span)?;
+        self.library(functions::OUTSIDE_ERROR_KNOWN, vec![at, of, way], span).map(Some)
     }
 
     fn builtin_above(&self, class: ClassId) -> Option<ClassId> {

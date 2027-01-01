@@ -47,6 +47,12 @@ def outside_error(at: int, about: list[str], parts: list[PackageObject], way: ow
     py_error_put(at, made.at, held)
 
 
+def outside_error_known(at: int, of: PackageObject, way: own[Way]) -> None:
+    held: Raw[Way] = raw_new(1)
+    raw_put(held, 0, way)
+    py_error_put(at, of.at, held)
+
+
 def error_of_way(of: PackageObject, way: Way) -> BaseException:
     error = way.reads([package_read(of, name) for name in way.names])
     error._BaseException__text = py_error_plain(of.at)

@@ -1,0 +1,43 @@
+import asyncio, gc, coroutines_cross
+
+
+async def main():
+    print(await coroutines_cross.locked())
+    print(await coroutines_cross.limited())
+    print(await coroutines_cross.grouped())
+    print(await coroutines_cross.counted(3))
+    print(await coroutines_cross.queued())
+    b = coroutines_cross.Box("x")
+    print(await b.told(4))
+    print(await coroutines_cross.keeps(b, ["p", "q"]))
+    c = await coroutines_cross.boxed("made")
+    print(c.name)
+    del c
+    print(await coroutines_cross.calls(lambda n: n * 2))
+    def bad(n):
+        raise LookupError(n)
+    try:
+        await coroutines_cross.calls(bad)
+    except LookupError as e:
+        print("lookup", e)
+    try:
+        coroutines_cross.runs(0.1)
+    except RuntimeError as e:
+        print(e)
+    t = asyncio.create_task(coroutines_cross.limited())
+    await asyncio.sleep(0.002)
+    t.cancel()
+    print(await asyncio.gather(t, return_exceptions=True))
+    asyncio.get_running_loop().set_exception_handler(lambda l, c: print(c["message"], repr(c["exception"])))
+    await coroutines_cross.forgotten()
+    gc.collect()
+    await coroutines_cross.left_behind()
+
+
+asyncio.run(main())
+print("closed")
+print(coroutines_cross.runs(0.001))
+loop = asyncio.new_event_loop()
+print(loop.run_until_complete(coroutines_cross.keeps(coroutines_cross.Box("y"), [])))
+loop.close()
+print(asyncio.run(coroutines_cross.queued()))

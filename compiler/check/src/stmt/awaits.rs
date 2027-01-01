@@ -9,7 +9,7 @@ use crate::stmt::sources::{Gives, Source};
 use crate::{Checked, Failed};
 use declare::func::awaits::WRAP;
 use declare::func::funcs::{Derive, has};
-use declare::name::names::methods;
+use declare::name::names::{functions, methods};
 
 const AWAIT: &str = "__await__";
 
@@ -150,7 +150,15 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn wrapped_wait(&mut self, decl: usize, made: ExprId) -> Checked<ExprId> {
+        let made = self.package_waits(made)?;
         self.wrapped_by((decl, WRAP), &self.of(made), made)
+    }
+
+    pub(crate) fn package_waits(&mut self, made: ExprId) -> Checked<ExprId> {
+        if !self.is_package(&self.of(made)) {
+            return Ok(made);
+        }
+        self.library(functions::PACKAGE_AWAITED, vec![made], self.tree[made].span)
     }
 
     pub(super) fn wrapped_by(

@@ -1,0 +1,12 @@
+9 ['double 1', 'doubled 1']
+c/x {'text': 'd/y', 'status': 200}
+caught oh ['turn 0', 'turn 1']
+[7, 9, 11] ['double 0', 'double 1', 'double 2', 'doubled 0', 'doubled 1', 'doubled 2']
+late
+late too
+went on ['limited cancelled ()', 'limited left', 'inner cancelled ()', 'inner left']
+16
+cancelled ['task cancelled ()', 'task left']
+stayed
+<class 'TypeError'> object list can't be used in 'await' expression
+[CancelledError('')] ["limited cancelled ('msg',)", 'limited left']

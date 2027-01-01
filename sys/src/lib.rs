@@ -29,3 +29,4 @@ mod start;
 mod state;
 mod strings;
 mod text;
+mod waits;

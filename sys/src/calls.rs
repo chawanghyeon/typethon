@@ -1,6 +1,6 @@
 use std::ffi::{CStr, CString, c_void};
 
-use crate::frames::{LEFT, begun};
+use crate::frames::{LEFT, Made, begun};
 use crate::module::{Function, Read, held_call, held_end, kept_text, outside_run, raise, text_made, text_of};
 use crate::packages::{given as shared, let_go, ran};
 use crate::python as py;
@@ -16,7 +16,7 @@ pub(crate) struct Takes {
 pub(crate) enum Runs {
     Plain(&'static Function),
     Held(*mut c_void),
-    Frames(*mut c_void),
+    Frames(*mut c_void, bool),
 }
 
 struct Export {
@@ -166,7 +166,11 @@ unsafe extern "C" fn called(own: Object, args: *const Object, count: isize, name
         let answer = match export.runs {
             Runs::Plain(function) => function.run(export.state, &placed.objects),
             Runs::Held(held) => held_call(export.state, held, placed.objects.as_ptr()),
-            Runs::Frames(make) => begun(export.state, own, (make, placed.objects.as_ptr())),
+            Runs::Frames(make, waits) => begun(
+                export.state,
+                Made { owner: own, name: &export.shown, waits },
+                (make, placed.objects.as_ptr()),
+            ),
         };
         drop(placed.gathered);
         let_go(export.state);
@@ -180,7 +184,7 @@ unsafe extern "C" fn ended(capsule: Object) {
         match export.runs {
             Runs::Plain(_) => {}
             Runs::Held(held) => held_end(export.state, held),
-            Runs::Frames(make) => {
+            Runs::Frames(make, _) => {
                 let _ = outside_run(export.state, LEFT, &[make]);
                 let_go(export.state);
             }

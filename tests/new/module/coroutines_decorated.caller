@@ -1,0 +1,9 @@
+import sys
+
+sys.path.append("tests/packages")
+import tinyaio
+
+tinyaio.told()
+
+import coroutines_decorated
+coroutines_decorated.main()

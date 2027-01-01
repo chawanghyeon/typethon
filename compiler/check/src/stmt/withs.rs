@@ -52,7 +52,8 @@ impl<'a> FnCx<'_, 'a> {
         let outer = std::mem::replace(&mut self.may_hide, false);
         let mut made = self.within(inside, span)?;
         let may_hide = std::mem::replace(&mut self.may_hide, outer);
-        let result = self.world.func(self.id).result.clone().filter(|_| self.yields.is_none());
+        let result = self.yields.as_ref().map(|yields| yields.result.clone());
+        let result = result.or_else(|| self.world.func(self.id).result.clone());
         let wanted = result.filter(|of| !matches!(of, Type::None | Type::Unknown));
         if let Some(wanted) = wanted.filter(|_| may_hide && self.reached && ends_with(self.body, span)) {
             let wanted = self.text_literal(&wanted.to_string(), span);

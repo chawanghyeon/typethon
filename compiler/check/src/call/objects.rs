@@ -228,6 +228,10 @@ impl FnCx<'_, '_> {
         let number = self.world.offer_number(class);
         let at = self.literal_int(i64::try_from(number).map_err(|_| Failed)?, span);
         let known = self.library(functions::OUTSIDE_KNOWN, vec![at], span)?;
+        if let Some(made) = self.error_known(class, at, span)? {
+            let make = vec![Stmt { kind: StmtKind::Expr(made), span }];
+            return Ok(vec![StmtKind::If(known, Vec::new(), make), StmtKind::Return(Some(at))]);
+        }
         let mut parts = Parts::default();
         let (unit, body) = (self.world.class_decls[info].unit, &self.world.class_decls[info].decl.body);
         if let Some(text) = self.doc_of(unit, body) {

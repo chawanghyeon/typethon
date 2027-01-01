@@ -27,14 +27,22 @@ impl FnCx<'_, '_> {
         let is_kept = params
             .iter()
             .all(|param| param.mode != Mode::Change || self.changing_container(&param.kind).is_none());
-        let parts = self.world.iterated(&called.result).filter(|_| is_kept && !called.waits);
+        let parts = self.world.iterated(&called.result).filter(|_| is_kept);
         parts.is_some_and(|(gives, result)| {
-            self.goes_out(&gives) && (result == Type::Never || self.goes_out(&result))
+            (called.waits && gives == Type::None || self.goes_out(&gives))
+                && (result == Type::Never || self.goes_out(&result))
         })
     }
 
     pub(super) fn frame_body(&mut self, made: ExprId, span: Span) -> Checked<Vec<StmtKind>> {
-        let (gives, result) = self.world.iterated(&self.of(made)).ok_or(Failed)?;
+        let (mut gives, result) = self.world.iterated(&self.of(made)).ok_or(Failed)?;
+        let mut made = made;
+        if gives == Type::None {
+            made = self
+                .made_by(functions::OUTSIDE_WAITS, vec![result.clone()], vec![made], span)
+                .ok_or(Failed)?;
+            gives = self.package_type()?;
+        }
         let (local, read) = self.kept(made);
         let (first, item) = self.step_and_item(read, span)?;
         let (more, goes_on) = self.kept(first);

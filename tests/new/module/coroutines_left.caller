@@ -1,0 +1,29 @@
+import sys
+
+sys.path.append("tests/packages")
+import tinyaio
+
+tinyaio.told()
+
+import asyncio
+import gc
+import logging
+
+import coroutines_left
+
+logging.getLogger("asyncio").setLevel(logging.CRITICAL)
+
+
+def once(coroutine):
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coroutine)
+    finally:
+        loop.close()
+
+
+for n in range(1, 4):
+    print("started", once(coroutines_left.start(n)))
+    gc.collect()
+    print("sum", once(coroutines_left.add(n, 10)))
+coroutines_left.main()

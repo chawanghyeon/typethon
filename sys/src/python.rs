@@ -34,6 +34,15 @@ pub(crate) struct ModuleDef {
 }
 
 #[repr(C)]
+pub(crate) struct MemberDef {
+    pub(crate) name: *const c_char,
+    pub(crate) kind: c_int,
+    pub(crate) at: isize,
+    pub(crate) flags: c_int,
+    pub(crate) doc: *const c_char,
+}
+
+#[repr(C)]
 pub(crate) struct TypeSlot {
     pub(crate) at: c_int,
     pub(crate) held: *mut c_void,
@@ -53,6 +62,9 @@ pub(crate) const TYPE_ITER: c_int = 62;
 pub(crate) const TYPE_NEXT: c_int = 63;
 pub(crate) const TYPE_METHODS: c_int = 64;
 pub(crate) const TYPE_FREE: c_int = 74;
+pub(crate) const TYPE_REPR: c_int = 66;
+pub(crate) const TYPE_MEMBERS: c_int = 72;
+pub(crate) const TYPE_AWAIT: c_int = 77;
 pub(crate) const TYPE_PLAIN: c_uint = 1 << 18;
 pub(crate) const TYPE_IS_BASE: c_uint = 1 << 10;
 pub(crate) const FAST_WITH_KEYWORDS: c_int = 0x80 | 0x02;
@@ -109,6 +121,10 @@ unsafe extern "C" {
     pub(crate) fn PyObject_IsTrue(of: Object) -> c_int;
     pub(crate) fn PyObject_Size(of: Object) -> isize;
     pub(crate) fn PyObject_RichCompare(one: Object, other: Object, op: c_int) -> Object;
+    pub(crate) fn PyIter_Send(of: Object, given: Object, into: *mut Object) -> c_int;
+    pub(crate) fn PyIter_Check(of: Object) -> c_int;
+    pub(crate) fn PyErr_WarnEx(kind: Object, text: *const c_char, back: isize) -> c_int;
+    pub(crate) fn PyErr_WriteUnraisable(of: Object);
     pub(crate) fn PyIter_Next(of: Object) -> Object;
     pub(crate) fn PyIndex_Check(of: Object) -> c_int;
     pub(crate) fn PySequence_Contains(of: Object, item: Object) -> c_int;
@@ -176,6 +192,7 @@ unsafe extern "C" {
     pub(crate) static PyExc_TypeError: Object;
     pub(crate) static PyExc_ImportError: Object;
     pub(crate) static PyExc_StopIteration: Object;
+    pub(crate) static PyExc_RuntimeWarning: Object;
     pub(crate) static PyExc_GeneratorExit: Object;
     pub(crate) static PyExc_BaseException: Object;
     pub(crate) static mut PyType_Type: c_void;

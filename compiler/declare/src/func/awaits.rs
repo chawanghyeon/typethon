@@ -37,6 +37,25 @@ impl World<'_> {
         found
     }
 
+    pub fn takes_wait(&self, unit: usize, annotation: ast::ExprId) -> bool {
+        let exprs = &self.units[unit].module.exprs;
+        let inside = match &exprs[annotation].kind {
+            ast::ExprKind::Subscript(_, inside) => *inside,
+            _ => return false,
+        };
+        let ast::ExprKind::Subscript(of, parts) = &exprs[inside].kind else {
+            return false;
+        };
+        let gives = match &exprs[*parts].kind {
+            ast::ExprKind::Tuple(parts) => parts.first(),
+            _ => None,
+        };
+        !in_program(unit)
+            && exprs[*of].name().is_some_and(|name| **name == *classes::GENERATOR)
+            && gives
+                .is_some_and(|gives| matches!(exprs[*gives].kind, ast::ExprKind::Literal(ast::Literal::None)))
+    }
+
     pub fn wrapper(&self, unit: usize, annotation: ast::ExprId) -> Option<usize> {
         let exprs = &self.units[unit].module.exprs;
         let of = match &exprs[annotation].kind {

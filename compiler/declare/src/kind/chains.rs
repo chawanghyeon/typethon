@@ -1,5 +1,6 @@
 use types::syntax::diagnostics::large;
 
+use crate::name::names::functions;
 use crate::world::World;
 
 const CHAIN: [&str; 3] = ["__cause__", "__context__", "__suppress_context__"];
@@ -11,6 +12,14 @@ impl World<'_> {
 
     pub fn sends_chains(&self) -> bool {
         !self.input.is_program && self.names_one(&["except"])
+    }
+
+    pub fn starts_coroutines(&self) -> bool {
+        let text = |home: usize| {
+            let source = self.input.sources.0.get(large(self.units[home].module.span.file));
+            source.is_some_and(|source| source.text.contains(functions::OUTSIDE_COROUTINE.text()))
+        };
+        self.modules.values().any(|home| text(*home))
     }
 
     fn names_one(&self, names: &[&str]) -> bool {

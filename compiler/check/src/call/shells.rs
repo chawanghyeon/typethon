@@ -140,11 +140,12 @@ impl<'a> FnCx<'_, 'a> {
         let is_word = !plain.starts_with('<');
         let word = if is_word { plain } else { "tt_shell" };
         let given = decl.params.iter().map(handed).collect::<Vec<_>>().join(", ");
-        let _ = writeln!(out, "def tt_make(tt_call{defaults}):\n def {word}({params}){result}:");
+        let (begins, waits) = if decl.is_async { ("async ", "await ") } else { ("", "") };
+        let _ = writeln!(out, "def tt_make(tt_call{defaults}):\n {begins}def {word}({params}){result}:");
         if let Some(text) = self.told_doc(shown) {
             let _ = writeln!(out, "  {}", quoted(&text));
         }
-        let _ = writeln!(out, "  return tt_call({given})");
+        let _ = writeln!(out, "  return {waits}tt_call({given})");
         let owner = self.world.func(self.id).name.clone();
         let is_top = is_lasting || &*owner == "<module>";
         let whole = if is_top { plain.to_owned() } else { format!("{owner}.<locals>.{plain}") };

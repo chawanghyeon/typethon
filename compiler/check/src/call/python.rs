@@ -116,6 +116,14 @@ impl FnCx<'_, '_> {
         Ok(())
     }
 
+    fn entries_kept(&mut self) -> Checked<()> {
+        let starts = self.world.starts_coroutines();
+        if starts {
+            self.frames_kept()?;
+        }
+        if starts || self.world.sends_chains() { self.calls_kept() } else { Ok(()) }
+    }
+
     pub(crate) fn outside_function(
         &mut self,
         aim: Aim,
@@ -128,7 +136,7 @@ impl FnCx<'_, '_> {
         let params = called.params.split_off(aim.front.len());
         let crosses = params.iter().all(|param| self.takes_outside(param));
         let gives_items = self.gives_items(&params, &called);
-        if !crosses || called.waits || !(gives_items || self.goes_out(&called.result)) {
+        if !crosses || !(gives_items || self.goes_out(&called.result)) {
             return Ok(None);
         }
         let (helper, result) = if gives_items {
@@ -144,7 +152,11 @@ impl FnCx<'_, '_> {
         let made = self.add(ExprKind::Make(parts), class, span);
         let call = self.add(ExprKind::Into(made), of, span);
         let about = self.text_literal(&about(name.trim_end_matches('$'), &params), span);
-        self.library(helper, vec![about, call], span).map(Some)
+        let mut args = vec![about, call];
+        if gives_items {
+            args.push(self.literal(&Literal::Bool(called.waits), span)?);
+        }
+        self.library(helper, args, span).map(Some)
     }
 
     pub(crate) fn function_given(&mut self, id: ast::ExprId) -> Checked<Option<ExprId>> {
@@ -241,7 +253,7 @@ impl FnCx<'_, '_> {
             return out;
         }
         self.scope.unit = PROGRAM;
-        if self.world.sends_chains() && self.calls_kept().is_err() {
+        if self.entries_kept().is_err() {
             return out;
         }
         for id in self.world.exports() {
@@ -251,7 +263,8 @@ impl FnCx<'_, '_> {
             }
         }
         let span = self.world.input.program.span.at_start();
-        let errors = self.sent_errors().into_iter().filter(|(name, _)| self.world.is_offered(name));
+        let errors = self.sent_errors().into_iter();
+        let errors = errors.filter(|(name, class)| self.is_own(*class) && self.world.is_offered(name));
         let errors: Vec<_> = errors.collect();
         for (name, class) in self.world.exported_classes().into_iter().chain(errors) {
             let made = self.object_class(class, span).and_then(|made| {

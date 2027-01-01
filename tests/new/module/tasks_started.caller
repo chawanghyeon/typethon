@@ -1,0 +1,22 @@
+import asyncio
+import gc
+import warnings
+
+import tasks_started
+
+warnings.simplefilter("ignore")
+
+
+async def main(name):
+    print(tasks_started.start(name))
+    await asyncio.sleep(0.005)
+
+
+print(tasks_started.start("no loop"))
+gc.collect()
+asyncio.run(main("a"))
+print(tasks_started.log())
+print(tasks_started.start("after"))
+asyncio.run(main("b"))
+print(tasks_started.log())
+tasks_started.main()

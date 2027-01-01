@@ -1,0 +1,7 @@
+no running event loop
+started
+['a begins', 'a ends']
+no running event loop
+started
+['a begins', 'a ends', 'b begins', 'b ends']
+module
