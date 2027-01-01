@@ -280,7 +280,7 @@ impl FnCx<'_, '_> {
             .filter(|one| self.world.classes.is_below(*one, class))
             .filter(|one| self.world.infos[large(one.0)].data.is_some())
             .collect();
-        if !below.is_empty() && self.tested_spot(made).is_none() {
+        if !below.is_empty() && self.spot(made).is_none() {
             let text = format!(
                 "whether this {of} is a dataclass takes more than one test, and each would work it out again"
             );

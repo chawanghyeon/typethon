@@ -44,7 +44,7 @@ impl FnCx<'_, '_> {
         let Type::Union(all) = self.of(made) else {
             return each(self, made);
         };
-        let (kept, read) = match self.tested_spot(made) {
+        let (kept, read) = match self.spot(made) {
             Some(_) => (None, made),
             None => {
                 let (local, read) = self.lent(made);
@@ -193,7 +193,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn read_once(&mut self, made: ExprId) -> (Option<LocalId>, ExprId) {
-        if self.tested_spot(made).is_some() {
+        if self.spot(made).is_some() {
             return (None, made);
         }
         let (local, read) = self.lent(made);

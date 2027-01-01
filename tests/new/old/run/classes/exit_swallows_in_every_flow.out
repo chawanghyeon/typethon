@@ -1,0 +1,40 @@
+enter loop
+exit loop Failed('0: even')
+enter loop
+clean loop
+enter loop
+exit loop Failed('2: even')
+enter loop
+clean loop
+enter loop
+clean loop
+[3] ['0: even', '2: even']
+enter ret
+exit ret Failed('1: one')
+enter ret
+clean ret
+-1 20
+enter outer
+enter inner
+exit inner Failed('7: seven')
+exit outer Failed('7: seven')
+in['7: seven']
+open a
+enter a
+a
+exit a Failed('3: three')
+close a
+end a
+open b
+enter b
+exit b Failed('4: four')
+close b
+out 4
+5
+async ValueError lost
+spaced done
+async KeyError 'kept'
+got 'kept'
+async RuntimeError 1
+async RuntimeError 2
+2

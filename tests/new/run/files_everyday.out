@@ -17,7 +17,7 @@ first
 2 OSError 9 Bad file descriptor None OSError(9, 'Bad file descriptor') [Errno 9] Bad file descriptor
 3 ValueError ValueError('embedded null byte')
 4 OSError 21 Is a directory / IsADirectoryError(21, 'Is a directory') [Errno 21] Is a directory: '/'
-5 OSError 17 File exists / FileExistsError(17, 'File exists') [Errno 17] File exists: '/'
+5 OSError 21 Is a directory target IsADirectoryError(21, 'Is a directory') [Errno 21] Is a directory: 'target'
 6 LookupError LookupError('unknown encoding: zz')
 7 OSError 17 File exists target/xtask/everyday.txt FileExistsError(17, 'File exists') [Errno 17] File exists: 'target/xtask/everyday.txt'
 8 OSError None None None UnsupportedOperation('not writable') not writable

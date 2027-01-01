@@ -62,7 +62,7 @@ def caught() -> None:
             elif n == 4:
                 open("/")
             elif n == 5:
-                open("/", "w")
+                open("target", "w")
             elif n == 6:
                 open(PATH, encoding="zz")
             elif n == 7:

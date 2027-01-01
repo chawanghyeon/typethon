@@ -65,6 +65,7 @@ run/classes/equal_with_else.py
 run/classes/exit_keeps_exception.py
 run/classes/exit_packed.py
 run/classes/exit_packed_arguments_read.py
+run/classes/exit_swallows_in_every_flow.py
 run/classes/factory_with_comprehension.py
 run/classes/fields_unpacked_from_json.py
 run/classes/flag_by_its_name.py

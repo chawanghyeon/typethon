@@ -1,0 +1,20 @@
+exit False False
+exit True False
+exit True True
+f 1
+yes
+f 2
+g 3
+f 0
+f 4
+f 5
+f 6
+True False True
+made 1
+n
+made 2
+made 3
+nn
+g 7
+g 8
+True 8
