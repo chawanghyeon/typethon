@@ -69,7 +69,7 @@ def show() -> None:
 ```
 
 After: an error at the loop. `pkg.notify` runs Python code, which may call `add`, and the list would move while the loop reads it. The
-edit is `for x in ITEMS.copy()`.
+help says to copy what the loop needs of `ITEMS` into a local first, as `for x in ITEMS.copy()` does.
 
 ### 6. A program cannot do this
 
@@ -96,6 +96,10 @@ that may be stale. PyO3 finds this while the program runs, with a flag per objec
 reach, so it costs nothing at run time and the error comes with its edit. It covers threads too: another thread runs only while
 Python code runs, because the module holds the lock of Python (the GIL) everywhere else.
 
+**An object of Python ends at the next crossing.** When the module lets its last reference go, the object is put in a queue, and the next call of
+Python empties it. Its `__del__` may run any Python code, and a module can lose a value in the middle of a change. So a `__del__` may print later
+than under CPython.
+
 **An error keeps its object.** An exception of Python becomes the nearest exception that typethon knows, and the Python object stays beside
 it. `except ValueError` works by the class, and the object itself leaves the module.
 
@@ -109,3 +113,49 @@ it. `except ValueError` works by the class, and the object itself leaves the mod
 - A module of Python's standard library that typethon does not have yet, as `time` or `random`, is called in the same way. Stage 5
   replaces these one by one, and the programs stay as they are.
 - `except BaseException` and `except Exception` keep their meaning: a `KeyboardInterrupt` of Python passes through `except Exception`.
+
+## What a module gives Python
+
+**A class is a Python type whose objects hold the typethon value.** A parameter that only reads lends it for the call, `inout` lends it alone, and a
+second use meanwhile raises `RuntimeError`, as `PyRefMut` of PyO3 does. `own` copies, because Python may keep its name. A result that the function
+owns moves into a new object. A part of another object that is read from Python is a copy, and changing that copy raises `TypeError`, where a silent
+change of the copy would be lost. Subclasses and abstract classes of the module are subclasses in Python too.
+
+**A generator and an `async def` are objects that own their frame.** The same frame that a program uses is stepped by `send`, `throw` and `close`.
+
+**In a module, `asyncio` is Python's own.** `library/asyncio.module.py` is a thin layer over it, where a program uses the event loop of
+`library/asyncio.py`. A module that brought a second loop could not await an object of a package, and Python could not await the module. Every wait
+goes through one function, `package_awaited`.
+
+**A function that a package is given keeps its signature.** It is wrapped in a small `def` with the written parameters, defaults and docstring, because
+click, typer and mcp read them.
+
+## What works today
+
+Measured on 2027-01-02 against CPython 3.11 on macOS: each row is compared with the output of CPython by a test of `tests/new/module`.
+
+| what | test |
+|---|---|
+| numbers, texts, `bytes`, `None`, lists, tuples, dicts, sets and frozensets, both ways | `containers`, `bytes_cross` |
+| objects of packages: attributes, calls, operators, loops, `with`, `getattr`, `setattr` | `package_objects`, `package_fields`, `numpy_calls` |
+| `Any` | `any_crosses` |
+| exceptions, their `args`, cause and groups, both ways | `errors_cross`, `package_errors` |
+| classes, subclasses, enums, named tuples | `objects`, `families_cross`, `records_enums` |
+| functions as values, both ways, and decorators of packages | `functions_cross`, `callbacks`, `decorators` |
+| generators | `iterators_cross` |
+| `async def`, `await` of a package, tasks, locks, queues | `coroutines_...`, `tasks_started` |
+| click and typer; `tests/packages/mcp_tools.py` for mcp printed the same by hand and has no test here | `commands`, `typed_commands` |
+
+Not there yet:
+
+- `inspect.signature` and `__doc__` of a function that Python imports from the module. A function given to a package has both.
+- An `Any`, a list field and a dict field reach Python as copies, so a change there does not come back.
+- A function value or nested function that is given twice is a new Python object each time, and is named `function`.
+- A cycle between an object of the module and Python is not collected.
+- Python cannot subclass a class of the module, pickle it or read `vars` of it. It can subclass its exceptions.
+- Not given to Python: async generators, generic classes, classes with a mixin or `__del__`, and module values that are lists or dicts.
+- `pathlib.Path`, `re.Pattern`, `datetime` and the like as types of a signature need stage 5.
+- A `float` parameter given an `int` holds a float; a parameter of a `NamedTuple` refuses a plain tuple.
+
+Crossing costs more than in CPython, because a value is checked and converted each time: reading an int field takes 103 ns against 14, a method call
+134 against 43, a new object of two fields 246 against 102, and a step of a generator about three times as long. A module gains when the work is inside it.

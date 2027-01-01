@@ -137,6 +137,7 @@ difference is listed; no other expected output changes. The output of CPython is
 | 1 | done | the check of a commit 0.2 s with nothing changed, 2.4 s after an edit of `xtask`; 17 examples in `tests/limits`, each refused |
 | 2 | done | an edit of the compiler and its build 0.64 s, a small program built 0.06 s, 1,000 lines checked 0.003 s, all tests 2.5 s, the check of a commit 1 to 3 s, build folder and cache 1.1 GB; `cargo xtask linux` passed |
 | 3 | done | measured on 2027-01-02, see "Stage 3" |
+| 4 | built; the Linux run is open | [package-calls.md](package-calls.md) lists what works. Measured on 2027-01-02: a small program built 0.11 s, 1,000 lines checked 0.03 s, a build after one edit 0.18 s, the compiler built again 1.5 to 2.5 s, the check of a commit 14 s, all tests 59.8 s with a busy machine and up to 64.7 s before, build folder and cache 2.1 GB after a cleanup. 19 of the 20 benchmarks take at most 1.03 times the older compiler by seven runs; `tree` gives 1.06, in its known spread. On Linux every program passes; 4 module tests need click, typer or numpy, which the container lacks |
 
 ### Stage 3
 
@@ -275,15 +276,20 @@ rule 6 lets the two differ, and `module` with the Python code that imports it in
   with `OverflowError` where CPython goes on.
 - An object given away at its last use may end there, where CPython ends it with the function that gave it, so its `__del__` may print earlier.
   Values of a module end from the last to the first.
-- A module offers Python functions of `int`, `float`, `bool`, `str` and `None` alone; every other one is refused with its name. Stage 4 adds the rest.
+- What a module cannot give Python yet stands at the end of [package-calls.md](package-calls.md).
+- An exception raised in a `finally` block has no `__context__`.
 - A task that borrows a module value which gets another value meanwhile is refused also where the two cannot meet.
 - A text formatted to a width of many gigabytes ends the program when memory is gone, without an exception.
 
 A review of the structure at the end of stage 3 found these points, which cost clearness and no wrong result: a variant of a library function is chosen by a
 name joined from two others; `borrow` and the ownership part of `check` know some functions of `library/` by name; ownership is worked out once to
-propose a fix and once to prove it; `unit == 0` stands for "the program itself" in many tests; some numbers, as the depth at which a display is
+propose a fix and once to prove it; some numbers, as the depth at which a display is
 no longer inlined, stand without their reason; and `unused.rs` of `xtask` counts a word in a text as a use.
 
 ## Questions
 
-None is open.
+1. **The Linux container lacks the packages that four module tests call.** `xtask/linux.Dockerfile` installs clang and Python alone, so `cargo xtask linux`
+   stops at `import click`. Before: the run fails there. After: the image also installs the click, typer and numpy of `uv.lock`, and the run
+   covers every test. `xtask` is protected, so the user makes or allows this change.
+2. **All tests take 60 s, which is the limit of stage 3.** Stage 4 added 28 module tests and about 10 s. The table has no column for stages 4 and 5; stage 6 allows
+   120 s. Should stages 4 and 5 use a limit between the two, or should the time come down first?

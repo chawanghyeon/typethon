@@ -102,6 +102,7 @@ writes. `program.rs` runs the checks of a program in order.
 | `equals.rs`, `ordering.rs`, `incomparable.rs`, `derive.rs` | comparisons, and the methods written for `==`, `<` and `repr` |
 | `displays.rs`, `spreads.rs`, `spread_copies.rs`, `sequences.rs`, `columns.rs`, `trimmed.rs`, `backwards.rs` | displays and comprehensions, `*`, slices, patterns of sequences, `zip(*rows)`, a list filtered into its own name, `reversed` |
 | `texts.rs`, `templates.rs`, `percents.rs`, `prints.rs`, `shown.rs`, `byte_values.rs` | f-strings, `format`, `%`, `print`, `bytes` |
+| `packages.rs` | an object of a Python package: what a value becomes when it is given, and the check when it gets a type |
 | `any.rs`, `refined.rs`, `type_of.rs` | `Any` read as a type, literals and new types, `type(x)` |
 | `constants.rs`, `values.rs`, `enums.rs`, `enum_parts.rs`, `flags.rs`, `records.rs`, `data.rs`, `keyed.rs`, `keyed_calls.rs`, `named.rs`, `makers.rs` | constants, values of a module, and the calls and reads of each special kind of class |
 
@@ -113,6 +114,7 @@ writes. `program.rs` runs the checks of a program in order.
 | `args.rs`, `keywords.rs`, `given.rs`, `mixins.rs` | arguments bound to parameters, `**`, and a mapping handed on |
 | `infer.rs`, `fit.rs`, `aims.rs`, `protocols.rs`, `overrides.rs`, `iterators.rs` | type variables from arguments, and a value made to fit the type its place expects |
 | `functions.rs`, `nested.rs`, `adapters.rs`, `method_read.rs` | function values, nested functions and what they capture |
+| `python.rs`, `shells.rs`, `families.rs`, `raised.rs` | what a module gives Python: the function that Python calls, the `def` with the written signature around one that a package is given, classes with their subclasses, and exceptions both ways |
 | `signatures.rs`, `near.rs` | the error for a type left out, and for an unknown name |
 
 ### `stmt/`: statements
@@ -124,6 +126,7 @@ writes. `program.rs` runs the checks of a program in order.
 | `loops.rs`, `sources.rs`, `turns.rs`, `walks.rs`, `paired.rs`, `open.rs` | what a loop reads, `while`, a name that walks a structure, a container that learns its item type |
 | `tests.rs`, `narrow.rs`, `forget.rs`, `matches.rs`, `never.rs` | what a test tells, when that ends, `match`, functions that never return |
 | `errors.rs`, `chains.rs`, `withs.rs`, `opened.rs` | `raise`, `try`, `__cause__`, `with`, `open` |
+| `outside.rs` | builtins and statements given an object of a package, which Python answers |
 | `generators.rs`, `awaits.rs`, `started.rs`, `running.rs`, `stopped.rs`, `answers.rs` | `yield`, `await`, tasks that start together, formats known only at run time, the value a generator returned, results of a body |
 
 ### `own/`: what is lent, moved or copied
@@ -165,9 +168,17 @@ a number as a float, `evidence.rs`, `open_fields.rs` and `added.rs` find a missi
 | `glue.rs`, `frames.rs`, `recursion.rs` | ending and copying a value, frames of generators and coroutines, the check of the stack |
 | `borders.rs` | `main`, and the table that a Python module is made from |
 
+## `library/builtins` at the border to Python
+
+`packages.py` holds the class of an object of a package and every conversion, `outside.py` what makes classes and functions for Python, `raised.py`
+exceptions, `frames.py` and `coroutines.py` generators and coroutines that Python steps. A file `library/NAME.module.py` stands in place of
+`library/NAME.py` when a module is built, as `asyncio.module.py` does; `driver/src/home.rs` picks it.
+
 ## `sys`
 
-Linked into every program, and the only place with `unsafe`. `module.rs` and `python.rs` are the border to Python, `heap.rs`, `copy.rs` and
+Linked into every program, and the only place with `unsafe`. `python.rs` declares the functions of CPython, `module.rs` and
+`calls.rs` make a module and take its calls, `objects.rs`, `frames.rs` and `waits.rs` are its classes, generators and coroutines, `packages.rs`,
+`package_values.rs` and `package_errors.rs` call packages. `heap.rs`, `copy.rs` and
 `deep.rs` memory, `small.rs` a short text on the stack, `output.rs`, `files.rs`, `clock.rs` and `start.rs` the system, `state.rs`, `strings.rs`, `text.rs`, `bytes.rs`, `letters.rs`, `casing.rs`,
 `marks.rs`, `seek.rs` texts, and `numbers.rs`, `digits.rs`, `shortest.rs`, `parse.rs`, `formats.rs`, `specs.rs` and `ranks.rs` numbers as texts
 and their order.
