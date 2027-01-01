@@ -6,6 +6,7 @@ use types::{Stmt, StmtKind, Type};
 use crate::call::functions::Aim;
 use crate::call::objects::Sends;
 use crate::context::FnCx;
+use crate::expr::displays::Step;
 use crate::{Checked, Failed};
 use declare::func::functions::{Adapt, CALLS, Target, param};
 use declare::name::names::functions;
@@ -183,6 +184,36 @@ impl FnCx<'_, '_> {
             let fields = held.map(|(name, kind)| Field { name: name.into(), kind });
             Ok((fields.to_vec(), vec![cx.literal_int(0, span), made], vec![false]))
         })
+    }
+
+    pub(crate) fn function_goes(&self, func: &FuncType) -> bool {
+        func.params.iter().all(|(mode, of)| *mode != Mode::Change && self.goes_out(of))
+            && self.goes_out(&func.result)
+    }
+
+    pub(crate) fn callable_read(&mut self, (made, shown): (ExprId, ExprId), of: &Type) -> Checked<ExprId> {
+        let span = self.tree[made].span;
+        let held = self.library(functions::PACKAGE_CALLABLE, vec![made, shown], span)?;
+        let fields = [("$holders", Type::Int), ("c0", self.of(held))];
+        let fields = fields.map(|(name, kind)| Field { name: name.into(), kind }).to_vec();
+        let adapt = Adapt { target: Target::Package, pointed: vec![false], is_outside: false };
+        let class = self.world.closure(of, fields, adapt, ("function".into(), span, self.id))?;
+        let none = self.literal_int(0, span);
+        let made = self.add(ExprKind::Make(vec![none, held]), class, span);
+        Ok(self.add(ExprKind::Into(made), of.clone(), span))
+    }
+
+    pub(super) fn pythons_called(&mut self, mut args: Vec<ExprId>, span: Span) -> Checked<ExprId> {
+        let result = self.world.func(self.id).result.clone().ok_or(Failed)?;
+        let own = args.remove(0);
+        let mut steps = Vec::new();
+        for arg in args {
+            steps.push(Step::of(self.package_shown(arg).ok_or(Failed)?));
+        }
+        let list = self.packages_listed(steps, span)?;
+        let names = self.text_literal("", span);
+        let made = self.library(functions::PACKAGE_CALL, vec![own, list, names], span)?;
+        self.typed_from(made, &result).ok_or(Failed)
     }
 
     pub(crate) fn value_offered(&mut self, at: usize) -> Option<Stmt> {

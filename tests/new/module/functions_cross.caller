@@ -1,0 +1,60 @@
+import functions_cross as m
+
+
+class Counter:
+    def __init__(self, by):
+        self.by = by
+
+    def __call__(self, n):
+        return n + self.by
+
+    def __del__(self):
+        print("counter ends", self.by)
+
+
+print(m.twice(lambda n: n * 3, 2), m.twice(Counter(5), 1))
+print(m.joined(lambda name, at: name * at, ["a", "b", "c"]))
+print(m.maybe(None, 3), m.maybe(abs, -3))
+m.told(print)
+seen = []
+m.told(seen.append)
+print(seen)
+button = m.Button("ok", str.upper)
+print(button.press(), button.pressed("x"))
+m.hook("one", Counter(1))
+m.hook("ten", lambda n: n * 10)
+print(m.run(2), m.run_named("one", 5), m.run_named("none", 5), m.run_last(7))
+m.hook("one", lambda n: n)
+print(m.run(2), m.run_named("one", 5))
+print(m.forget(), m.run(4), m.run_last(4))
+
+
+def again(n):
+    m.hook("more", lambda n: n)
+    return m.forget() + n
+
+
+m.hook("again", again)
+print(m.run(1), m.run(1))
+m.hook("again", again)
+print(m.run_last(1))
+add = m.adder(4)
+print(add(3), list(map(add, [1, 2])), m.twice(add, 0))
+double = m.chosen("double")
+print(double(21), m.chosen("triple"))
+print(m.caught(int), m.caught(lambda n: int("x")))
+
+
+def fails(n):
+    raise LookupError("no", n)
+
+
+try:
+    m.caught(fails)
+except LookupError as e:
+    print(type(e).__name__, e.args)
+try:
+    m.twice(fails, 1)
+except LookupError as e:
+    print(type(e).__name__, e.args)
+print(m.sorted_by(["ccc", "a", "bb"], len))

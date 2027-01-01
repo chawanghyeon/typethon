@@ -40,7 +40,20 @@ const CHANGING: [Two; 12] = [
 
 const ENDED: i64 = -1;
 
+pub(crate) fn let_go(state: *mut State) {
+    unsafe {
+        while !(*state).ending.is_null() {
+            let all = Box::from_raw(std::mem::replace(&mut (*state).ending, std::ptr::null_mut()));
+            let error: Boxed = std::mem::replace(&mut (*state).error, Boxed::NONE);
+            all.into_iter().for_each(|one| py::Py_DecRef(one));
+            (*state).error = error;
+        }
+        measure(&mut *state);
+    }
+}
+
 pub(crate) fn ran<T>(state: *mut State, run: impl FnOnce() -> T) -> T {
+    let_go(state);
     let answer = run();
     measure(unsafe { &mut *state });
     answer
@@ -290,6 +303,11 @@ unsafe extern "C" fn tt_py_compare(state: *mut State, op: i64, one: Object, othe
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_calls(_: *mut State, of: Object) -> bool {
+    unsafe { py::PyCallable_Check(of) != 0 }
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn tt_py_truth(state: *mut State, of: Object) -> i64 {
     ran(state, || i64::from(unsafe { py::PyObject_IsTrue(of) }))
 }
@@ -342,9 +360,14 @@ unsafe extern "C" fn tt_py_share(_: *mut State, of: Object) -> Object {
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn tt_py_end(state: *mut State, of: Object) -> i64 {
     unsafe {
-        let error: Boxed = std::mem::replace(&mut (*state).error, Boxed::NONE);
-        ran(state, || py::Py_DecRef(of));
-        (*state).error = error;
+        if !py::is_last(of) {
+            py::Py_DecRef(of);
+            return 0;
+        }
+        if (*state).ending.is_null() {
+            (*state).ending = Box::into_raw(Box::default());
+        }
+        (*(*state).ending).push(of);
     }
     0
 }

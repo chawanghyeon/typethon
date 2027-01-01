@@ -32,6 +32,10 @@ impl FnCx<'_, '_> {
         Some((root, path))
     }
 
+    pub(crate) fn is_in_module(&self, made: ExprId) -> bool {
+        self.place_told(made).is_some_and(|(root, _)| matches!(root, Root::Global(_)))
+    }
+
     pub(super) fn only_calls(&self, local: LocalId) -> bool {
         let name = &self.locals[large(local.0)].name;
         !name.is_empty() && only_called(self.exprs, self.body, name)

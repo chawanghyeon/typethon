@@ -175,6 +175,8 @@ names! {
     PACKAGE_CALL_SPREAD = "package_call_spread",
     PACKAGE_CATCHES = "package_catches",
     PACKAGE_COMPARE = "package_compare",
+    PACKAGE_CALLS = "package_calls",
+    PACKAGE_CALLABLE = "package_callable",
     PACKAGE_DELETE = "package_delete",
     PACKAGE_ERROR = "package_error",
     PACKAGE_FIND = "package_find",

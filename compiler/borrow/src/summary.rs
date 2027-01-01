@@ -11,6 +11,7 @@ use crate::traced::Traced;
 const CLOSING: &str = "GeneratorExit";
 
 const LEAVES: [&str; 3] = ["py_", "write_", "flush_output"];
+const STAYS: [&str; 2] = ["py_share", "py_end"];
 
 type Globals = BTreeSet<usize>;
 
@@ -69,7 +70,8 @@ impl<'a> Summaries<'a> {
         }
         for (at, signature) in self.program.signatures.iter().enumerate() {
             let id = FuncId(small(at));
-            let leaves = LEAVES.iter().any(|front| signature.name.starts_with(front));
+            let leaves = LEAVES.iter().any(|front| signature.name.starts_with(front))
+                && !STAYS.contains(&&*signature.name);
             if leaves && !signature.span.in_program() && !self.known.contains_key(&id) {
                 self.known.insert(id, Summary { calls: offered.clone(), ..Summary::default() });
             }

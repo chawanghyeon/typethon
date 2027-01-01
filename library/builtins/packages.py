@@ -52,6 +52,9 @@ def py_one(op: int, of: int) -> int: ...
 def py_compare(op: int, one: int, other: int) -> int: ...
 
 
+def py_calls(of: int) -> bool: ...
+
+
 def py_truth(of: int) -> int: ...
 
 
@@ -538,6 +541,16 @@ def package_of_rows(rows: list[PackageObject]) -> PackageObject:
 
 def not_expected(of: PackageObject, wanted: str) -> NoReturn:
     raise TypeError(f"expected {wanted}, got {py_class(of.at)}")
+
+
+def package_calls(of: PackageObject) -> bool:
+    return py_calls(of.at)
+
+
+def package_callable(of: PackageObject, wanted: str) -> PackageObject:
+    if not py_calls(of.at):
+        not_expected(of, wanted)
+    return PackageObject(py_share(of.at))
 
 
 def nothing_given(wanted: str) -> NoReturn:

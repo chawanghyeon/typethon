@@ -5,7 +5,7 @@ use crate::state::{State, Text};
 
 fn put(state: *mut State, text: &[u8]) -> bool {
     if let Some(writer) = unsafe { (*state).writer } {
-        let raised = unsafe { writer(Text { start: text.as_ptr(), long: text.len() }) };
+        let raised = unsafe { writer(state, Text { start: text.as_ptr(), long: text.len() }) };
         measure(unsafe { &mut *state });
         return raised;
     }

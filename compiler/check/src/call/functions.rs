@@ -175,6 +175,7 @@ impl<'a> FnCx<'_, 'a> {
                 }
                 self.no_method(&of, name, span)
             }
+            Target::Package => self.pythons_called(args, span),
             Target::Start(_) | Target::Field(..) => Err(Failed),
         }
     }
@@ -346,6 +347,7 @@ impl<'a> FnCx<'_, 'a> {
             let text = "a function value takes its arguments by position";
             return self.fail(Code::InvalidArguments, span, text);
         }
+        let own = if is_kept && self.is_in_module(own) { self.copied(own, span) } else { own };
         self.invoke(func, crate::call::args::Sent { own: Some(own), call, made: Vec::new() }, span).map(Some)
     }
 

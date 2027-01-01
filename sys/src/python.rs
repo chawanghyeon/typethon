@@ -133,6 +133,7 @@ unsafe extern "C" {
     pub(crate) fn PyException_GetTraceback(of: Object) -> Object;
     pub(crate) fn PyErr_GivenExceptionMatches(error: Object, classes: Object) -> c_int;
     pub(crate) fn PyException_SetCause(of: Object, cause: Object);
+    pub(crate) fn PyCallable_Check(of: Object) -> c_int;
     pub(crate) fn PyException_SetContext(of: Object, context: Object);
     pub(crate) fn PyException_GetContext(of: Object) -> Object;
     pub(crate) fn PyObject_IsInstance(of: Object, class: Object) -> c_int;
@@ -202,6 +203,10 @@ impl Drop for Owned {
 
 pub(crate) fn class_of(of: Object) -> Object {
     unsafe { (*of.cast::<ObjectHead>()).kind }
+}
+
+pub(crate) fn is_last(of: Object) -> bool {
+    unsafe { (*of.cast::<ObjectHead>()).counted.cast_unsigned() & 0xFFFF_FFFF <= 1 }
 }
 
 pub(crate) fn is_a(of: Object, class: Object) -> bool {

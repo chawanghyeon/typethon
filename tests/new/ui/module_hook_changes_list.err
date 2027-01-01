@@ -1,0 +1,8 @@
+error[borrow-conflict]: this call changes the module-level `HOOKS` while it is still borrowed here
+  --> module_hook_changes_list.py:15:13
+   |
+15 |         n = f(n)
+   |             ^^^^
+   = help: copy what it needs of `HOOKS` into a local first
+
+1 error

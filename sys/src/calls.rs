@@ -1,7 +1,7 @@
 use std::ffi::{CStr, CString, c_void};
 
 use crate::module::{Function, Read, held_call, held_end, kept_text, raise, text_made, text_of};
-use crate::packages::{given as shared, ran};
+use crate::packages::{given as shared, let_go, ran};
 use crate::python as py;
 use crate::python::{Object, Owned};
 use crate::state::{State, Text};
@@ -166,6 +166,7 @@ unsafe extern "C" fn called(own: Object, args: *const Object, count: isize, name
             Runs::Held(held) => held_call(export.state, held, placed.objects.as_ptr()),
         };
         drop(placed.gathered);
+        let_go(export.state);
         answer
     }
 }

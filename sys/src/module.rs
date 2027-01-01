@@ -1,6 +1,7 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
 use crate::calls::{Runs, Takes, given_out};
+use crate::packages::let_go;
 use crate::python as py;
 use crate::python::{Object, Owned};
 use crate::start::measure;
@@ -246,6 +247,7 @@ pub(crate) unsafe fn held_end(state: *mut State, held: *mut c_void) {
         if let Some(end) = (*state).outside[1] {
             let mut into = EMPTY;
             end([address(held)].as_ptr(), &raw mut into);
+            let_go(state);
         }
     }
 }
@@ -255,6 +257,7 @@ pub(crate) unsafe fn held_run(state: *mut State, held: *mut c_void, given: *mut 
         if let Some(call) = (*state).outside[0] {
             let mut into = EMPTY;
             call([address(held), address(given)].as_ptr(), &raw mut into);
+            let_go(state);
         }
     }
 }
@@ -322,8 +325,9 @@ unsafe fn on_stdout(method: &CStr, given: Object) -> bool {
     }
 }
 
-unsafe extern "C" fn write(text: Text) -> bool {
+unsafe extern "C" fn write(state: *mut State, text: Text) -> bool {
     unsafe {
+        let_go(state);
         let shown = text_object(text);
         on_stdout(c"write", shown.0)
     }
@@ -396,6 +400,7 @@ unsafe extern "C" fn tt_module(state: *mut State, module: &'static Module) -> Ob
             failed = -1;
         }
         (*state).loads = false;
+        let_go(state);
         if failed == 0 {
             return made_module;
         }

@@ -20,6 +20,7 @@ pub enum Target {
     Method(Name),
     Start(ClassId),
     Field(ClassId, usize, bool),
+    Package,
 }
 
 #[derive(Clone)]

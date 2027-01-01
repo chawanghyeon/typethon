@@ -204,7 +204,7 @@ pub(crate) struct Place {
     pub(crate) line: usize,
 }
 
-pub(crate) type Writer = unsafe extern "C" fn(Text) -> bool;
+pub(crate) type Writer = unsafe extern "C" fn(*mut State, Text) -> bool;
 pub(crate) type Flusher = unsafe extern "C" fn() -> bool;
 pub(crate) type Releaser = unsafe extern "C" fn(*mut State, *mut c_void);
 
@@ -225,6 +225,7 @@ pub(crate) struct State {
     pub(crate) outside: [Option<crate::module::Call>; 3],
     pub(crate) classes: *mut Vec<crate::objects::Class>,
     pub(crate) raised: *mut Vec<usize>,
+    pub(crate) ending: *mut Vec<*mut c_void>,
     pub(crate) is_terminal: bool,
     pub(crate) passed: usize,
     pub(crate) places: [*const Place; KEPT],

@@ -100,6 +100,7 @@ impl FnCx<'_, '_> {
             Type::Lent(inner) | Type::To(inner) => self.goes_out(inner),
             _ if self.plain_border(of).is_some() || self.is_object(of) => true,
             _ if self.world.crosses_as_class(of).is_some() || self.error_goes(of) => true,
+            _ if let Some(func) = self.world.func_type(of) => self.function_goes(&func),
             _ => HOLDERS
                 .iter()
                 .find_map(|(name, ..)| self.world.args_as(of, name))
@@ -122,15 +123,23 @@ impl FnCx<'_, '_> {
                 let seen = self.add(ExprKind::Member(made), (**inner).clone(), span);
                 self.package_shown(seen)
             }
-            _ if self.error_goes(&of) || self.world.crosses_as_class(&of).is_some() => self.class_sent(made),
             Type::Union(_) => self.by_member(made, span, |cx, one| cx.package_shown(one).ok_or(Failed)).ok(),
             Type::Tuple(all) => self.package_of_tuple(made, all, span),
-            _ => {
-                let known = HOLDERS.iter().find(|(name, ..)| self.world.args_as(&of, name).is_some())?;
-                let args = self.world.args_as(&of, known.0)?.to_vec();
-                self.made_by(known.1, args, vec![made], span)
-            }
+            _ => self.named_shown(made, span),
         }
+    }
+
+    fn named_shown(&mut self, made: ExprId, span: Span) -> Option<ExprId> {
+        let of = self.of(made);
+        if self.error_goes(&of) || self.world.crosses_as_class(&of).is_some() {
+            return self.class_sent(made);
+        }
+        if self.world.func_type(&of).is_some() {
+            return self.callable_given(made).ok().flatten();
+        }
+        let (name, maker, ..) = HOLDERS.iter().find(|(name, ..)| self.world.args_as(&of, name).is_some())?;
+        let args = self.world.args_as(&of, name)?.to_vec();
+        self.made_by(*maker, args, vec![made], span)
     }
 
     fn class_sent(&mut self, made: ExprId) -> Option<ExprId> {
@@ -202,6 +211,9 @@ impl FnCx<'_, '_> {
         if self.object_type(wanted).is_some() {
             return self.object_read(made, wanted);
         }
+        if self.world.func_type(wanted).is_some() {
+            return self.callable_read((made, shown), wanted).ok();
+        }
         if self.error_goes(wanted) {
             return self.error_read((made, shown), wanted);
         }
@@ -230,13 +242,14 @@ impl FnCx<'_, '_> {
     fn member_typed(&mut self, made: ExprId, (whole, all): (&Type, &[Type]), title: &str) -> Option<ExprId> {
         let span = self.tree[made].span;
         let mut order: Vec<&Type> = all.iter().collect();
-        let is_class = |one: &Type| self.world.crosses_as_class(one).is_some();
+        let is_class =
+            |one: &Type| self.world.crosses_as_class(one).is_some() || self.world.func_type(one).is_some();
         order.sort_by_key(|one| (self.is_object(one), **one == Type::Float, !is_class(one)));
         let (last, tested) = order.split_last()?;
         let read = self.typed_read(made, last, title)?;
         let mut out = self.add(ExprKind::Into(read), whole.clone(), span);
         for one in tested {
-            if let Some(is) = self.object_is(made, one) {
+            if let Some(is) = self.is_apart(made, one) {
                 let read = self.typed_read(made, one, title)?;
                 out = self.picked_member(is, read, out);
                 continue;
@@ -252,6 +265,13 @@ impl FnCx<'_, '_> {
             out = self.picked_member(is, read, out);
         }
         Some(out)
+    }
+
+    fn is_apart(&mut self, made: ExprId, one: &Type) -> Option<ExprId> {
+        if self.world.func_type(one).is_none() {
+            return self.object_is(made, one);
+        }
+        self.library(functions::PACKAGE_CALLS, vec![made], self.tree[made].span).ok()
     }
 
     pub(crate) fn sent_outside(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
