@@ -35,6 +35,7 @@ allow = [
     { crate = "check", reason = "a crate of this workspace" },
     { crate = "cli", reason = "a crate of this workspace" },
     { crate = "codegen", reason = "a crate of this workspace" },
+    { crate = "declare", reason = "a crate of this workspace" },
     { crate = "diagnostics", reason = "a crate of this workspace" },
     { crate = "driver", reason = "a crate of this workspace" },
     { crate = "mir", reason = "a crate of this workspace" },
