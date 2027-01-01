@@ -18,6 +18,7 @@ pub(crate) unsafe fn copy(to: *mut u8, from: &[u8]) {
             2..=3 => ends::<u16>(to, start, long - 2),
             4..=7 => ends::<u32>(to, start, long - 4),
             8..=16 => ends::<u64>(to, start, long - 8),
+            17..=32 => ends::<u128>(to, start, long - 16),
             _ => to.copy_from_nonoverlapping(start, long),
         }
     }

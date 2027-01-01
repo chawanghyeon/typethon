@@ -1,9 +1,47 @@
 use types::syntax::diagnostics::Span;
-use types::syntax::{Piece, Shown};
+use types::syntax::{Literal, Piece, Shown};
 use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
+
+fn room_of(pieces: &[Piece]) -> i64 {
+    const LONGEST_NUMBER: usize = 32;
+    let usual = |piece: &Piece| match piece {
+        Piece::Text(text) => text.len(),
+        Piece::Value { .. } => 8,
+    };
+    i64::try_from(LONGEST_NUMBER + pieces.iter().map(usual).sum::<usize>()).unwrap_or(0)
+}
+
+fn quick_spec(of: &Type, spec: &str) -> Option<(&'static str, [i64; 2])> {
+    const WIDEST: i64 = 20;
+    const MOST: i64 = 15;
+    let short = |digits: &str, most: i64| {
+        let is_plain = digits.len() <= 2 && digits.bytes().all(|digit| digit.is_ascii_digit());
+        digits.parse().ok().filter(|number| is_plain && *number <= most)
+    };
+    match of {
+        Type::Int => {
+            let digits = spec.strip_suffix('d').unwrap_or(spec);
+            let fill = if digits.starts_with('0') { '0' } else { ' ' };
+            Some((
+                "format_padded",
+                [short(digits.trim_start_matches('0'), WIDEST)?, i64::from(u32::from(fill))],
+            ))
+        }
+        Type::Float => {
+            let (width, digits) = spec.strip_suffix('f')?.split_once('.')?;
+            let width = if width.is_empty() {
+                0
+            } else {
+                short(width, WIDEST).filter(|_| !width.starts_with('0'))?
+            };
+            Some(("format_fixed", [short(digits, MOST)?, width]))
+        }
+        _ => None,
+    }
+}
 
 impl FnCx<'_, '_> {
     pub(crate) fn maker(&mut self, span: Span) -> Checked<(LocalId, ExprId, StmtKind)> {
@@ -31,6 +69,11 @@ impl FnCx<'_, '_> {
         }
         let (_, maker, start) = self.maker(span)?;
         let mut body = vec![start];
+        if pieces.len() > 2 {
+            let room = self.add(ExprKind::Literal(Literal::Int(room_of(pieces))), Type::Int, span);
+            let reserve = self.method_of(maker, "reserve").ok_or(Failed)?;
+            body.push(StmtKind::Expr(self.send(reserve, maker, vec![room], span)?));
+        }
         for piece in pieces {
             body.extend(self.piece(piece, maker, span)?);
         }
@@ -101,6 +144,13 @@ impl FnCx<'_, '_> {
         self.shows(made, maker, span)
     }
 
+    fn known_spec(&self, text: ExprId) -> Option<String> {
+        match &self.tree[text].kind {
+            ExprKind::Literal(Literal::Str(text)) => Some(text.to_string()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn specified(
         &mut self,
         (made, shown): (ExprId, Shown),
@@ -121,6 +171,11 @@ impl FnCx<'_, '_> {
             Shown::Str => self.shown_text(made, span)?,
         };
         let of = self.of(value);
+        if let Some((name, numbers)) = self.known_spec(text).and_then(|spec| quick_spec(&of, &spec)) {
+            let number = |one| self.add(ExprKind::Literal(Literal::Int(one)), Type::Int, span);
+            let args = [maker, value].into_iter().chain(numbers.map(number)).collect();
+            return self.library(name, args, span);
+        }
         if matches!(of, Type::Int | Type::Float | Type::Bool | Type::Str) {
             return self.library(&format!("format_{of}"), vec![maker, value, text], span);
         }

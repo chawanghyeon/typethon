@@ -12,6 +12,13 @@ pub(crate) struct Spec {
     pub(crate) how: Option<char>,
 }
 
+impl Spec {
+    #[inline]
+    pub(crate) fn is_plain(&self) -> bool {
+        self.group.is_none() && !self.is_alternate && !self.keeps_zero_plain
+    }
+}
+
 fn number(rest: &mut &str) -> Result<Option<usize>, String> {
     let mut found: Option<i64> = None;
     while let Some(digit) = rest.chars().next().and_then(crate::letters::decimal) {

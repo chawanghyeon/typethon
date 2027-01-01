@@ -145,6 +145,17 @@ def format_int(out: inout[TextMaker], value: int, spec: str) -> None:
     out.add(int_formatted(value, spec))
 
 
+def format_padded(out: inout[TextMaker], value: int, width: int, fill: int) -> None:
+    out.reserve(24)
+    was_put(out, put_padded(raw_text_part(out.text, out.size), value, width, fill))
+
+
+def format_fixed(out: inout[TextMaker], value: float, places: int, width: int) -> None:
+    out.reserve(48)
+    if not was_put(out, put_fixed(raw_text_part(out.text, out.size), value, places, width)):
+        format_float(out, value, f"{width if width > 0 else ''}.{places}f")
+
+
 def format_bool(out: inout[TextMaker], value: bool, spec: str) -> None:
     if spec == "":
         out.add(str(value))

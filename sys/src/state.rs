@@ -2,6 +2,7 @@ use crate::copy::copy;
 use crate::deep::Waiting;
 use crate::heap::Heap;
 use std::ffi::{c_int, c_void};
+use std::mem::MaybeUninit;
 
 pub(crate) const KEPT: usize = 32;
 pub(crate) const HELD: usize = 8192;
@@ -92,14 +93,13 @@ impl Str {
         state: &mut State,
         long: usize,
         letters: usize,
-        fill: impl FnOnce(&mut [u8]),
+        fill: impl FnOnce(&mut [MaybeUninit<u8>]),
     ) -> Self {
         unsafe {
             let block = tt_alloc(state, HEADER + long).cast::<i64>();
             *block = 1;
             *block.add(1) = i64::try_from(letters).unwrap_or(0);
-            let start = block.byte_add(HEADER).cast::<u8>();
-            start.write_bytes(0, long);
+            let start = block.byte_add(HEADER).cast();
             fill(std::slice::from_raw_parts_mut(start, long));
             Self { block, long }
         }

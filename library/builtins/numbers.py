@@ -333,13 +333,16 @@ def int_to_bytes(value: int, length: int = 1, byteorder: str = "big", signed: bo
         raise OverflowError("can't convert negative int to unsigned")
     bits = length * 8 - (1 if signed else 0)
     if value == -1 and length == 0:
-        return bytes_from([])
+        return bytes()
     if bits < 63 and (value >> max(bits, 0) != (-1 if value < 0 else 0) or (bits < 0 and value != 0)):
         raise OverflowError("int too big to convert")
-    items = [value >> min(at * 8, 63) & 255 for at in range(length)]
-    if byteorder == "big":
-        items.reverse()
-    return bytes_from(items)
+    if length == 0:
+        return bytes()
+    made = raw_text_new(length)
+    for at in range(length):
+        place = length - 1 - at if byteorder == "big" else at
+        raw_text_put(made, place, value >> min(at * 8, 63) & 255)
+    return bytes(raw_text_end(made, length, length))
 
 
 def int_bit_length(n: int) -> int:

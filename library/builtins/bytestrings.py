@@ -617,6 +617,8 @@ def hex_value(letter: str) -> int:
 
 
 def codec_of(name: str) -> int:
+    if name == "utf-8":
+        return 0
     known = name.lower().replace("_", "-").replace(" ", "-")
     if known in ("utf-8", "utf8", "u8", "utf", "cp65001"):
         return 0
@@ -684,10 +686,13 @@ def bytes_zeros(count: int) -> bytes:
 
 
 def bytes_from(items: list[int]) -> bytes:
-    maker = TextMaker()
-    maker.reserve(len(items))
-    for item in items:
+    count = len(items)
+    if count == 0:
+        return bytes()
+    made = raw_text_new(count)
+    for at in range(count):
+        item = items[at]
         if item < 0 or item > 255:
             raise ValueError("bytes must be in range(0, 256)")
-        maker.add_byte(item)
-    return bytes(maker.done())
+        raw_text_put(made, at, item)
+    return bytes(raw_text_end(made, count, count))

@@ -162,7 +162,8 @@ unsafe extern "C" fn tt_str_replaced(state: &mut State, text: Text, old: Text, c
     let (text, old, new) = (text.read(), old.read(), new.read());
     if !old.is_empty() {
         let most = if count < 0 { usize::MAX } else { size(count) };
-        let changed = seek::all(text, old).take(most).count();
+        let spots: Vec<usize> = seek::all(text, old).take(most).collect();
+        let changed = spots.len();
         if changed == 0 {
             return Str::made(state, text.as_bytes(), letters);
         }
@@ -171,10 +172,10 @@ unsafe extern "C" fn tt_str_replaced(state: &mut State, text: Text, old: Text, c
         return Str::filled(state, long, letters, |out| {
             let (mut from, mut to) = (0, 0);
             let mut put = |piece: &str| {
-                out[to..to + piece.len()].copy_from_slice(piece.as_bytes());
+                unsafe { copy(out[to..to + piece.len()].as_mut_ptr().cast(), piece.as_bytes()) };
                 to += piece.len();
             };
-            for at in seek::all(text, old).take(most) {
+            for at in spots {
                 put(&text[from..at]);
                 put(new);
                 from = at + old.len();
@@ -223,7 +224,7 @@ unsafe extern "C" fn tt_str_cased(state: &mut State, text: Text, how: i64) -> St
         let (first, last) = if how == 0 { (b'a', b'z') } else { (b'A', b'Z') };
         return Str::filled(state, text.long, text.long, |out| {
             for (into, byte) in out.iter_mut().zip(text.bytes()) {
-                *into = byte ^ (u8::from((first..=last).contains(byte)) << 5);
+                into.write(byte ^ (u8::from((first..=last).contains(byte)) << 5));
             }
         });
     }

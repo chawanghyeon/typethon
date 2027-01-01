@@ -10,11 +10,17 @@ pub(crate) struct Digits {
 }
 
 impl Digits {
-    pub(crate) fn of(mut left: u64) -> Self {
+    #[inline]
+    pub(crate) fn of(left: u64) -> Self {
+        Self::at_least(left, 1)
+    }
+
+    #[inline]
+    pub(crate) fn at_least(mut left: u64, count: usize) -> Self {
         const PAIRS: &[u8; 200] = b"0001020304050607080910111213141516171819\
 2021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869\
 707172737475767778798081828384858687888990919293949596979899";
-        let mut made = [0; 20];
+        let mut made = [b'0'; 20];
         let mut first = made.len();
         while left >= 10 {
             let pair = usize::try_from(left % 100).unwrap_or(0) * 2;
@@ -23,11 +29,11 @@ impl Digits {
             made[first] = PAIRS[pair];
             made[first + 1] = PAIRS[pair + 1];
         }
-        if left > 0 || first == made.len() {
+        if left > 0 {
             first -= 1;
             made[first] = b'0' + u8::try_from(left).unwrap_or(0);
         }
-        Self { made, first }
+        Self { made, first: first.min(made.len().saturating_sub(count)) }
     }
 
     pub(crate) fn bytes(&self) -> &[u8] {
@@ -74,14 +80,17 @@ pub(crate) fn put(value: f64, out: &mut Small) -> Result<(), Error> {
     if value == 0.0 {
         return out.add(b"0.0");
     }
+    if let Some((made, tens)) = shortest(value) {
+        let digits = Digits::of(made);
+        let power = tens + i64::try_from(digits.bytes().len()).unwrap_or(0) - 1;
+        return placed(digits.bytes(), power, out);
+    }
     let mut digits = Small::new();
-    let power = if let Some((made, tens)) = shortest(value) {
-        digits.add(Digits::of(made).bytes())?;
-        tens + i64::try_from(digits.bytes().len()).unwrap_or(0) - 1
-    } else {
-        smallest(value.abs(), &mut digits)?
-    };
-    let digits = digits.bytes();
+    let power = smallest(value.abs(), &mut digits)?;
+    placed(digits.bytes(), power, out)
+}
+
+fn placed(digits: &[u8], power: i64, out: &mut Small) -> Result<(), Error> {
     if (-4..16).contains(&power) {
         return plain(digits, power, out);
     }

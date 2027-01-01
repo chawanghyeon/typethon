@@ -1,4 +1,4 @@
-use std::fmt::{Error, Write};
+use std::fmt::Write;
 
 use crate::copy::copy;
 use crate::numbers::Digits;
@@ -117,20 +117,12 @@ fn digits_of(size: f64, spec: &Spec) -> String {
     }
 }
 
-fn quick(
-    spec: &Spec,
-    is_negative: bool,
-    write: impl Fn(&mut Small) -> Result<(), Error>,
-    out: &mut Small,
-) -> Option<()> {
-    if spec.group.is_some() || spec.is_alternate || spec.keeps_zero_plain {
-        return None;
-    }
+#[inline]
+fn quick(spec: &Spec, is_negative: bool, body: [&[u8]; 3], out: &mut Small) -> Option<()> {
     let fill = u8::try_from(spec.fill).ok().filter(u8::is_ascii)?;
-    let mut body = Small::new();
-    write(&mut body).ok()?;
     let sign = sign_of(spec, is_negative).as_bytes();
-    let left = spec.width.saturating_sub(sign.len() + body.bytes().len());
+    let long: usize = body.iter().map(|part| part.len()).sum();
+    let left = spec.width.saturating_sub(sign.len() + long);
     let (before, inside) = match spec.align.unwrap_or('>') {
         '<' => (0, 0),
         '^' => (left / 2, 0),
@@ -140,12 +132,8 @@ fn quick(
     out.fill(fill, before).ok()?;
     out.add(sign).ok()?;
     out.fill(fill, inside).ok()?;
-    out.add(body.bytes()).ok()?;
+    body.iter().try_for_each(|part| out.add(part)).ok()?;
     out.fill(fill, left - before - inside).ok()
-}
-
-fn digits(size: u64, out: &mut Small) -> Result<(), Error> {
-    out.add(Digits::of(size).bytes())
 }
 
 fn exact(value: f64, places: usize) -> Option<u64> {
@@ -161,43 +149,38 @@ fn exact(value: f64, places: usize) -> Option<u64> {
     u64::try_from(whole + u128::from(is_up)).ok()
 }
 
-fn quick_fixed(value: f64, places: usize, out: &mut Small) -> Result<(), Error> {
-    const MOST: usize = 15;
-    let Some(size) = (places <= MOST).then(|| exact(value, places)).flatten() else {
-        return write!(out, "{value:.places$}");
-    };
-    let unit = 10_u64.pow(u32::try_from(places).unwrap_or(0));
-    digits(size / unit, out)?;
-    if places == 0 {
-        return Ok(());
-    }
-    out.add(b".")?;
-    let mut part = Small::new();
-    digits(size % unit, &mut part)?;
-    out.fill(b'0', places - part.bytes().len())?;
-    out.add(part.bytes())
-}
-
 fn quick_real(value: f64, spec: &Spec, out: &mut Small) -> Option<()> {
+    const MOST: usize = 15;
     let places = spec.precision.unwrap_or(6);
-    if spec.how != Some('f') || !value.is_finite() || places > 60 {
+    if spec.how != Some('f') || !value.is_finite() || places > 60 || !spec.is_plain() {
         return None;
     }
-    quick(spec, value.is_sign_negative(), |out| quick_fixed(value.abs(), places, out), out)
+    let is_negative = value.is_sign_negative();
+    let value = value.abs();
+    let Some(size) = (places <= MOST).then(|| exact(value, places)).flatten() else {
+        let mut body = Small::new();
+        write!(body, "{value:.places$}").ok()?;
+        return quick(spec, is_negative, [body.bytes(), b"", b""], out);
+    };
+    quick(spec, is_negative, around_point(&Digits::at_least(size, places + 1), places), out)
+}
+
+fn around_point(digits: &Digits, places: usize) -> [&[u8]; 3] {
+    let (whole, part) = digits.bytes().split_at(digits.bytes().len() - places);
+    [whole, if places == 0 { b"" } else { b"." }, part]
 }
 
 fn quick_whole(value: i64, spec: &Spec, out: &mut Small) -> Option<()> {
+    if !spec.is_plain() {
+        return None;
+    }
     let size = value.unsigned_abs();
-    quick(
-        spec,
-        value < 0,
-        |out| match spec.how {
-            None | Some('d') => digits(size, out),
-            Some('x') => write!(out, "{size:x}"),
-            _ => Err(Error),
-        },
-        out,
-    )
+    if matches!(spec.how, None | Some('d')) {
+        return quick(spec, value < 0, [Digits::of(size).bytes(), b"", b""], out);
+    }
+    let mut body = Small::new();
+    (spec.how == Some('x')).then(|| write!(body, "{size:x}").ok()).flatten()?;
+    quick(spec, value < 0, [body.bytes(), b"", b""], out)
 }
 
 fn real(value: f64, spec: &Spec) -> String {
@@ -308,4 +291,46 @@ unsafe extern "C" fn tt_put_float(_: &mut State, into: Text, room: usize, value:
         simple(spec.bytes()).and_then(|spec| quick_real(value, &spec, &mut shown))
     };
     if done.is_none() { -1 } else { unsafe { put(into, room, &shown) } }
+}
+
+unsafe fn lay(into: Text, width: i64, parts: [&[u8]; 4]) -> i64 {
+    let long: usize = parts.iter().map(|part| part.len()).sum();
+    let left = usize::try_from(width).unwrap_or(0).saturating_sub(long);
+    let mut to = into.start.cast_mut().wrapping_add(into.long);
+    for _ in 0..left {
+        unsafe { to.write(b' ') };
+        to = to.wrapping_add(1);
+    }
+    for part in parts {
+        unsafe { copy(to, part) };
+        to = to.wrapping_add(part.len());
+    }
+    i64::try_from(left + long).unwrap_or(-1)
+}
+
+fn minus(is_negative: bool) -> &'static [u8] {
+    if is_negative { b"-" } else { b"" }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_put_padded(_: &mut State, into: Text, value: i64, width: i64, fill: i64) -> i64 {
+    let sign = minus(value < 0);
+    let zeros = if fill == 32 {
+        0
+    } else {
+        usize::try_from(width).unwrap_or(0).saturating_sub(usize::from(value < 0))
+    };
+    let digits = Digits::at_least(value.unsigned_abs(), zeros.max(1));
+    unsafe { lay(into, width, [sign, digits.bytes(), b"", b""]) }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_put_fixed(_: &mut State, into: Text, value: f64, places: i64, width: i64) -> i64 {
+    let places = usize::try_from(places).unwrap_or(0);
+    let Some(size) = exact(value.abs(), places) else {
+        return -1;
+    };
+    let digits = Digits::at_least(size, places + 1);
+    let [whole, point, part] = around_point(&digits, places);
+    unsafe { lay(into, width, [minus(value.is_sign_negative()), whole, point, part]) }
 }

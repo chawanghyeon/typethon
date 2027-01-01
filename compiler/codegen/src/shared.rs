@@ -84,7 +84,19 @@ call:
 declare ptr @llvm.ptrmask.p0.i64(ptr, i64)
 define internal void @copy_text(ptr %to, ptr %from, i64 %n) inlinehint {
   %long = icmp ugt i64 %n, 16
-  br i1 %long, label %call, label %short
+  br i1 %long, label %more, label %short
+more:
+  %longer = icmp ugt i64 %n, 32
+  br i1 %longer, label %call, label %sixteen
+sixteen:
+  %at16 = sub i64 %n, 16
+  %from16 = getelementptr i8, ptr %from, i64 %at16
+  %to16 = getelementptr i8, ptr %to, i64 %at16
+  %head16 = load <2 x i64>, ptr %from, align 1
+  %tail16 = load <2 x i64>, ptr %from16, align 1
+  store <2 x i64> %head16, ptr %to, align 1
+  store <2 x i64> %tail16, ptr %to16, align 1
+  ret void
 call:
   call void @llvm.memcpy.p0.p0.i64(ptr %to, ptr %from, i64 %n, i1 false)
   ret void
