@@ -233,15 +233,9 @@ impl FnCx<'_, '_> {
         by: ast::ExprId,
         span: Span,
     ) -> Checked<Vec<StmtKind>> {
+        self.changes_from(held, span)?;
         let mut out = Vec::new();
-        let mut held = held;
-        if self.spot(held).is_none() {
-            let (local, read) = self.lent(held);
-            out.push(self.starts(local, held));
-            held = read;
-        } else {
-            self.changeable(held)?;
-        }
+        let held = self.key_kept(held, &mut out);
         let mut index = self.expr(at)?;
         if !matches!(self.tree[index].kind, ExprKind::Literal(_)) {
             let (local, read) = self.kept(index);

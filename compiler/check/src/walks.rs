@@ -46,7 +46,9 @@ impl FnCx<'_, '_> {
         }
         let value = self.add(ExprKind::Local(from), kind.clone(), span);
         let into = self.held(name, kind.clone(), span, Hold::Ref);
-        let kind = self.kept_in(into, value);
+        let Ok(kind) = self.kept_in(into, value) else {
+            return;
+        };
         self.names.insert(name.clone(), into);
         self.before.push(Stmt { kind, span });
     }

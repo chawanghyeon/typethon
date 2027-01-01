@@ -263,12 +263,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn sorts(&mut self, list: ExprId, call: &ast::Call, span: Span) -> Checked<Vec<StmtKind>> {
         let mut first = Vec::new();
-        let mut list = list;
-        if self.spot(list).is_none() {
-            let (local, read) = self.lent(list);
-            first.push(self.starts(local, list));
-            list = read;
-        }
+        let list = self.key_kept(list, &mut first);
         let turned = self.turned_by(call, span)?;
         let (turner, turns) = self.kept(turned);
         first.push(StmtKind::Set(turner, turned));

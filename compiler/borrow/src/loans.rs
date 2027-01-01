@@ -1,4 +1,4 @@
-use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large, small};
+use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large, small};
 use mir::types::{FuncId, Hold, LocalId, Mode, Program, Type};
 use mir::{
     Block, BlockId, Body, Callee, Effect, End, Inside, Operand, Place, Root, StepKind, Value, of_end,
@@ -17,10 +17,15 @@ pub(crate) struct Loans<'a> {
     pub(crate) program: &'a Program,
     pub(crate) known: &'a Summaries<'a>,
     pub(crate) tasks: &'a Tasks,
+    pub(crate) sources: &'a Sources,
     pub(crate) found: Vec<Diagnostic>,
 }
 
-pub(crate) fn check(body: &Body, program: &Program, (known, tasks): (&Summaries, &Tasks)) -> Vec<Diagnostic> {
+pub(crate) fn check(
+    body: &Body,
+    program: &Program,
+    (known, tasks, sources): (&Summaries, &Tasks, &Sources),
+) -> Vec<Diagnostic> {
     let points = |local: &mir::types::Local| program.classes.points(&local.kind);
     let borrows = |local: &mir::types::Local| program.classes.borrows(&local.kind);
     let calls = |local: &mir::types::Local| program.classes.is_closure(&local.kind);
@@ -28,7 +33,7 @@ pub(crate) fn check(body: &Body, program: &Program, (known, tasks): (&Summaries,
         .locals
         .iter()
         .any(|local| local.hold == Hold::Ref || points(local) || borrows(local) || calls(local));
-    let mut loans = Loans { body, program, known, tasks, found: Vec::new() };
+    let mut loans = Loans { body, program, known, tasks, sources, found: Vec::new() };
     let lives = Lives::new(body, &program.classes);
     let mut starts: Vec<Option<State>> = vec![None; body.blocks.len()];
     starts[0] = Some(State::new());
@@ -437,11 +442,7 @@ impl Loans<'_> {
                     let copied = if given == at.1 {
                         Fix::help(TWO_FIRST)
                     } else {
-                        self.program.copied.fix(
-                            (&of, &shown(self.body, self.program, other)),
-                            given,
-                            "pass a copy",
-                        )
+                        self.program.copied.fix((&of, self.sources.text(given)), given, "pass a copy")
                     };
                     self.found.push(Diagnostic::new(Code::BorrowConflict, at.1, text).with(copied));
                     return;

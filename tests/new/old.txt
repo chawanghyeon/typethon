@@ -1044,12 +1044,15 @@ ui/constants/default_divides_by_zero.py
 ui/constants/default_enum_defined_later.py
 ui/constants/default_names_later_constant.py
 ui/constants/global_alias_changed_in_loop.py
+ui/constants/global_as_field_default.py
+ui/constants/global_changed_in_place.py
 ui/constants/global_default_defined_later.py
 ui/constants/global_of_a_non_value.py
 ui/constants/global_read_before_definition.py
 ui/constants/global_rebound.py
 ui/constants/global_used_before_declared.py
 ui/constants/globals_declared_once.py
+ui/constants/module_global_alias_changed.py
 ui/constants/module_value_undeclared.py
 ui/control/always_true_in_comprehension.py
 ui/control/assert_never_after_tests.py
@@ -1122,6 +1125,7 @@ ui/functions/async_wait_for_extra.py
 ui/functions/awaitable_outside_callable.py
 ui/functions/callable_contracts_broken.py
 ui/functions/checks_before_a_returned_iterator.py
+ui/functions/default_list.py
 ui/functions/default_names_local.py
 ui/functions/default_type.py
 ui/functions/duplicate_parameter.py
@@ -1179,6 +1183,7 @@ ui/functions/result_of_literals_beside_another_error.py
 ui/functions/return_inferred_plain.py
 ui/functions/return_recursion_unsettled.py
 ui/functions/returned_iterator_call.py
+ui/functions/shared_computed_default.py
 ui/functions/task_borrows_module_value.py
 ui/functions/task_changes_what_it_shares.py
 ui/functions/task_shares_closures.py
@@ -1243,6 +1248,7 @@ ui/optionals/union_member_mismatch.py
 ui/optionals/union_narrowing_ended.py
 ui/optionals/union_operand_untested.py
 ui/ownership/append_while_looping.py
+ui/ownership/argument_replaces_receiver.py
 ui/ownership/assign_read_param.py
 ui/ownership/augmented_nonlocal_rebound.py
 ui/ownership/augmented_owner_rebound.py
@@ -1262,6 +1268,7 @@ ui/ownership/del_may_read_an_ended_object.py
 ui/ownership/dict_entry_changed_in_index.py
 ui/ownership/dict_get_borrow_then_store.py
 ui/ownership/field_of_borrowed_items.py
+ui/ownership/finalized_not_copied.py
 ui/ownership/function_value_borrows.py
 ui/ownership/generic_bound_moves.py
 ui/ownership/generic_moves.py

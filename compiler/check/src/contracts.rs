@@ -1,6 +1,8 @@
+use std::collections::BTreeSet;
+
 use types::syntax::Name;
 use types::syntax::diagnostics::{Code, Fix, Span, large};
-use types::{ExprId, ExprKind, LocalId, Mode, Type};
+use types::{ExprId, ExprKind, Hold, LocalId, Mode, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::owning::INOUT;
@@ -8,36 +10,93 @@ use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
     pub(crate) fn changeable(&mut self, place: ExprId) -> Checked<()> {
-        let span = self.tree[place].span;
-        let (mut at, mut seen) = (place, std::collections::BTreeSet::new());
-        loop {
-            if let Some(own) = self.any_changes(at) {
-                at = own;
-                continue;
-            }
-            at = match self.tree[at].kind {
+        self.changes_from(place, self.tree[place].span)
+    }
+
+    pub(crate) fn changes_from(&mut self, place: ExprId, span: Span) -> Checked<()> {
+        let (mut left, mut seen) = (vec![(place, span)], BTreeSet::new());
+        while let Some((at, span)) = left.pop() {
+            match self.tree[at].kind {
                 ExprKind::Field(of, _) => {
                     self.not_frozen(at, of)?;
                     self.not_shared(at, of)?;
-                    of
                 }
-                ExprKind::Member(of) if matches!(self.tree[of].of, types::Type::Lent(_)) => {
+                ExprKind::Member(of) if matches!(self.tree[of].of, Type::Lent(_)) => {
                     return self.changes_lent(of, span);
                 }
-                ExprKind::Member(of) => of,
-                ExprKind::Global(value) => return self.changes_value(value, span),
-                ExprKind::Local(local) => {
-                    let Some(from) = self.origins.get(&local).copied() else {
-                        return self.changes_local(local, span);
-                    };
-                    if !seen.insert(local) {
-                        return Ok(());
-                    }
-                    from
+                ExprKind::Global(value) => self.changes_value(value, span)?,
+                ExprKind::Local(local) if !seen.insert(local) => continue,
+                ExprKind::Local(local) if !self.origins.contains_key(&local) => {
+                    self.changes_local(local, span)?;
                 }
-                _ => return Ok(()),
-            };
+                _ => {}
+            }
+            left.extend(self.given_from(at, span));
         }
+        Ok(())
+    }
+
+    fn given_from(&mut self, at: ExprId, span: Span) -> Vec<(ExprId, Span)> {
+        if let Some(own) = self.any_changes(at) {
+            return vec![(own, span)];
+        }
+        match self.tree[at].kind {
+            ExprKind::Field(of, _) | ExprKind::Member(of) | ExprKind::Block(_, of) => vec![(of, span)],
+            ExprKind::Choice(_, then, other) => vec![(then, span), (other, span)],
+            ExprKind::Call(func, _) | ExprKind::Virtual(func, _) => {
+                let is_own = self.world.func(func).scope.unit == 0;
+                let owners = self.owners_of(at).into_iter();
+                owners.map(|one| (one, if is_own { self.tree[one].span } else { span })).collect()
+            }
+            ExprKind::Local(local) => {
+                let Some(from) = self.origins.get(&local).cloned() else {
+                    return Vec::new();
+                };
+                self.changed.entry(local).or_insert(span);
+                let bound = self.bound_at(local, span);
+                from.into_iter().map(|one| (one, self.given_at(one, bound))).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn bound_at(&self, local: LocalId, span: Span) -> Span {
+        let held = &self.locals[large(local.0)];
+        if held.name.is_empty() || self.scope.unit > 0 {
+            return span;
+        }
+        self.looped_over(span).unwrap_or(held.span)
+    }
+
+    fn given_at(&self, one: ExprId, bound: Span) -> Span {
+        if matches!(self.tree[one].kind, ExprKind::Global(_)) { self.tree[one].span } else { bound }
+    }
+
+    fn owners_of(&self, made: ExprId) -> Vec<ExprId> {
+        let (ExprKind::Call(func, args) | ExprKind::Virtual(func, args)) = &self.tree[made].kind else {
+            return Vec::new();
+        };
+        if self.scope.unit > 0 || !self.world.func(*func).lends {
+            return Vec::new();
+        }
+        let classes = &self.world.classes;
+        let part = self.of(made);
+        let holds = |arg: &ExprId| part.members().iter().any(|one| classes.may_hold(&self.of(*arg), one));
+        args.iter().copied().filter(holds).collect()
+    }
+
+    pub(crate) fn kept_in(&mut self, local: LocalId, made: ExprId) -> Checked<StmtKind> {
+        if self.lends(made) && !self.world.classes.is_shared(&self.tree[made].of) {
+            self.locals[large(local.0)].hold = Hold::Ref;
+        }
+        if self.is_borrowed(local) {
+            self.origins.entry(local).or_default().push(made);
+            if let Some(span) = self.changed.get(&local).copied() {
+                self.changes_from(made, span)?;
+            }
+            return Ok(StmtKind::Refer(local, made));
+        }
+        Ok(StmtKind::Set(local, made))
     }
 
     fn changes_value(&mut self, at: usize, span: Span) -> Checked<()> {
@@ -46,7 +105,15 @@ impl FnCx<'_, '_> {
         if self.globals.contains(&name) || func.scope.unit > 0 || func.decl.is_none() {
             return Ok(());
         }
-        if self.world.is_declared_around(span, &name) {
+        let all = func.span;
+        let is_told = |(one, known): &(Span, Name)| {
+            *known == name
+                && one.file == all.file
+                && *one != span
+                && all.start <= one.start
+                && one.end <= all.end
+        };
+        if self.world.undeclared.iter().any(is_told) || self.world.is_declared_around(span, &name) {
             return Ok(());
         }
         let text = format!("`{}` changes the module value `{name}`", func.name);

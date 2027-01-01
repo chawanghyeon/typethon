@@ -15,7 +15,7 @@ impl FnCx<'_, '_> {
     fn place_told(&self, made: ExprId) -> Option<(Root, Vec<Option<usize>>)> {
         let (of, step) = match &self.tree[made].kind {
             ExprKind::Global(at) => return Some((Root::Global(*at), Vec::new())),
-            ExprKind::Local(local) => match self.origins.get(local) {
+            ExprKind::Local(local) => match self.origins.get(local).and_then(|all| all.first()) {
                 Some(from) if self.locals[large(local.0)].name.is_empty() => return self.place_told(*from),
                 _ => return Some((Root::Local(*local), Vec::new())),
             },

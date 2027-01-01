@@ -1,0 +1,120 @@
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> parameter_changed_through_an_item.py:10:5
+   |
+10 |     rows[0].append(3)
+   |     ^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> parameter_changed_through_an_item.py:14:5
+   |
+14 |     row = rows[0]
+   |     ^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> parameter_changed_through_an_item.py:19:5
+   |
+19 |     rows["a"][0] = 3
+   |     ^^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> parameter_changed_through_an_item.py:23:5
+   |
+23 |     rows[0].xs[0] = 3
+   |     ^^^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `b`
+  --> parameter_changed_through_an_item.py:27:5
+   |
+27 |     b.xs[0] += 3
+   |     ^^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> parameter_changed_through_an_item.py:31:5
+   |
+31 |     rows[0][0][0] = 3
+   |     ^^^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> parameter_changed_through_an_item.py:35:5
+   |
+35 |     rows[0][0] += 3
+   |     ^^^^^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> parameter_changed_through_an_item.py:39:16
+   |
+39 |     for row in rows:
+   |                ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> parameter_changed_through_an_item.py:44:9
+   |
+44 |     del rows[0][0]
+   |         ^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> parameter_changed_through_an_item.py:48:24
+   |
+48 |     rows[0], rows[1] = rows[1], rows[0]
+   |                        ^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> parameter_changed_through_an_item.py:52:5
+   |
+52 |     rows[0][0:1] = [4]
+   |     ^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> parameter_changed_through_an_item.py:60:11
+   |
+60 |     first(rows, 0).append(3)
+   |           ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> parameter_changed_through_an_item.py:64:6
+   |
+64 |     (rows[0] if c else rows[1]).append(3)
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> parameter_changed_through_an_item.py:68:5
+   |
+68 |     rows[0].sort()
+   |     ^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `d`
+  --> parameter_changed_through_an_item.py:72:16
+   |
+72 |     for row in d.values():
+   |                ^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[borrowed-mutation]: cannot change `row`; its items belong to the lists it borrows from
+  --> parameter_changed_through_an_item.py:79:9
+   |
+79 |         row.append(1)
+   |         ^^^
+   = help: collect `copy.deepcopy` of each item into a list of its own
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> parameter_changed_through_an_item.py:83:5
+   |
+83 |     b = rows[0]
+   |     ^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+17 errors

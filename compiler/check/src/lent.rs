@@ -280,7 +280,7 @@ impl FnCx<'_, '_> {
         self.fail_with(Code::BorrowedMutation, span, text, fix)
     }
 
-    fn looped_over(&self, changed: Span) -> Option<Span> {
+    pub(crate) fn looped_over(&self, changed: Span) -> Option<Span> {
         let text = self.world.input.sources.text(changed);
         let name = text.split(|one: char| !one.is_alphanumeric() && one != '_').next()?;
         let mut found = None;
@@ -323,7 +323,7 @@ impl FnCx<'_, '_> {
 
     fn owner_of(&self, made: ExprId) -> Option<LocalId> {
         match &self.tree[made].kind {
-            ExprKind::Local(local) => match self.origins.get(local) {
+            ExprKind::Local(local) => match self.origins.get(local).and_then(|all| all.first()) {
                 Some(from) if self.locals[large(local.0)].name.is_empty() => self.owner_of(*from),
                 _ => Some(*local),
             },

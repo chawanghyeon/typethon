@@ -196,6 +196,7 @@ pub struct Program {
 pub struct Copied {
     pub home: Name,
     pub plain: BTreeSet<ClassId>,
+    pub ending: BTreeSet<ClassId>,
     pub import: Option<Edit>,
 }
 
@@ -208,7 +209,19 @@ impl Copied {
         }
     }
 
+    pub fn ends(&self, of: &Type) -> bool {
+        match of {
+            Type::Tuple(all) | Type::Union(all) => all.iter().any(|one| self.ends(one)),
+            _ => of.class().is_some_and(|class| self.ending.contains(&class)),
+        }
+    }
+
     pub fn fix(&self, (of, text): (&Type, &str), span: Span, verb: &str) -> Fix {
+        if self.ends(of) {
+            return Fix::help(
+                "hand it over where it is used last, as a copy would run its `__del__` once more",
+            );
+        }
         let copied = self.text(of, text);
         let import = self.import.clone().filter(|_| copied.starts_with(&*self.home));
         let edits = [Edit { span, text: copied.clone() }].into_iter().chain(import).collect();

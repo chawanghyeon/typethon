@@ -25,7 +25,7 @@ pub fn check(bodies: &[Body], program: &Program, sources: &Sources) -> (Ends, Ve
     for body in bodies {
         let wrong = assigned::check(body, program, sources);
         if wrong.is_empty() {
-            found.extend(loans::check(body, program, (&known, &tasks)));
+            found.extend(loans::check(body, program, (&known, &tasks, sources)));
         }
         found.extend(wrong);
         found.extend(tested::check(body, program, &known));

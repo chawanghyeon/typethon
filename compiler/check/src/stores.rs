@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Applies, Code, Fix, Span, large};
 use types::syntax::{self as ast, Binary, ExprKind as AstKind, Name, StmtKind as Ast};
-use types::{ExprId, ExprKind, Hold, LocalId, StmtKind, Type};
+use types::{ExprId, ExprKind, LocalId, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::kinds::{annotated, iterator};
@@ -253,7 +253,7 @@ impl<'a> FnCx<'_, 'a> {
             self.replaced_whole(name, &self.of(place), self.exprs[target].span)?;
             return Ok(vec![StmtKind::Store(place, made)]);
         }
-        Ok(vec![self.kept_in(local, made)])
+        Ok(vec![self.kept_in(local, made)?])
     }
 
     fn set_item(
@@ -278,7 +278,7 @@ impl<'a> FnCx<'_, 'a> {
         let Some(func) = func else {
             return self.no_item_set(&kind, self.exprs[target].span, span);
         };
-        self.changeable(made)?;
+        self.changes_from(made, self.exprs[target].span)?;
         self.takes_no_items(made, ("__setitem__", types::Mode::Change))?;
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
         let [_, key, item] = params.as_slice() else {
@@ -305,16 +305,6 @@ impl<'a> FnCx<'_, 'a> {
         runs
     }
 
-    pub(crate) fn kept_in(&mut self, local: LocalId, made: ExprId) -> StmtKind {
-        if self.lends(made) && !self.world.classes.is_shared(&self.tree[made].of) {
-            self.locals[large(local.0)].hold = Hold::Ref;
-        }
-        if self.is_borrowed(local) {
-            self.origins.entry(local).or_insert(made);
-        }
-        if self.is_borrowed(local) { StmtKind::Refer(local, made) } else { StmtKind::Set(local, made) }
-    }
-
     fn spread(&mut self, targets: &[ast::ExprId], given: &Given) -> Checked<Vec<StmtKind>> {
         let of = self.of(given.made);
         let span = self.exprs[given.written].span;
@@ -331,7 +321,7 @@ impl<'a> FnCx<'_, 'a> {
         };
         if made.is_empty() {
             let (local, read) = self.kept(given.made);
-            out.push(self.kept_in(local, given.made));
+            out.push(self.kept_in(local, given.made)?);
             parts = self.fields_of(read, &all, span);
         }
         for one in made {
@@ -340,7 +330,7 @@ impl<'a> FnCx<'_, 'a> {
                 _ => one,
             };
             let (local, read) = self.kept(one);
-            out.push(self.kept_in(local, one));
+            out.push(self.kept_in(local, one)?);
             parts.push(read);
         }
         for (target, made) in targets.iter().zip(parts) {
@@ -447,7 +437,7 @@ impl<'a> FnCx<'_, 'a> {
         if let Some(made) = self.fitted(made, &kind) {
             let place = self.add(ExprKind::Local(local), kind, self.exprs[target].span);
             self.now_holds(place, made);
-            return Ok(vec![self.kept_in(local, made)]);
+            return Ok(vec![self.kept_in(local, made)?]);
         }
         let got = self.of(made);
         if let Some(failed) = self.not_a_part(&self.told_of(made), &kind, self.exprs[written].span) {

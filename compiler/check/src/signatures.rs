@@ -96,6 +96,8 @@ pub(crate) fn collect(world: &mut World, id: FuncId) {
     let builds = changes_own(func, exprs, decl);
     let is_leaving = is_method && is_exit(&decl.name);
     let result = decl.result.map(|id| kinds::result(world, &scope, id));
+    let lends = matches!(&result, Some(Ok((true, of))) if !gives_value(world, scope.unit, of));
+    world.func_mut(id).lends = lends;
     let mut params = Vec::new();
     for (index, param) in decl.params.iter().enumerate() {
         if let (0, Some(own)) = (index, &own) {
@@ -110,10 +112,8 @@ pub(crate) fn collect(world: &mut World, id: FuncId) {
         params.push(is_new.and_then(|()| parameter(world, &scope, (id, index), param)));
     }
     params.extend(own.iter().filter(|_| makes).flat_map(|own| told_params(world, id, own)).map(Ok));
-    let lends = matches!(&result, Some(Ok((true, of))) if !gives_value(world, scope.unit, of));
     let func = world.func_mut(id);
     func.params = params.into_iter().collect::<Checked<Vec<ParamType>>>().ok();
-    func.lends = lends;
     func.result = result.map(|r| r.map_or(Type::Unknown, |(_, kind)| kind));
     if makes {
         func.result = own;
@@ -248,7 +248,36 @@ fn parameter(
     {
         mismatch(world, scope.unit, id, (&param.name, &kind, &literal_type(value)));
     }
+    made_once(world, (scope.unit, at.0), param.default.filter(|_| is_made(&default)), (mode, &kind))?;
     Ok(ParamType { name: param.name.clone(), kind, mode, passing: param.passing, default })
+}
+
+fn is_made(default: &Option<Start>) -> bool {
+    matches!(default, Some(Start::Value(_)))
+}
+
+fn made_once(
+    world: &mut World,
+    (unit, func): (usize, FuncId),
+    id: Option<ast::ExprId>,
+    (mode, kind): (Mode, &Type),
+) -> Checked<()> {
+    let does = match mode {
+        Mode::Keep => "keeps",
+        _ if world.func(func).lends => "lends",
+        _ => return Ok(()),
+    };
+    let Some(id) = id.filter(|_| unit == 0 && !world.classes.is_shared(kind)) else {
+        return Ok(());
+    };
+    let text = format!(
+        "CPython makes this value once and every call shares it, so a function that {does} it has no such default"
+    );
+    let fix = Fix::help(
+        "take the value from each caller, or `None` as the default and make the value in the function",
+    );
+    world.error_with(Code::InvalidConstant, world.units[unit].module.exprs[id].span, text, fix);
+    Err(Failed)
 }
 
 fn in_class(exprs: &ast::Exprs, body: &[ast::Stmt], (name, before): (&str, u32)) -> Option<Literal> {

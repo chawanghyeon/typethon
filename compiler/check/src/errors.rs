@@ -63,7 +63,12 @@ impl<'a> FnCx<'_, 'a> {
         {
             let shown = self.world.text(self.scope.unit, what);
             let text = format!("`raise` takes the exception, and `{shown}` stays in its owner; raise a copy");
-            let help = self.world.copied().fix((&of, shown), self.exprs[what].span, "raise");
+            let copied = self.world.copied();
+            let help = if copied.ends(&of) {
+                Fix::help("raise a new exception with the same text")
+            } else {
+                copied.fix((&of, shown), self.exprs[what].span, "raise")
+            };
             return self.fail_with(Code::MoveOutOfBorrow, self.exprs[what].span, text, help);
         }
         let cause = cause.map(|cause| self.cause_at(cause, span)).transpose()?;

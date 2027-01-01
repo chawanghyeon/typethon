@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Span, large};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, Passing};
 use types::{ClassId, ExprId, ExprKind, Field, StmtKind, Type};
 
@@ -258,7 +258,23 @@ impl FnCx<'_, '_> {
             Ast::Name(name) => self.earlier_value(class, value, name),
             _ => None,
         };
-        self.expected(earlier.unwrap_or(value), Some(wanted))
+        let made = self.expected(earlier.unwrap_or(value), Some(wanted))?;
+        let of = self.of(made);
+        if self.scope.unit > 0 || self.world.classes.is_shared(&of) {
+            return Ok(made);
+        }
+        let span = self.exprs[value].span;
+        let shown = self.world.input.sources.text(span).to_owned();
+        let new = match self.exprs[value].kind {
+            Ast::Name(_) => format!("{shown}.copy()"),
+            _ => shown.clone(),
+        };
+        let owner = self.world.classes[class].name.clone();
+        let text = format!(
+            "every `{owner}` would share the one `{shown}`, and CPython rejects a list, dict or set here"
+        );
+        let fix = Fix::help(format!("write `field(default_factory=lambda: {new})`"));
+        self.fail_with(Code::InvalidConstant, span, text, fix)
     }
 
     fn earlier_value(&self, class: ClassId, value: ast::ExprId, name: &Name) -> Option<ast::ExprId> {

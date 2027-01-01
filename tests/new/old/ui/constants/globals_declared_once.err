@@ -9,7 +9,7 @@ error[readonly-global]: `two` changes the module value `TABLE`
   --> globals_declared_once.py:10:5
    |
 10 |     TABLE[name] = 1
-   |     ^^^^^
+   |     ^^^^^^^^^^^
    = help: declare `global LOG, TABLE` in it (safe fix)
 
 error[readonly-global]: `beside_another` changes the module value `LOG`
@@ -23,7 +23,7 @@ error[readonly-global]: `beside_another` changes the module value `TABLE`
   --> globals_declared_once.py:17:5
    |
 17 |     TABLE[name] = COUNT
-   |     ^^^^^
+   |     ^^^^^^^^^^^
    = help: declare `global LOG, TABLE` in it (safe fix)
 
 error[readonly-global]: `below_a_statement` changes the module value `SEEN`

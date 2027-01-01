@@ -1,6 +1,6 @@
-use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal};
-use types::{ExprId, ExprKind, FuncId, Hold, LocalId, Stmt, StmtKind, Type};
+use types::{ExprId, ExprKind, FuncId, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
@@ -82,8 +82,9 @@ impl Source {
 }
 
 impl FnCx<'_, '_> {
-    pub(crate) fn starts(&self, local: LocalId, value: ExprId) -> StmtKind {
-        if self.locals[large(local.0)].hold == Hold::Ref {
+    pub(crate) fn starts(&mut self, local: LocalId, value: ExprId) -> StmtKind {
+        if self.is_borrowed(local) {
+            self.origins.entry(local).or_default().push(value);
             StmtKind::Refer(local, value)
         } else {
             StmtKind::Set(local, value)

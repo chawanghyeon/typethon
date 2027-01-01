@@ -1,7 +1,7 @@
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large, small};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, StmtKind as Written};
 
-use types::{ClassId, Copied};
+use types::{ClassId, Copied, Type};
 
 use crate::world::World;
 
@@ -70,11 +70,21 @@ impl World<'_> {
                 && matches!(&*decl.decl.name, "list" | "dict" | "set")
                 && info.args.iter().all(|arg| self.classes.is_shared(arg))
         };
+        let is_ending = |one: &Type| {
+            let class = one.class().map(|class| &self.class_decls[self.infos[large(class.0)].decl]);
+            class.is_some_and(|class| class.unit == 0 && class.method("__del__").is_some())
+        };
+        let ends = |class: &ClassId| {
+            let of = Type::Class(*class, self.classes[*class].name.clone());
+            self.classes.reaches(vec![of], is_ending)
+        };
+        let all = || (0..self.infos.len()).map(|at| ClassId(small(at)));
         let imports = |line: &str| self.import_edit(0, line);
         let home = (self.input.home_of)("deepcopy").unwrap_or_default();
         let is_there = self.units[0].found.bound(&home).is_some();
         Copied {
-            plain: (0..self.infos.len()).map(|at| ClassId(small(at))).filter(is_plain).collect(),
+            plain: all().filter(is_plain).collect(),
+            ending: all().filter(ends).collect(),
             import: imports(&format!("import {home}")).filter(|_| !is_there),
             home,
         }
