@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Edit, Fix, Span};
+use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, Binary, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
@@ -202,13 +202,7 @@ impl FnCx<'_, '_> {
     fn no_start(&mut self, of: &Type, call: &ast::Call, span: Span) -> Checked<ExprId> {
         let text =
             format!("a {of} sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items");
-        let Some(items) = call.args.first().map(|id| self.exprs[*id].span) else { return Err(Failed) };
-        let edits = if items.end == span.end {
-            let close = Edit { span: items.at_end(), text: ", 0.0)".to_owned() };
-            vec![Edit { span: items.at_start(), text: "(".to_owned() }, close]
-        } else {
-            vec![Edit { span: items.at_end(), text: ", 0.0".to_owned() }]
-        };
+        let edits = self.given_last(call, span, "0.0");
         let fix = Fix::unsafe_one("give the start: `0.0`", edits);
         self.fail_with(Code::InvalidArgumentType, span, text, fix)
     }
@@ -218,6 +212,7 @@ impl FnCx<'_, '_> {
         let item = step.only()?;
         let item = self.counts(item);
         let of = self.of(item);
+        self.must_add(&of, items, span)?;
         let start = match call.args.get(1).copied().or(word(call, "start")) {
             Some(start) => self.expr(start)?,
             None if self.needs_start(&of) => return self.no_start(&of, call, span),
@@ -287,9 +282,12 @@ impl FnCx<'_, '_> {
     ) -> Checked<Vec<StmtKind>> {
         let key = word(call, "key").filter(|key| !self.is_none(*key));
         let Some(key) = key else {
+            let is_method = matches!(self.exprs[call.callee].kind, Ast::Attribute(..));
+            self.must_order(list, (if is_method { "sort" } else { "sorted" }, call), span)?;
             return Ok(vec![StmtKind::Expr(self.asked_of(list, "sort", vec![turned], span)?)]);
         };
         let (mut body, keys) = self.keys_of(list, key, span)?;
+        self.must_order_keys(keys, key)?;
         let order = self.asked_of(keys, "sorted_order", vec![turned], span)?;
         body.push(StmtKind::Expr(self.asked_of(list, "arrange", vec![order], span)?));
         Ok(body)
@@ -394,7 +392,8 @@ impl FnCx<'_, '_> {
                 self.listed(Many::List, &rows, None, span)?
             }
         };
-        self.best_in(list, name, (key, other), span)
+        let at = call.args.first().map_or(span, |items| self.told_at(*items, span));
+        self.best_in(list, name, (key, other), if key.is_none() { at } else { span })
     }
 
     pub(crate) fn best_in(
@@ -410,9 +409,13 @@ impl FnCx<'_, '_> {
             Some(key) => {
                 let (more, keys) = self.keys_of(read, key, span)?;
                 body.extend(more);
+                self.must_order_keys(keys, key)?;
                 keys
             }
-            None => read,
+            None => {
+                self.must_have_best(read, name, span)?;
+                read
+            }
         };
         let largest = self.add(ExprKind::Literal(Literal::Bool(name == "max")), Type::Bool, span);
         let at = self.asked_of(keys, "best_at", vec![largest], span)?;

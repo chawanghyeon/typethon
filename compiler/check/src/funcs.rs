@@ -74,6 +74,7 @@ pub(crate) struct Func<'a> {
     pub(crate) is_vague: bool,
     pub(crate) adapts: Option<Adapt>,
     pub(crate) loads: Vec<Name>,
+    pub(crate) asked: Option<Span>,
 }
 
 impl<'a> Func<'a> {
@@ -100,6 +101,7 @@ impl<'a> Func<'a> {
             is_vague: false,
             adapts: None,
             loads: Vec::new(),
+            asked: None,
         }
     }
 
@@ -179,6 +181,7 @@ impl<'a> World<'a> {
 
     pub(crate) fn push(&mut self, key: Key, mut func: Func<'a>) -> FuncId {
         let id = FuncId(small(self.funcs.len()));
+        func.asked = self.asking;
         func.symbol = Name::from(format!("{}.{}", func.name, id.0));
         self.made.insert(key, id);
         self.funcs.push(func);
@@ -306,16 +309,35 @@ impl<'a> World<'a> {
             return;
         }
         func.state = State::Running;
+        let asked = func.asked.filter(|_| func.scope.unit > 0);
+        let asking = std::mem::replace(&mut self.asking, asked);
         let before = self.errors.len();
         if !self.is_raw(id)
             && let Some(done) = FnCx::checked(self, id)
         {
             self.done.push(done);
         }
+        self.asking = asking;
+        if let Some(asked) = asked {
+            self.told_where_asked(before, asked);
+        }
         if self.func(id).around.is_empty() {
             self.last(before);
         }
         self.func_mut(id).state = State::Done;
+    }
+
+    fn told_where_asked(&mut self, before: usize, asked: Span) {
+        let found = self.errors.split_off(before);
+        let inside = found.iter().position(|error| error.span.file > 0);
+        for (at, mut error) in found.into_iter().enumerate() {
+            if error.span.file > 0 {
+                (error.span, error.fix) = (asked, error.fix.filter(|fix| fix.edits.is_empty()));
+            }
+            if error.span != asked || inside == Some(at) {
+                self.errors.push(error);
+            }
+        }
     }
 
     pub(crate) fn is_raw(&self, id: FuncId) -> bool {

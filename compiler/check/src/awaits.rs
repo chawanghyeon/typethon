@@ -247,6 +247,13 @@ impl FnCx<'_, '_> {
         }
         let span = self.tree[made].span;
         let shown = self.world.input.sources.text(span).to_owned();
+        if let (ExprKind::Call(func, _), true) =
+            (&self.tree[made].kind, self.world.func(self.id).decl.is_none())
+            && shown == "main()"
+        {
+            let text = "`main` is `async def`, so the guard runs `asyncio.run(main())`";
+            return self.fail(Code::InvalidEntryPoint, self.world.func(*func).span, text);
+        }
         let text = format!("`{shown}` makes a coroutine that nothing awaits");
         let help = format!("await it here, `await {shown}`, or start it as a task");
         self.fail_with(Code::InvalidAsync, span, text, Fix::help(help))

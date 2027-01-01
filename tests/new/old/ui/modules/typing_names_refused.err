@@ -1,0 +1,13 @@
+error[unresolved-import]: typethon has no `collections.abc.Collection`: write the `list[T]`, `set[T]` or `dict[K, V]` the function takes; typethon has no `collections.abc.Hashable`: write the type the key has
+ --> typing_names_refused.py:1:1
+  |
+1 | from collections.abc import Collection, Hashable
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-import]: typethon has no `typing.cast`: `cast` claims an unchecked type; write `x: T = value`, which checks it, or test `isinstance`; typethon has no `typing.overload`: write one function with a union parameter, or one function for each signature
+ --> typing_names_refused.py:2:1
+  |
+2 | from typing import cast, overload
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

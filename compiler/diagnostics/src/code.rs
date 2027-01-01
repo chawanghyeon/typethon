@@ -15,6 +15,7 @@ pub enum Code {
     InvalidCall,
     InvalidClassDefinition,
     InvalidConstant,
+    InvalidCopy,
     InvalidEntryPoint,
     InvalidExcept,
     InvalidExport,

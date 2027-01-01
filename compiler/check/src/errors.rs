@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span, large, small};
 use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name};
 use types::{ClassId, ExprId, ExprKind, FuncId, Handler, LocalId, Mode, Stmt, StmtKind, Type};
 
@@ -93,6 +93,16 @@ impl<'a> FnCx<'_, 'a> {
 
     fn error_at(&mut self, id: ast::ExprId, span: Span) -> Checked<ExprId> {
         let Some(decl) = self.class_at(id) else {
+            let named = match &self.exprs[id].kind {
+                AstKind::Call(call) => call.callee,
+                _ => id,
+            };
+            if let AstKind::Name(name) = &self.exprs[named].kind
+                && self.is_unheard(name)
+            {
+                let span = self.exprs[named].span;
+                return if self.world.absent(name, span) { Err(Failed) } else { self.no_error(name, span) };
+            }
             return self.expr(id);
         };
         let none = ast::Call { callee: id, args: Vec::new(), keywords: Vec::new() };
@@ -156,9 +166,12 @@ impl<'a> FnCx<'_, 'a> {
 
     pub(crate) fn classes_caught(&mut self, handler: &ast::Handler) -> Checked<Vec<ClassId>> {
         let Some(class) = handler.class else {
-            let text = "a bare `except:` also catches Ctrl-C; name what it catches";
-            let fix = Fix::help("write `except BaseException:`, which means the same");
-            return self.fail_with(Code::UnsupportedSyntax, handler.span, text, fix);
+            let text = "a bare `except:` names no exception";
+            let help = "write `except BaseException:`, which catches the same; `except Exception:` catches no exit or Ctrl-C";
+            let end = handler.span.start + small("except".len());
+            let edit =
+                Edit { span: Span { start: end, end, ..handler.span }, text: " BaseException".to_owned() };
+            return self.fail_with(Code::InvalidExcept, handler.span, text, Fix::safe(help, vec![edit]));
         };
         let whole = self.second_name(class).unwrap_or(class);
         if let AstKind::Tuple(all) = &self.exprs[whole].kind {
@@ -244,7 +257,7 @@ impl<'a> FnCx<'_, 'a> {
         if let AstKind::Name(name) = &self.exprs[id].kind
             && self.world.bound(self.scope.unit, name).is_none()
         {
-            return self.unknown_name(name, span).map(|_| ClassId(0));
+            return if self.world.absent(name, span) { Err(Failed) } else { self.no_error(name, span) };
         }
         self.fail(Code::InvalidExcept, span, NOT_CLASSES)
     }

@@ -1,5 +1,6 @@
 use types::syntax::diagnostics::{Code, Edit, Fix, Span};
 use types::syntax::{self as ast, ExprKind, Literal, Name, Stmt, StmtKind};
+use types::{FuncId, Type};
 
 use crate::ahead::path_to;
 use crate::flow::each_expr;
@@ -54,6 +55,16 @@ impl<'a> World<'a> {
         }
     }
 
+    pub(crate) fn none_at_end(&self, id: FuncId, result: &Type) -> Option<Fix> {
+        let func = self.func(id);
+        let body = &func.decl.filter(|_| func.scope.unit == 0)?.body;
+        let sources = self.input.sources;
+        let (first, last) = body.first().zip(body.last())?;
+        let indent = sources.indent(first.span).filter(|_| result.members().contains(&Type::None))?;
+        let edit = Edit { span: sources.line_end(last.span), text: format!("\n{indent}return None") };
+        Some(Fix::safe("write `return None` as its last line", vec![edit]))
+    }
+
     fn global_fix(&self, function: &ast::Function, names: &[&Name]) -> Fix {
         let (exprs, sources) = (&self.units[0].module.exprs, self.input.sources);
         let all = names.iter().map(|name| name.to_string()).collect::<Vec<_>>().join(", ");
@@ -73,8 +84,9 @@ impl<'a> World<'a> {
         let edit = match listed.filter(|at| !is_read(*at)) {
             Some(at) => Some(Edit { span: function.body[at].span.at_end(), text: format!(", {all}") }),
             None => function.body.iter().find(|stmt| !is_text(stmt)).map(|first| {
-                let indent = sources.indent(first.span).unwrap_or("");
-                Edit { span: first.span.at_start(), text: format!("global {all}\n{indent}") }
+                let after =
+                    sources.indent(first.span).map_or("; ".to_owned(), |indent| format!("\n{indent}"));
+                Edit { span: first.span.at_start(), text: format!("global {all}{after}") }
             }),
         };
         edit.map_or_else(|| Fix::help(title.clone()), |edit| Fix::safe(title.clone(), vec![edit]))

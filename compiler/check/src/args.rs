@@ -358,6 +358,10 @@ impl FnCx<'_, '_> {
                 return self.may_be_none(&format!("give it to `{name}`"), value, self.exprs[at.1].span);
             }
         }
+        let is_untold = param.kind.is_unknown() || self.is_open_type(&param.kind);
+        if is_untold && !self.world.errors.is_empty() {
+            return Err(Failed);
+        }
         let told = self.told_of(value);
         if let Some(failed) = self.not_a_part(&told, &param.kind, self.exprs[at.1].span) {
             return Err(failed);
@@ -387,8 +391,11 @@ impl FnCx<'_, '_> {
         let mut written: Written = call.args.iter().enumerate().map(place).collect();
         for keyword in &call.keywords {
             let at = self.keyword(name, params, keyword)?;
-            if Some(at) != named && written.iter().any(|(taken, _)| *taken == at) {
-                let text = format!("`{name}` got two values for `{}`", params[at].0);
+            let earlier = call.keywords.iter().take_while(|one| !std::ptr::eq(*one, keyword));
+            let is_again = earlier.filter(|one| one.name.is_some()).any(|one| one.name == keyword.name);
+            if is_again || (Some(at) != named && written.iter().any(|(taken, _)| *taken == at)) {
+                let word = keyword.name.as_ref().unwrap_or(&params[at].0);
+                let text = format!("`{name}` got two values for `{word}`");
                 return self.fail(Code::InvalidArguments, self.exprs[keyword.value].span, text);
             }
             written.push((at, keyword.value));

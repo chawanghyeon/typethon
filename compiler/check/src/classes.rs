@@ -224,8 +224,8 @@ impl<'a> World<'a> {
                 && let ExprKind::Name(name) = &exprs[*target].kind
                 && (is_data || value.is_none())
                 && !self.is_shared_value(scope.unit, *annotation)
-                && let Ok(kind) = self.field_kind(scope, *annotation)
             {
+                let kind = self.field_kind(scope, *annotation).unwrap_or(Type::Unknown);
                 rest |= matches!(kind, Type::None) && &**name == "_";
                 if &**name == "_" {
                     continue;

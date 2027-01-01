@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use types::syntax::diagnostics::{Code, Fix, Span, large, small};
+use types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large, small};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ExprId, ExprKind, FuncId, Function, Hold, Local, LocalId, Mode, Stmt, StmtKind, Tree, Type};
 
@@ -388,8 +388,9 @@ impl<'w, 'a> FnCx<'w, 'a> {
         let result = answers.unwrap_or(known);
         if ends && !is_done && !matches!(result, Type::None | Type::Unknown) {
             let text = format!("`{}` can reach its end without returning a value", func.name);
-            let span = func.span;
-            self.world.error(Code::InvalidReturnType, span, text);
+            let mut found = Diagnostic::new(Code::InvalidReturnType, func.span, text);
+            found.fix = self.world.none_at_end(self.id, &result);
+            self.world.errors.push(found);
         }
         result
     }

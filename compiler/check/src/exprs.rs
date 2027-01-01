@@ -14,9 +14,17 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn expr(&mut self, id: ast::ExprId) -> Checked<ExprId> {
-        let exprs = self.exprs;
-        let expr = &exprs[id];
-        let span = expr.span;
+        let span = self.exprs[id].span;
+        let asking = self.world.asking;
+        if self.scope.unit == 0 && span.file == 0 {
+            self.world.asking = Some(span);
+        }
+        let made = self.expr_asked(id, span);
+        self.world.asking = asking;
+        made
+    }
+
+    fn expr_asked(&mut self, id: ast::ExprId, span: Span) -> Checked<ExprId> {
         let wanted = self.wanted.take();
         let wanted = self.any_shape(id, wanted);
         let lends = std::mem::take(&mut self.lends_value);
@@ -36,7 +44,7 @@ impl FnCx<'_, '_> {
         let span = expr.span;
         match &expr.kind {
             Ast::Literal(value) => self.literal(value, span),
-            Ast::Lambda(_) => self.lambda_alone(id, span),
+            Ast::Lambda(_) => self.lambda_alone(id, wanted, span),
             Ast::Name(name) => self.name_read(id, name, span),
             Ast::Unary(op, of) => self.unary(*op, *of, span),
             Ast::And(values) | Ast::Or(values) => {

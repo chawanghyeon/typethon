@@ -83,6 +83,7 @@ impl FnCx<'_, '_> {
                     None => self.unsupported(&format!("`{name}`"), span),
                 }
             }
+            _ if self.world.is_lacked(self.scope.unit, name) => Err(Failed),
             _ => self.unsupported(&format!("`{name}`"), span),
         }
     }
@@ -246,11 +247,7 @@ impl FnCx<'_, '_> {
         let is_mixed = !is_same && self.reads_mixed;
         self.reads_mixed = false;
         if is_mixed {
-            let shown: Vec<String> = args.iter().map(ToString::to_string).collect();
-            let runner = self.world.text(self.scope.unit, call.callee);
-            let text = format!("`{runner}` of {} gives a list of mixed types in CPython", shown.join(", "));
-            let help = Fix::help("unpack the results, as in `a, b = await asyncio.gather(f(), g())`");
-            return self.fail_with(Code::InvalidAsync, span, text, help);
+            return self.no_mixed_results(call.callee, &args, span);
         }
         let id = if is_same {
             self.world.instance(unit, base, args[..1].to_vec())?
@@ -311,7 +308,8 @@ impl FnCx<'_, '_> {
     }
 
     fn no_missing(&mut self, class: ClassId, span: Span) -> Checked<()> {
-        if self.world.refused.contains(&self.world.infos[large(class.0)].decl) {
+        let decl = self.world.infos[large(class.0)].decl;
+        if self.world.refused.contains(&decl) || self.world.loose.contains_key(&decl) {
             return Err(Failed);
         }
         if self.world.classes[class].is_protocol {
@@ -415,8 +413,9 @@ impl FnCx<'_, '_> {
             return self.invoke(func, Sent { own: None, call, made }, span);
         }
         let Some((own, rest)) = call.args.split_first() else {
-            let text = format!("`{name}` is missing argument `self`");
-            return self.fail(Code::InvalidArguments, span, text);
+            let callee = call.callee;
+            let written = self.world.text(self.scope.unit, callee).to_owned();
+            return self.no_receiver(&written, self.exprs[callee].span);
         };
         let own = self.expr(*own)?;
         let of = self.of(own);

@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Span};
+use types::syntax::diagnostics::Span;
 use types::syntax::{Piece, Shown};
 use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
@@ -124,6 +124,6 @@ impl FnCx<'_, '_> {
         if matches!(of, Type::Int | Type::Float | Type::Bool | Type::Str) {
             return self.library(&format!("format_{of}"), vec![maker, value, text], span);
         }
-        self.fail(Code::UnsupportedOperator, span, format!("{of} takes no format spec"))
+        self.no_format(&of, span)
     }
 }

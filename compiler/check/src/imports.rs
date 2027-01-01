@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
-use types::syntax::diagnostics::{Code, Fix, Span};
-use types::syntax::{Import, Name, StmtKind as Written};
+use resolve::Bound;
+use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span};
+use types::syntax::{ExprId, ExprKind as Ast, Import, ImportName, Name, StmtKind as Written};
 
 use crate::absent::{HOMES, names_of};
 use crate::flow::each_stmt;
@@ -91,6 +92,14 @@ const LACKING: [(&str, &str); 13] = [
     ("select", "give a socket a deadline with `settimeout`, or wait for several at once with `asyncio`"),
 ];
 
+const MOVED: &str = "collections.abc";
+
+type Told = (Code, String, Option<Fix>);
+
+fn older(name: &str) -> String {
+    format!("`typing.{name}` is deprecated since Python 3.9 (PEP 585)")
+}
+
 fn found_in<T: Copy>(table: &[(&str, T)], name: &str) -> Option<T> {
     table.iter().find(|(known, _)| *known == name).map(|(_, what)| *what)
 }
@@ -136,50 +145,90 @@ impl World<'_> {
         }
     }
 
-    fn told_name(&mut self, module: &str, (name, names): (&Name, &BTreeSet<Name>), span: Span) {
-        if let (Some(builtin), "typing") = (found_in(&OLDER, name), module) {
-            let text = format!("`typing.{name}` is deprecated since Python 3.9 (PEP 585)");
-            let brackets = if builtin == "str" { "" } else { "[...]" };
-            let help = Fix::help(format!("write `{builtin}{brackets}`"));
-            return self.error_with(Code::DeprecatedAlias, span, text, help);
+    fn moved_name(&self, module: &str, name: &Name) -> Option<(String, Option<&'static str>)> {
+        if module != "typing" {
+            return None;
         }
+        if let Some(builtin) = found_in(&OLDER, name) {
+            let brackets = if builtin == "str" { "" } else { "[...]" };
+            return Some((format!("{builtin}{brackets}"), Some(builtin)));
+        }
+        let is_moved = self.offers(MOVED).is_some_and(|names| names.contains(name));
+        is_moved.then(|| (format!("from {MOVED} import {name}"), None))
+    }
+
+    fn told_name(&self, module: &str, (name, names): (&Name, &BTreeSet<Name>)) -> Told {
         if let Some(text) = self.told_lack(module, name) {
-            return self.error(Code::UnresolvedImport, span, text);
+            return (Code::UnresolvedImport, text, None);
         }
         if let Some(own) = self.own_home(module, name) {
             let text = format!("`{name}` is a name of `{own}`, not of `{module}`");
             let fix = Fix::safe(format!("write `from {own} import {name}`"), Vec::new());
-            return self.error_with(Code::UnresolvedImport, span, text, fix);
-        }
-        let home = "collections.abc";
-        if module == "typing" && self.offers(home).is_some_and(|names| names.contains(name)) {
-            let text = format!("`typing.{name}` is deprecated since Python 3.9 (PEP 585)");
-            let help = Fix::help(format!("write `from {home} import {name}`"));
-            return self.error_with(Code::DeprecatedAlias, span, text, help);
+            return (Code::UnresolvedImport, text, Some(fix));
         }
         let is_shown = |name: &&Name| !HIDDEN.contains(&&***name);
         let listed: Vec<String> = names.iter().filter(is_shown).map(|name| format!("`{name}`")).collect();
         let text = format!("typethon has no `{module}.{name}`; `{module}` provides {}", listed.join(", "));
-        self.error(Code::UnresolvedImport, span, text);
+        (Code::UnresolvedImport, text, None)
+    }
+
+    fn told_moved(&mut self, module: &str, import: &Import, span: Span) {
+        let mut moved = Vec::new();
+        for one in &import.names {
+            moved.extend(self.moved_name(module, &one.name).map(|(shown, builtin)| (one, shown, builtin)));
+        }
+        let Some((fix, (first, ..))) = self.renamed_names((import, span), &moved).zip(moved.first()) else {
+            return;
+        };
+        let text = older(&first.name);
+        self.lacked.extend(moved.iter().map(|(one, ..)| one.bound.as_ref().unwrap_or(&one.name).clone()));
+        self.error_with(Code::DeprecatedAlias, span, text, fix);
+    }
+
+    pub(crate) fn older_member(&mut self, unit: usize, id: ExprId) -> bool {
+        let expr = &self.units[unit].module.exprs[id];
+        let Ast::Attribute(home, name) = &expr.kind else { return false };
+        let home = self.units[unit].module.exprs[*home].name();
+        let bound = home.and_then(|home| self.units[unit].found.bound(home));
+        let Some(Bound::Module(module)) = bound else { return false };
+        let Some((shown, builtin)) = self.moved_name(module, name) else { return false };
+        let mut edits = vec![Edit { span: expr.span, text: builtin.unwrap_or(name).to_owned() }];
+        edits.extend(self.import_edit(unit, &shown).filter(|_| builtin.is_none()));
+        let fix = Fix::safe(format!("write `{shown}`"), edits);
+        self.error_with(Code::DeprecatedAlias, expr.span, older(name), fix);
+        true
     }
 
     fn told_import(&mut self, import: &Import, span: Span) {
         let Some(module) = &import.from else {
             for one in &import.names {
                 if self.offers(&one.name).is_none() {
+                    self.lacked.insert(one.bound.clone().unwrap_or_else(|| one.name.clone()));
                     self.no_module(&one.name, span);
                 }
             }
             return;
         };
         let Some(names) = self.offers(module) else {
+            self.lacked
+                .extend(import.names.iter().map(|one| one.bound.as_ref().unwrap_or(&one.name).clone()));
             return self.no_module(module, span);
         };
-        for one in &import.names {
-            if !names.contains(&one.name) {
-                self.told_name(module, (&one.name, &names), span);
-            }
-        }
+        self.told_moved(module, import, span);
+        let unknown =
+            |one: &&ImportName| !names.contains(&one.name) && self.moved_name(module, &one.name).is_none();
+        let gone: Vec<&ImportName> = import.names.iter().filter(unknown).collect();
+        let told: Vec<Told> = gone.iter().map(|one| self.told_name(module, (&one.name, &names))).collect();
+        let Some((code, _, fix)) = told.first().cloned() else { return };
+        let text: Vec<String> = told.into_iter().map(|(_, text, _)| text).collect();
+        self.lacked.extend(gone.iter().map(|one| one.bound.as_ref().unwrap_or(&one.name).clone()));
+        let mut found = Diagnostic::new(code, span, text.join("; "));
+        found.fix = fix.or_else(|| self.without_casts((import, span)).filter(|_| gone.len() == 1));
+        self.errors.push(found);
+    }
+
+    pub(crate) fn is_lacked(&self, unit: usize, name: &str) -> bool {
+        unit == 0 && (self.lacked.contains(name) || self.units[0].found.is_failed(name))
     }
 
     pub(crate) fn imports_known(&mut self) {

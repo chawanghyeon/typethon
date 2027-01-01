@@ -1,0 +1,14 @@
+error[unsupported-operator]: exceptions compare by identity in CPython, and Exception values here are copies
+  --> held_exceptions_compared.py:13:11
+   |
+13 |     print(errors == others)
+   |           ^^^^^^^^^^^^^^^^
+   = help: compare `type(e).__name__` or `str(e)`
+
+error[unsupported-operator]: unsupported comparison for Exception | None
+  --> held_exceptions_compared.py:19:11
+   |
+19 |     print(first == second)
+   |           ^^^^^^^^^^^^^^^
+
+2 errors

@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Span, large};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
 use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
@@ -24,10 +24,16 @@ impl FnCx<'_, '_> {
         written: ast::ExprId,
     ) -> Checked<Vec<StmtKind>> {
         let span = self.exprs[written].span;
+        let first = targets.first().map_or(span, |first| self.exprs[*first].span);
+        let whole = if first.file == span.file && first.start < span.start {
+            Span { start: first.start, ..span }
+        } else {
+            span
+        };
         let star = self.star(targets, span)?;
         let mut out = Vec::new();
         let parts = match self.world.sides_of(&self.of(made)) {
-            Some(all) => self.tuple_parts((targets.len(), star), (made, &all), &mut out, span)?,
+            Some(all) => self.tuple_parts((targets.len(), star), (made, &all), &mut out, whole)?,
             _ => self.list_parts((targets.len(), star), made, &mut out, span)?,
         };
         for (target, part) in targets.iter().zip(parts) {
@@ -43,6 +49,28 @@ impl FnCx<'_, '_> {
             out.extend(set?);
         }
         Ok(out)
+    }
+
+    pub(crate) fn takes_pairs(
+        &mut self,
+        target: ast::ExprId,
+        made: ExprId,
+        from: ast::ExprId,
+    ) -> Checked<()> {
+        let ExprKind::Call(_, args) = &self.tree[made].kind else { return Ok(()) };
+        let home = args.first().map(|of| self.of(*of));
+        let home = home.filter(|of| self.world.args_as(of, "dict").is_some());
+        let (Ast::Tuple(_), Some(of)) = (&self.exprs[target].kind, home) else { return Ok(()) };
+        if self.of(made) != Type::Str {
+            return Ok(());
+        }
+        let span = self.exprs[from].span;
+        let what = "can only unpack a list or set of tuples, a list of lists, `items()` or `enumerate(...)`";
+        let help =
+            format!("loop over its keys and values: `{}.items()`", self.world.text(self.scope.unit, from));
+        let edit = Edit { span: span.at_end(), text: ".items()".to_owned() };
+        let fix = Fix::unsafe_one(help, vec![edit]);
+        self.fail_with(Code::InvalidLoop, span, format!("{what}, got {of}"), fix)
     }
 
     fn tuple_parts(
@@ -270,8 +298,7 @@ impl FnCx<'_, '_> {
             if self.world.sides_of(&self.of(held)).is_some() {
                 return self.no_item_set(&self.of(held), span, span);
             }
-            let text = format!("cannot read an item of {} by {}", self.of(held), self.of(index));
-            return self.fail(Code::UnsupportedOperator, span, text);
+            return self.no_item_read(&self.of(held), index, span);
         };
         let of = self.of(item);
         if of.is_register() && !self.runs(by) && self.is_stored_in(held, item) {

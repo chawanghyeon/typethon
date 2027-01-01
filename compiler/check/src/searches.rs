@@ -2,9 +2,9 @@ use types::syntax::diagnostics::{Code, Span};
 use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
-use crate::Checked;
 use crate::context::FnCx;
 use crate::narrow::Spot;
+use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
     pub(crate) fn view(&self, id: ast::ExprId) -> Option<(ast::ExprId, &str)> {
@@ -282,6 +282,9 @@ impl FnCx<'_, '_> {
     ) -> Checked<ExprId> {
         let of = self.of(item);
         let is_home = self.method_of(home, "next_spot").is_some();
+        if taken.iter().any(Type::is_unknown) && !self.world.errors.is_empty() {
+            return Err(Failed);
+        }
         if !is_home || !taken.first().is_some_and(|one| self.world.may_be_equal(&of, one)) {
             let text = format!("cannot look for {of} in {}", self.of(home));
             return self.fail(Code::UnsupportedOperator, span, text);

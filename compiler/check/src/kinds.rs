@@ -149,6 +149,25 @@ fn member_class(world: &World, unit: usize, id: ExprId) -> Option<usize> {
 }
 
 fn unknown_form(world: &mut World, scope: &Scope, id: ExprId) -> Checked<Type> {
+    let exprs = &world.units[scope.unit].module.exprs;
+    let named = match &exprs[id].kind {
+        ExprKind::Subscript(of, _) => exprs[*of].name(),
+        _ => exprs[id].name(),
+    };
+    if named.is_some_and(|name| world.is_lacked(scope.unit, name)) {
+        return Err(Failed);
+    }
+    let member = match &exprs[id].kind {
+        ExprKind::Subscript(of, _) => *of,
+        _ => id,
+    };
+    let form = exprs[member].name().map(|name| (name, exprs[member].span));
+    if scope.unit == 0
+        && (world.older_member(scope.unit, member)
+            || form.is_some_and(|(name, span)| world.absent(name, span)))
+    {
+        return Err(Failed);
+    }
     let text = format!("typethon does not have the type `{}` yet", world.text(scope.unit, id));
     let span = world.units[scope.unit].module.exprs[id].span;
     world.error(Code::InvalidTypeForm, span, text);
@@ -164,9 +183,10 @@ fn named(world: &mut World, scope: &Scope, name: &Name, span: Span) -> Checked<T
             class(world, scope.unit, (world.units[unit].classes + at, Vec::new()), span)
         }
         Some((unit, Bound::Alias(id))) => world.alias(unit, name, id),
+        Some((_, Bound::From(..))) if world.is_lacked(scope.unit, name) => Err(Failed),
         Some((_, Bound::From(_, what))) => special(world, scope, &what, span),
         _ => Type::named(name).ok_or_else(|| {
-            if scope.unit == 0 && world.absent(name, span) {
+            if world.is_lacked(scope.unit, name) || (scope.unit == 0 && world.absent(name, span)) {
                 return Failed;
             }
             world.unknown_type(name, span);

@@ -124,14 +124,6 @@ impl FnCx<'_, '_> {
         self.fail_with(Code::InvalidAssignment, self.tree[place].span, text, fix)
     }
 
-    pub(crate) fn no_item_set<T>(&mut self, of: &Type, whole: Span, place: Span) -> Checked<T> {
-        if self.world.sides_of(of).is_some() {
-            let text = "a tuple cannot be changed in place";
-            return self.fail_with(Code::InvalidAssignment, whole, text, Fix::help("build a new tuple"));
-        }
-        self.fail(Code::UnsupportedOperator, place, format!("cannot set an item of {of}"))
-    }
-
     pub(crate) fn tuples_joined(&mut self, left: ExprId, right: ExprId, span: Span) -> Option<ExprId> {
         let (all, others) = (self.world.sides_of(&self.of(left))?, self.world.sides_of(&self.of(right))?);
         let (starts, [a, b]) = self.both_lent(left, right);

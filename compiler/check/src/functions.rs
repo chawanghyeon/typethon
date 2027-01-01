@@ -133,6 +133,7 @@ impl<'a> FnCx<'_, 'a> {
         };
         let span = exprs[id].span;
         self.fits_place(&aim, &func, id)?;
+        self.gives_nothing(&aim, &func, id)?;
         let (fields, parts, pointed) = self.parts_held(&aim, id, lends)?;
         let name = self.world.text(self.scope.unit, id).into();
         let name = if matches!(exprs[id].kind, Ast::Lambda(_)) { LAMBDA.into() } else { name };
@@ -140,6 +141,21 @@ impl<'a> FnCx<'_, 'a> {
             self.world.closure(&of, fields, Adapt { target: aim.target, pointed }, (name, span, self.id))?;
         let made = self.add(ExprKind::Make(parts), class, span);
         Ok(Some(self.add(ExprKind::Into(made), of, span)))
+    }
+
+    fn gives_nothing(&mut self, aim: &Aim, func: &FuncType, id: ast::ExprId) -> Checked<()> {
+        let (Target::Function(of), Ast::Lambda(lambda)) = (&aim.target, &self.exprs[id].kind) else {
+            return Ok(());
+        };
+        let given = self.world.func(*of).result.clone().unwrap_or(Type::None);
+        let [ast::Stmt { kind: ast::StmtKind::Return(Some(value)), .. }] = &lambda.body[..] else {
+            return Ok(());
+        };
+        if func.result != Type::None || matches!(given, Type::None | Type::Never | Type::Unknown) {
+            return Ok(());
+        }
+        let text = "this lambda returns None and cannot return a value";
+        self.fail(Code::InvalidReturnType, self.exprs[*value].span, text)
     }
 
     fn parts_held(&mut self, aim: &Aim, id: ast::ExprId, lends: bool) -> Checked<Held> {
@@ -400,7 +416,15 @@ impl<'a> FnCx<'_, 'a> {
         self.expected(id, Some(&of)).map(Some)
     }
 
-    pub(crate) fn lambda_alone(&mut self, id: ast::ExprId, span: Span) -> Checked<ExprId> {
+    pub(crate) fn lambda_alone(
+        &mut self,
+        id: ast::ExprId,
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        if wanted.is_some_and(Type::is_unknown) && !self.world.errors.is_empty() {
+            return Err(Failed);
+        }
         if let Ast::Lambda(func) = &self.exprs[id].kind
             && func.params.is_empty()
         {

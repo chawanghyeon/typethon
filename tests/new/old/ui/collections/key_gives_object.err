@@ -1,0 +1,8 @@
+error[invalid-argument-type]: a key must give int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them, or an object of a class with `__lt__`; got Box
+  --> key_gives_object.py:10:26
+   |
+10 |     print(sorted(xs, key=lambda s: Box(s)))
+   |                          ^^^^^^^^^^^^^^^^
+   = help: let the key give a number or a text, as `int(...)` or `str(...)` of what it reads
+
+1 error

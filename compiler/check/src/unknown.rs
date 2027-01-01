@@ -22,6 +22,11 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn no_method<T>(&mut self, of: &Type, name: &Name, span: Span) -> Checked<T> {
+        let is_fixed =
+            ["bytes", "tuple", "frozenset"].iter().any(|name| self.world.args_as(of, name).is_some());
+        if *name == self.world.copied().home && !is_fixed && !self.is_open_type(of) {
+            return self.no_copy(of, span);
+        }
         let class = self.world.args_as(of, "frozenset");
         let owners = self.owners(name);
         let (text, fix) = if let Some(held) = class.as_ref().and_then(|held| held.first())

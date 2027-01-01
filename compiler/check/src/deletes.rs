@@ -34,7 +34,7 @@ impl FnCx<'_, '_> {
                     let ends = self.slice_ends(ends, span)?;
                     return Ok(StmtKind::Expr(self.send(func, made, ends, span)?));
                 }
-                if let Some(gone) = self.key_deleted(made, *at, span)? {
+                if let Some(gone) = self.key_deleted(made, *at, exprs[target].span)? {
                     return Ok(gone);
                 }
                 let Some(func) = self.method_of(made, "__delitem__") else {

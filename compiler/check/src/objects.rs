@@ -367,10 +367,7 @@ impl FnCx<'_, '_> {
         match self.sent_one(of, "__getitem__", index, span)? {
             Some(made) => Ok(made),
             None if kind.members().contains(&Type::None) => self.may_be_none("read an item of it", of, span),
-            None => {
-                let text = format!("cannot read an item of {kind} by {}", self.of(index));
-                self.fail(Code::UnsupportedOperator, span, text)
-            }
+            None => self.no_item_read(&kind, index, span),
         }
     }
 
@@ -384,7 +381,7 @@ impl FnCx<'_, '_> {
             };
             let Some(fitted) = self.fitted(made, &wanted) else {
                 let text = format!("a slice takes int, got {}", self.of(made));
-                return self.fail(Code::InvalidArgumentType, self.tree[made].span, text);
+                return self.fail(Code::InvalidIndex, self.tree[made].span, text);
             };
             out.push(fitted);
         }

@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
 use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal};
 use types::{ExprId, ExprKind, FuncId, LocalId, Stmt, StmtKind, Type};
 
@@ -437,7 +437,13 @@ impl FnCx<'_, '_> {
         if of.members().contains(&Type::None) && *of != Type::None {
             return self.may_be_none("loop over it", made, span);
         }
-        self.fail(Code::InvalidLoop, span, format!("cannot loop over {of}"))
+        let text = format!("cannot loop over {of}");
+        if *of != Type::Int || span.file > 0 {
+            return self.fail(Code::InvalidLoop, span, text);
+        }
+        let told = format!("range({})", self.world.input.sources.text(span));
+        let help = format!("count up to it with `{told}`");
+        self.fail_with(Code::InvalidLoop, span, text, Fix::unsafe_one(help, vec![Edit { span, text: told }]))
     }
 
     pub(crate) fn joined_up(&mut self, gives: Gives, span: Span) -> ExprId {
@@ -472,6 +478,7 @@ impl FnCx<'_, '_> {
             }
             (_, gives) => {
                 let made = self.joined_up(gives, span);
+                self.takes_pairs(target, made, from)?;
                 self.set_to(target, made, from)
             }
         }

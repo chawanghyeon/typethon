@@ -1,0 +1,7 @@
+error[invalid-index]: a slice takes int, got float
+ --> string_slice_step_type.py:3:15
+  |
+3 |     print(s[::0.5])
+  |               ^^^
+
+1 error

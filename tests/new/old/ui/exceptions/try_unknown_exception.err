@@ -1,0 +1,8 @@
+error[invalid-raise]: `UnicodeTranslateError` is not an exception typethon knows
+ --> try_unknown_exception.py:4:12
+  |
+4 |     except UnicodeTranslateError:
+  |            ^^^^^^^^^^^^^^^^^^^^^
+  = help: catch or raise an exception of Python, or a class that extends `Exception`
+
+1 error

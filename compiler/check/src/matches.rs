@@ -428,6 +428,12 @@ impl<'a> FnCx<'_, 'a> {
         let mut whole = if of == wanted {
             Matched::always(Vec::new())
         } else {
+            if !of.members().iter().any(|one| self.world.may_be_both(&wanted, one)) && !self.world.is_any(&of)
+            {
+                let text =
+                    format!("a `{}` pattern can never match {of}", self.world.text(self.scope.unit, class));
+                return self.fail(Code::InvalidPattern, self.exprs[class].span, text);
+            }
             let (test, (yes, no)) = self.class_tested(subject, std::slice::from_ref(&wanted), span)?;
             Matched { test: Some(test), yes, no: Some(no), binds: Vec::new() }
         };
