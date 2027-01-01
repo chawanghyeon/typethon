@@ -3,21 +3,21 @@ use types::syntax::diagnostics::{Code, Fix, Span, large, small};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ExprId, ExprKind, FuncId, Function, Hold, Local, LocalId, Mode, Stmt, StmtKind, Tree, Type};
 
-use crate::generators::Yields;
-use crate::nested::{changed_outside, nested_in, told_inside};
-use crate::regions::apart;
-use crate::signatures::result_fix;
-use crate::sources::Reading;
-use crate::turns::{LostOver, Turns};
+use crate::call::nested::{changed_outside, nested_in, told_inside};
+use crate::call::signatures::result_fix;
+use crate::own::regions::apart;
+use crate::stmt::generators::Yields;
+use crate::stmt::sources::Reading;
+use crate::stmt::turns::{LostOver, Turns};
 use crate::{Checked, Failed};
-use declare::evidence::literal_result;
-use declare::flow::each_expr;
-use declare::funcs::Scope;
-use declare::given::stored;
-use declare::narrow::Narrowed;
-use declare::nested::Nested;
-use declare::protocols::is_empty;
-use declare::signatures::{QUOTED, TOLD};
+use declare::class::protocols::is_empty;
+use declare::func::funcs::Scope;
+use declare::func::nested::Nested;
+use declare::func::signatures::{QUOTED, TOLD};
+use declare::kind::narrow::Narrowed;
+use declare::read::evidence::literal_result;
+use declare::read::flow::each_expr;
+use declare::read::given::stored;
 use declare::world::World;
 
 pub(crate) type Hints = BTreeMap<u32, Type>;
@@ -60,13 +60,13 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) lends_value: Option<ast::ExprId>,
     pub(crate) returning: bool,
     pub(crate) iterates: Option<ast::ExprId>,
-    pub(crate) sought: Option<(declare::narrow::Spot, Type)>,
+    pub(crate) sought: Option<(declare::kind::narrow::Spot, Type)>,
     pub(crate) starting: Option<(ast::ExprId, Option<usize>)>,
     pub(crate) only_waits: Option<Span>,
     pub(crate) unpacks: Option<Span>,
     pub(crate) alone: Option<ast::ExprId>,
     pub(crate) empty: BTreeSet<u32>,
-    pub(crate) put: BTreeSet<declare::narrow::Spot>,
+    pub(crate) put: BTreeSet<declare::kind::narrow::Spot>,
     pub(crate) yields: Option<Yields>,
     pub(crate) before: Vec<Stmt>,
     pub(crate) made: Option<LocalId>,
@@ -101,7 +101,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             names: BTreeMap::new(),
             stored,
             globals: BTreeSet::new(),
-            unread: crate::flow::unread(exprs, body),
+            unread: crate::stmt::flow::unread(exprs, body),
             loops: 0,
             caught: Vec::new(),
             clause: None,

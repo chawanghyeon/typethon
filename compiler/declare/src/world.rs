@@ -5,14 +5,15 @@ use types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large, sm
 use types::syntax::{self as ast, ExprId as AstId, Name};
 use types::{ClassId, Classes, Ends, Fails, FuncId, Function, Program, Signature, Type, Value};
 
-use crate::classes::ClassInfo;
-use crate::funcs::{Func, Key};
-use crate::names::{Helper, classes, functions};
-use crate::open_fields::OpenField;
-use crate::protocols::is_stub;
-use crate::reach::{Reach, Writes};
-use crate::setters::ClassDecl;
-use crate::{Checked, Failed, evidence};
+use crate::class::classes::ClassInfo;
+use crate::class::open_fields::OpenField;
+use crate::class::protocols::is_stub;
+use crate::class::setters::ClassDecl;
+use crate::func::funcs::{Func, Key};
+use crate::name::names::{Helper, classes, functions};
+use crate::name::reach::{Reach, Writes};
+use crate::read::evidence;
+use crate::{Checked, Failed};
 
 pub struct Input<'a> {
     pub sources: &'a Sources,

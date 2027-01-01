@@ -1,8 +1,8 @@
 use types::syntax::diagnostics::{Diagnostic, small};
 use types::{FuncId, Function, Program};
 
+use crate::call::signatures;
 use crate::context::FnCx;
-use crate::signatures;
 use declare::world::{Input, PROGRAM, World};
 
 fn body(world: &mut World, id: FuncId) -> Option<Function> {
@@ -12,7 +12,7 @@ fn body(world: &mut World, id: FuncId) -> Option<Function> {
 pub fn check(input: Input) -> (Option<Program>, Vec<Diagnostic>) {
     let mut world = World::read(input, body);
     let own = world.declare_functions();
-    declare::signatures::values(&mut world);
+    declare::func::signatures::values(&mut world);
     let starts = world.start();
     if let Some(done) = starts.and_then(|id| FnCx::new(&mut world, id).run_values()) {
         world.done.push(done);

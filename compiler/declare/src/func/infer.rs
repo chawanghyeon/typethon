@@ -1,0 +1,143 @@
+use types::syntax::diagnostics::large;
+use types::syntax::{Binary, ExprId as AstId, ExprKind as Ast, Name};
+use types::{FuncType, Type};
+
+use crate::kind::kinds::stands_as;
+use crate::world::World;
+
+pub struct Binding<'v> {
+    pub unit: usize,
+    pub vars: &'v [Name],
+    pub found: Vec<Option<Type>>,
+}
+
+impl Binding<'_> {
+    fn set(&mut self, world: &World, name: &Name, got: &Type) -> bool {
+        let Some(at) = self.vars.iter().position(|var| var == name) else {
+            return false;
+        };
+        let slot = &mut self.found[at];
+        match slot {
+            Some(known) if !known.is_unknown() && (got.is_unknown() || world.fits(got, known)) => {}
+            Some(known) if !known.is_unknown() && !world.fits(known, got) => {}
+            _ => *slot = Some(got.clone()),
+        }
+        true
+    }
+
+    pub fn leave(&mut self, world: &World, annotation: AstId, got: &Type) {
+        let mut held = Binding { unit: self.unit, vars: self.vars, found: vec![None; self.vars.len()] };
+        held.bind(world, annotation, got);
+        let is_plain = held.found.iter().flatten().all(|one| one == got);
+        for (hope, held) in self.found.iter_mut().zip(held.found).filter(|_| !is_plain) {
+            if held.is_some_and(|held| !held.is_unknown()) {
+                *hope = None;
+            }
+        }
+    }
+
+    pub fn prefer(&mut self, world: &World, hoped: Binding) {
+        for (known, hope) in self.found.iter_mut().zip(hoped.found) {
+            let is_wider =
+                hope.as_ref().is_some_and(|hope| known.as_ref().is_none_or(|one| world.fits(one, hope)));
+            if is_wider {
+                *known = hope;
+            }
+        }
+    }
+
+    pub fn bind(&mut self, world: &World, pattern: AstId, got: &Type) {
+        let exprs = &world.units[self.unit].module.exprs;
+        match &exprs[pattern].kind {
+            Ast::Name(name) => {
+                self.set(world, name, got);
+            }
+            Ast::Binary(Binary::BitOr, left, right) => {
+                let rest = got.without(|one| *one == Type::None);
+                self.bind(world, *left, &rest);
+                self.bind(world, *right, &rest);
+            }
+            Ast::Subscript(of, inside) => {
+                let Ast::Name(name) = &exprs[*of].kind else {
+                    return;
+                };
+                let special = world.special(self.unit, name);
+                match special.as_deref() {
+                    Some("inout" | "own" | "borrow" | "Optional") => self.bind(world, *inside, got),
+                    Some(what) if let Some(name) = stands_as(what) => {
+                        self.inside(world, &Name::from(name), *inside, got);
+                    }
+                    _ if matches!(&**name, "Lent" | "To") => self.bind(world, *inside, got),
+                    _ => self.inside(world, name, *inside, got),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn of_function(&mut self, world: &World, parts: &[AstId], func: &FuncType) {
+        let exprs = &world.units[self.unit].module.exprs;
+        if let [params, result] = parts
+            && let Ast::List(params) = &exprs[*params].kind
+        {
+            for (param, (_, kind)) in params.iter().zip(&func.params) {
+                self.bind(world, *param, kind);
+            }
+            self.bind(world, *result, &func.result);
+        }
+    }
+
+    pub fn bind_parts(&mut self, world: &World, inside: AstId, func: &FuncType) {
+        if let Ast::Tuple(parts) = &world.units[self.unit].module.exprs[inside].kind {
+            self.of_function(world, parts, func);
+        }
+    }
+
+    fn args_of(&self, world: &World, name: &Name, got: &Type) -> Vec<Type> {
+        let wanted = world.class_named(self.unit, name);
+        let above = got.class().map(|class| world.classes.lines_above(class)).unwrap_or_default();
+        let infos = above.into_iter().map(|id| &world.infos[large(id.0)]);
+        infos
+            .filter(|info| Some(info.decl) == wanted)
+            .map(|info| info.args.clone())
+            .next()
+            .unwrap_or_default()
+    }
+
+    fn inside(&mut self, world: &World, name: &Name, inside: AstId, got: &Type) {
+        let exprs = &world.units[self.unit].module.exprs;
+        let parts = match &exprs[inside].kind {
+            Ast::Tuple(all) => all.clone(),
+            _ => vec![inside],
+        };
+        let given = match (got, &**name) {
+            (Type::Tuple(all), "tuple") => all.to_vec(),
+            (Type::Raw(of), "Raw") => vec![(**of).clone()],
+            _ if let Some((_, result)) = world.iterated(got)
+                && parts.len() == 1
+                && world.special(self.unit, name).as_deref() == Some("Awaitable") =>
+            {
+                vec![result]
+            }
+            _ if let Some((gives, result)) = world.iterated(got) => vec![gives, Type::None, result],
+            _ if let Some(func) = world.func_type(got) => return self.of_function(world, &parts, &func),
+            _ => self.args_of(world, name, got),
+        };
+        for (part, kind) in parts.into_iter().zip(given) {
+            self.bind(world, part, &kind);
+        }
+    }
+}
+
+impl World<'_> {
+    pub fn told_by_place(&self, (unit, at): (usize, usize), given: &FuncType) -> Option<Vec<Type>> {
+        let (decl, _) = self.units[unit].found.functions[at];
+        let vars = self.vars_of(unit, decl);
+        let mut binding = Binding { unit, found: vec![None; vars.len()], vars: &vars };
+        for (param, (_, kind)) in decl.params.iter().zip(&given.params) {
+            binding.bind(self, param.annotation?, kind);
+        }
+        let found: Vec<Type> = binding.found.into_iter().collect::<Option<_>>()?;
+        (!found.iter().any(Type::is_unknown)).then_some(found)
+    }
+}
