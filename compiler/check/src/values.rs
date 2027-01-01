@@ -5,6 +5,7 @@ use types::{ExprKind, FuncId, Hold, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::funcs::{Func, Scope};
+use crate::signatures::told_mismatch;
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -158,7 +159,7 @@ impl<'a> FnCx<'_, 'a> {
             if let Some(failed) = self.not_a_part(&self.told_of(made), &kind, span) {
                 return Err(failed);
             }
-            let text = format!("cannot assign {got} to `{name}` of type {kind}");
+            let text = told_mismatch(&name, &kind, &got);
             return self.fail(Code::InvalidAssignment, span, text);
         };
         let place = self.add(ExprKind::Global(at), kind, span);

@@ -37,10 +37,17 @@ pub(crate) fn as_float(world: &World, unit: usize, id: ast::ExprId) -> Option<Fi
     Some(Fix::unsafe_one(format!("make it a float: `{text}`"), vec![Edit { span: expr.span, text }]))
 }
 
+pub(crate) fn told_mismatch(name: &str, wanted: &Type, got: &Type) -> String {
+    if name.starts_with("$default") {
+        return format!("this default must be {wanted}, got {got}");
+    }
+    format!("cannot assign {got} to `{name}` of type {wanted}")
+}
+
 fn mismatch(world: &mut World, unit: usize, id: ast::ExprId, what: (&Name, &Type, &Type)) {
     let (name, wanted, got) = what;
     let span = world.units[unit].module.exprs[id].span;
-    let text = format!("cannot assign {got} to `{name}` of type {wanted}");
+    let text = told_mismatch(name, wanted, got);
     let mut found = Diagnostic::new(Code::InvalidAssignment, span, text);
     found.fix = if *wanted == Type::Float { as_float(world, unit, id) } else { None };
     world.errors.push(found);
@@ -148,6 +155,13 @@ fn waits(world: &mut World, id: FuncId) {
     if func.makes() || !func.decl.is_some_and(|decl| decl.is_async) {
         return;
     }
+    let is_open = func.result.is_none() && !world.has_yield(id);
+    if is_open
+        && evidence::literal_result(&world.units[func.scope.unit].module.exprs, func.body, true)
+            != Some(Type::None)
+    {
+        return;
+    }
     let result = func.result.clone().unwrap_or(Type::None);
     if world.waited_items(&result).is_none() || !world.has_yield(id) {
         world.func_mut(id).result = world.iterator(Type::None, result).ok();
@@ -157,7 +171,7 @@ fn waits(world: &mut World, id: FuncId) {
 fn finish(world: &mut World, id: FuncId) {
     let func = world.func(id);
     let exprs = &world.units[func.scope.unit].module.exprs;
-    let is_lender = ["contextmanager", "asynccontextmanager"].iter().any(|word| func.has(exprs, word));
+    let is_lender = is_lender(func, exprs);
     if is_lender
         && let Some((gives, result)) = world.func(id).result.clone().and_then(|of| world.iterated(&of))
     {
@@ -371,7 +385,8 @@ pub(crate) fn missing(world: &mut World) {
             let home = world.func(id).home.map(|home| format!("{}.", world.class_decls[home].decl.name));
             let name = format!("{}{}", home.unwrap_or_default(), world.func(id).name);
             let text = format!("function `{name}` needs a return annotation");
-            world.error_with(Code::MissingAnnotation, span, text, result_fix(decl.signature_end, &result));
+            let fix = result_fix(world, decl.signature_end, &result);
+            world.error_with(Code::MissingAnnotation, span, text, fix);
         }
     }
 }
@@ -384,12 +399,32 @@ fn asked_result(world: &World, at: usize) -> Option<Type> {
     if func.is_broken || func.is_vague {
         return evidence::shown_result(world, at);
     }
-    func.result.clone().filter(|r| *r != Type::Unknown)
+    let result = func.result.clone()?;
+    let answer = world.iterated(&result).filter(|_| func.is_async()).map(|(_, answer)| answer);
+    Some(answer.unwrap_or(result)).filter(|of| *of != Type::Unknown)
 }
 
-pub(crate) fn result_fix(after: Span, result: &Type) -> Fix {
-    let edit = Edit { span: after, text: format!(" -> {result}") };
-    Fix::safe(format!("write the type it returns: `-> {result}`"), vec![edit])
+pub(crate) fn result_fix(world: &World, after: Span, result: &Type) -> Fix {
+    let written = match world.iterated(result) {
+        Some((Type::Raw(gives), _)) if *gives == Type::None && !lends_at(world, after) => {
+            return Fix::help("yield a value each time, and write its type: `-> Iterator[...]`");
+        }
+        Some((Type::Raw(gives), Type::None)) => format!("Iterator[{gives}]"),
+        _ => result.to_string(),
+    };
+    let edit = Edit { span: after, text: format!(" -> {written}") };
+    let edits = [edit].into_iter().chain(world.type_imports(0, &written)).collect();
+    Fix::safe(format!("write the type it returns: `-> {written}`"), edits)
+}
+
+pub(crate) fn is_lender(func: &Func, exprs: &ast::Exprs) -> bool {
+    ["contextmanager", "asynccontextmanager"].iter().any(|word| func.has(exprs, word))
+}
+
+fn lends_at(world: &World, signature_end: Span) -> bool {
+    let exprs = &world.units[0].module.exprs;
+    let is_it = |func: &&Func| func.decl.is_some_and(|decl| decl.signature_end == signature_end);
+    world.funcs.iter().find(is_it).is_some_and(|func| is_lender(func, exprs))
 }
 
 fn gives_value(world: &World, unit: usize, of: &Type) -> bool {

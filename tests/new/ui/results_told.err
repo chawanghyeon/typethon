@@ -1,0 +1,70 @@
+error[unresolved-import]: typethon has no module `json`
+ --> results_told.py:2:1
+  |
+2 | import json
+  | ^^^^^^^^^^^
+  = help: `typethon explain unresolved-import` lists the modules it has
+
+error[missing-annotation]: function `fetch` needs a return annotation
+ --> results_told.py:6:1
+  |
+6 | async def fetch(n: int):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> list[int]` (safe fix)
+
+error[missing-annotation]: function `fetch_all` needs a return annotation
+  --> results_told.py:11:1
+   |
+11 | async def fetch_all(count: int):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> list[list[int]]` (safe fix)
+
+error[missing-annotation]: function `picked` needs a return annotation
+  --> results_told.py:18:1
+   |
+18 | def picked(n: int):
+   | ^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> Generator[int, None, str]` (safe fix)
+
+error[missing-annotation]: function `seeded` needs a return annotation
+  --> results_told.py:23:1
+   |
+23 | @contextmanager
+   | ^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> Iterator[None]` (safe fix)
+
+error[missing-annotation]: function `nothing` needs a return annotation
+  --> results_told.py:30:1
+   |
+30 | def nothing():
+   | ^^^^^^^^^^^^^^
+   = help: yield a value each time, and write its type: `-> Iterator[...]`
+
+error[invalid-assignment]: this default must be tuple[str, str], got tuple[()]
+  --> results_told.py:34:45
+   |
+34 | def padded(text: str, by: tuple[str, str] = ()) -> str:
+   |                                             ^^
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> results_told.py:43:1
+   |
+43 | async def main():
+   | ^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[unsupported-syntax]: `asyncio` is a module, not a value
+  --> results_told.py:45:17
+   |
+45 |     print(data, asyncio)
+   |                 ^^^^^^^
+   = help: name what you need of it, as `asyncio.NAME`
+
+error[invalid-call]: nothing here tells what `T` of `asyncio.Queue` is
+  --> results_told.py:48:13
+   |
+48 |     queue = asyncio.Queue()
+   |             ^^^^^^^^^^^^^^^
+   = help: give the variable that takes the result its type
+
+10 errors

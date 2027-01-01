@@ -25,7 +25,7 @@ pub(crate) struct Yields {
 
 impl Yields {
     fn waiting(parts: Option<(Type, Type)>) -> Self {
-        let result = parts.map_or(Type::None, |(_, result)| result);
+        let result = parts.map_or(Type::Unknown, |(_, result)| result);
         Self { gives: Some(Type::None), result, delegates: false }
     }
 }
@@ -91,7 +91,7 @@ impl<'a> FnCx<'_, 'a> {
                 Some(Yields { gives: Some(Type::Unknown), result: Type::Unknown, delegates: false })
             }
             (true, Some((gives, result)), _) => Some(Yields { gives: Some(gives), result, delegates: false }),
-            (true, None, None) => Some(Yields { gives: None, result: Type::None, delegates: false }),
+            (true, None, None) => Some(Yields { gives: None, result: Type::Unknown, delegates: false }),
             (true, None, Some(result)) => {
                 if !result.is_unknown() {
                     let text = format!("`{name}` has `yield`, so calling it gives an iterator");

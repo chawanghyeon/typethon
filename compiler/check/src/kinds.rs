@@ -286,6 +286,11 @@ fn stepped(world: &mut World, scope: &Scope, (what, id): (&str, ExprId), span: S
         if scope.unit > 0 {
             return iterator(world, scope, id).unwrap_or(Err(Failed));
         }
+        if let ExprKind::Subscript(of, _) = world.units[scope.unit].module.exprs[id].kind
+            && world.absent_name(of)
+        {
+            return Err(Failed);
+        }
         let text = format!("`{what}[...]` is only the return type of a generator function");
         return world.pinned(span, &text);
     }

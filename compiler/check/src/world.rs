@@ -335,7 +335,7 @@ impl<'a> World<'a> {
         let funcs = &self.funcs;
         self.done.retain(|done| {
             let func = &funcs[large(done.id.0)];
-            !func.is_broken && !func.scope.vars.iter().any(|(_, kind)| kind.is_unknown())
+            func.is_whole()
         });
         self.drop_unused(&fails);
         let gives: Vec<_> = (0..self.funcs.len()).map(|at| self.gives_of(FuncId(small(at)))).collect();

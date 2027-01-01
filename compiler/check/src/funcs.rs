@@ -119,6 +119,11 @@ impl<'a> Func<'a> {
         func
     }
 
+    pub(crate) fn is_whole(&self) -> bool {
+        let is_open = self.scope.vars.iter().any(|(_, kind)| kind.is_unknown());
+        !self.is_broken && !self.is_vague && !is_open
+    }
+
     pub(crate) fn is_async(&self) -> bool {
         self.waits || self.decl.is_some_and(|decl| decl.is_async)
     }

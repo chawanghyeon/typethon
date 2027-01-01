@@ -39,7 +39,7 @@ error[invalid-call]: `dict(name=value, **other)` stops in CPython where a name s
    |           ^^^^^^^^^^^^^^^^^
    = help: write the display `{"name": value, **other}`, where the later one wins
 
-error[invalid-call]: nothing here tells what `K` of `maketrans` is
+error[invalid-call]: nothing here tells what `K` of `str.maketrans` is
   --> causes_named.py:48:25
    |
 48 |     print("a".translate(str.maketrans("a")), taken[0].name, copy.copy([1]))

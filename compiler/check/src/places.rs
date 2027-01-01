@@ -1,3 +1,4 @@
+use resolve::Bound;
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Literal, Name};
 use types::{ClassId, ExprId, ExprKind, Hold, LocalId, Start, Type};
@@ -65,10 +66,24 @@ impl FnCx<'_, '_> {
         if self.world.units[self.scope.unit].found.is_failed(name) {
             return Err(Failed);
         }
-        if self.world.bound(self.scope.unit, name).is_some() {
-            return self.no_value(name, span);
+        self.bound_outside(name, span)
+    }
+
+    fn bound_outside(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
+        match self.world.bound(self.scope.unit, name) {
+            None => self.unknown_name(name, span),
+            Some((_, Bound::Module(module))) if self.world.modules.contains_key(&module) => {
+                let fix = Fix::help(format!("name what you need of it, as `{name}.NAME`"));
+                self.fail_with(
+                    Code::UnsupportedSyntax,
+                    span,
+                    format!("`{name}` is a module, not a value"),
+                    fix,
+                )
+            }
+            Some((_, Bound::Module(_) | Bound::From(..))) => Err(Failed),
+            Some(_) => self.no_value(name, span),
         }
-        self.unknown_name(name, span)
     }
 
     fn global_value(&mut self, name: &Name, at: usize, span: Span) -> Checked<ExprId> {

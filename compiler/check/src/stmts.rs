@@ -33,11 +33,15 @@ impl<'a> FnCx<'_, 'a> {
             self.world.lost.get_or_insert(stmt.span);
             self.world.func_mut(self.id).is_vague = true;
         }
-        for name in stored(self.exprs, std::slice::from_ref(stmt)) {
-            if !self.globals.contains(&name) && !self.names.contains_key(&name) {
-                let local = self.local(&name, Type::Unknown, stmt.span);
-                self.names.insert(name, local);
-            }
+        stored(self.exprs, std::slice::from_ref(stmt))
+            .iter()
+            .for_each(|name| self.lose_name(name, stmt.span));
+    }
+
+    pub(crate) fn lose_name(&mut self, name: &Name, span: Span) {
+        if !self.globals.contains(name) && !self.names.contains_key(name) {
+            let local = self.local(name, Type::Unknown, span);
+            self.names.insert(name.clone(), local);
         }
     }
 
@@ -340,6 +344,7 @@ impl<'a> FnCx<'_, 'a> {
         let wanted = answers.clone().or_else(|| self.world.func(self.id).result.clone());
         let made = value.map(|id| self.answer_read(id, wanted.as_ref(), span)).transpose()?;
         let got = made.map_or(Type::None, |id| self.of(id));
+        self.answers_first(&got);
         let func = self.world.func_mut(self.id);
         let wanted =
             answers.clone().unwrap_or_else(|| func.result.get_or_insert_with(|| got.clone()).clone());
@@ -360,6 +365,13 @@ impl<'a> FnCx<'_, 'a> {
             return Err(failed);
         }
         self.wrong_result((value, span), &name, &wanted, (&got, answers.is_some()))
+    }
+
+    fn answers_first(&mut self, got: &Type) {
+        let is_open = self.world.func(self.id).result.is_none();
+        if let Some(yields) = self.yields.as_mut().filter(|yields| is_open && yields.result.is_unknown()) {
+            yields.result = got.clone();
+        }
     }
 
     fn answer_read(&mut self, id: ast::ExprId, wanted: Option<&Type>, span: Span) -> Checked<ExprId> {

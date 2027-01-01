@@ -11,8 +11,15 @@ use crate::joined::joined;
 use crate::units::units;
 use crate::{Checked, Home, Kind};
 
-const OPTIONS: [&str; 5] =
-    ["-fPIC", "-Wno-override-module", "-mllvm", "-enable-machine-outliner=never", "-c"];
+const OPTIONS: [&str; 7] = [
+    "-fPIC",
+    "-Wno-override-module",
+    "-mllvm",
+    "-enable-machine-outliner=never",
+    "-mllvm",
+    "-misched-limit=32",
+    "-c",
+];
 const WORKERS: usize = 4;
 
 #[derive(Clone, Copy, PartialEq)]

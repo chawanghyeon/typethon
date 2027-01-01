@@ -149,7 +149,10 @@ impl FnCx<'_, '_> {
     }
 
     fn walrus(&mut self, target: ast::ExprId, value: ast::ExprId, span: Span) -> Checked<ExprId> {
-        let made = self.value(value)?;
+        let Ok(made) = self.value(value) else {
+            self.exprs[target].name().into_iter().for_each(|name| self.lose_name(name, span));
+            return Err(Failed);
+        };
         let out = self.set_made(target, made, value)?;
         let read = self.expr(target)?;
         Ok(self.blocked(out, read, span))

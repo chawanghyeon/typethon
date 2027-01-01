@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use mir::types::syntax::diagnostics::{large, small};
@@ -30,13 +31,22 @@ pub(crate) struct Summaries<'a> {
     program: &'a Program,
     known: BTreeMap<FuncId, Summary>,
     generators: Vec<(FuncId, Type)>,
+    enders: RefCell<BTreeMap<ClassId, Vec<FuncId>>>,
+}
+
+fn held(of: &Type, into: &mut Vec<ClassId>) {
+    match of {
+        Type::Tuple(all) | Type::Union(all) => all.iter().for_each(|one| held(one, into)),
+        Type::Raw(inner) => held(inner, into),
+        _ => into.extend(of.class()),
+    }
 }
 
 impl<'a> Summaries<'a> {
     pub(crate) fn new(bodies: &[Body], program: &'a Program) -> Self {
         let gives = |body: &Body| body.gives.clone().map(|gives| (body.id, gives));
         let generators = bodies.iter().filter_map(gives).collect();
-        let mut made = Self { program, known: BTreeMap::new(), generators };
+        let mut made = Self { program, known: BTreeMap::new(), generators, enders: RefCell::default() };
         let with_body: BTreeSet<FuncId> = bodies.iter().map(|body| body.id).collect();
         for body in bodies {
             let mut summary = made.of_body(body);
@@ -243,24 +253,30 @@ impl<'a> Summaries<'a> {
     }
 
     pub(crate) fn enders(&self, of: &Type) -> Vec<FuncId> {
-        let mut found = Vec::new();
-        let mut seen: BTreeSet<ClassId> = BTreeSet::new();
-        let mut waiting = vec![of.clone()];
-        while let Some(of) = waiting.pop() {
-            match &of {
-                Type::Tuple(all) | Type::Union(all) => waiting.extend(all.iter().cloned()),
-                Type::Raw(inner) => waiting.push((**inner).clone()),
-                _ => {
-                    let classes = &self.program.classes;
-                    let Some(id) = of.class() else { continue };
-                    let below =
-                        (0..classes.0.len()).map(|at| ClassId(mir::types::syntax::diagnostics::small(at)));
-                    for one in below.filter(|one| classes.is_below(*one, id)) {
-                        if seen.insert(one) {
-                            found.extend(classes[one].ends);
-                            waiting.extend(classes[one].fields.iter().map(|field| field.kind.clone()));
-                        }
-                    }
+        match of {
+            Type::Tuple(all) | Type::Union(all) => all.iter().flat_map(|one| self.enders(one)).collect(),
+            Type::Raw(inner) => self.enders(inner),
+            _ => of.class().map_or_else(Vec::new, |class| {
+                let known = self.enders.borrow().get(&class).cloned();
+                known.unwrap_or_else(|| {
+                    let found = self.class_enders(class);
+                    self.enders.borrow_mut().insert(class, found.clone());
+                    found
+                })
+            }),
+        }
+    }
+
+    fn class_enders(&self, class: ClassId) -> Vec<FuncId> {
+        let classes = &self.program.classes;
+        let (mut found, mut seen) = (Vec::new(), BTreeSet::new());
+        let mut waiting = vec![class];
+        while let Some(id) = waiting.pop() {
+            let below = (0..classes.0.len()).map(|at| ClassId(small(at)));
+            for one in below.filter(|one| classes.is_below(*one, id)) {
+                if seen.insert(one) {
+                    found.extend(classes[one].ends);
+                    classes[one].fields.iter().for_each(|field| held(&field.kind, &mut waiting));
                 }
             }
         }

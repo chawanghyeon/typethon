@@ -218,7 +218,7 @@ impl FnCx<'_, '_> {
         let mut args = Vec::new();
         for (name, found) in vars.iter().zip(binding.found) {
             let Some(found) = found else {
-                let shown = if unit > 0 { plain_name(&decl.name, true) } else { &decl.name };
+                let shown = self.callee_shown(unit, &decl.name, call);
                 let text = format!("nothing here tells what `{name}` of `{shown}` is");
                 let fix = Fix::help("give the variable that takes the result its type");
                 return self.fail_with(Code::InvalidCall, span, text, fix);
@@ -226,6 +226,13 @@ impl FnCx<'_, '_> {
             args.push(found);
         }
         if args.iter().any(Type::is_unknown) { Err(Failed) } else { Ok((args, made)) }
+    }
+
+    fn callee_shown<'n>(&'n self, unit: usize, name: &'n str, call: &ast::Call) -> &'n str {
+        if unit > 0 && self.scope.unit > 0 {
+            return plain_name(name, true);
+        }
+        self.world.input.sources.text(self.exprs[call.callee].span)
     }
 
     fn callable_written(&self, unit: usize, annotation: Option<AstId>, given: AstId) -> Option<AstId> {

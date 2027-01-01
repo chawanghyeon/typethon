@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large, small};
+use types::syntax::diagnostics::{Code, Fix, Span, large, small};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ExprId, ExprKind, FuncId, Function, Hold, Local, LocalId, Mode, Stmt, StmtKind, Tree, Type};
 
@@ -371,30 +371,6 @@ impl<'w, 'a> FnCx<'w, 'a> {
         self.yields.is_some() && mode == Mode::Read && is_kept && classes.needs_drop(of)
     }
 
-    fn settled(&mut self, before: usize) -> Type {
-        let ends = self.reached && self.world.errors.len() == before;
-        if self.made.is_some() {
-            return self.world.func(self.id).result.clone().unwrap_or(Type::Unknown);
-        }
-        if let Some(yields) = &self.yields {
-            let gives = yields.gives.clone().unwrap_or(Type::None);
-            let made = self.world.iterator(gives, yields.result.clone()).unwrap_or(Type::Unknown);
-            self.world.func_mut(self.id).result.get_or_insert(made);
-        }
-        let answers = self.yields.as_ref().map(|yields| yields.result.clone());
-        let is_done = self.yields.as_ref().is_some_and(|yields| yields.delegates);
-        let func = self.world.func_mut(self.id);
-        let known = func.result.get_or_insert(Type::None).clone();
-        let result = answers.unwrap_or(known);
-        if ends && !is_done && !matches!(result, Type::None | Type::Unknown) {
-            let text = format!("`{}` can reach its end without returning a value", func.name);
-            let mut found = Diagnostic::new(Code::InvalidReturnType, func.span, text);
-            found.fix = self.world.none_at_end(self.id, &result);
-            self.world.errors.push(found);
-        }
-        result
-    }
-
     pub(crate) fn held(&mut self, name: &Name, kind: Type, span: Span, hold: Hold) -> LocalId {
         self.locals.push(Local { name: name.clone(), kind, span, hold });
         LocalId(small(self.locals.len() - 1))
@@ -489,7 +465,8 @@ impl<'w, 'a> FnCx<'w, 'a> {
         self.world.func_mut(id).result = Some(Type::Unknown);
         match shown {
             Some(result) => {
-                self.fail_with(Code::MissingAnnotation, at, text, result_fix(decl.signature_end, &result))
+                let fix = result_fix(self.world, decl.signature_end, &result);
+                self.fail_with(Code::MissingAnnotation, at, text, fix)
             }
             None => self.fail_with(Code::MissingAnnotation, at, text, Fix::help("write the type it returns")),
         }
