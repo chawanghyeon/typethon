@@ -103,12 +103,12 @@ error[readonly-parameter]: cannot change read-only parameter `d`
    |                ^^^^^^^^^^
    = help: declare it `inout[...]`, so the caller sees the change (safe fix)
 
-error[borrowed-mutation]: cannot change `row`; its items belong to the lists it borrows from
-  --> parameter_changed_through_an_item.py:79:9
+error[readonly-parameter]: cannot change read-only parameter `d`
+  --> parameter_changed_through_an_item.py:77:5
    |
-79 |         row.append(1)
-   |         ^^^
-   = help: collect `copy.deepcopy` of each item into a list of its own
+77 |     row = d.get("a")
+   |     ^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
 
 error[readonly-parameter]: cannot change read-only parameter `rows`
   --> parameter_changed_through_an_item.py:83:5

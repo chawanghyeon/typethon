@@ -23,7 +23,7 @@ impl World<'_> {
         if got == wanted || *got == Type::Never {
             return true;
         }
-        if let Type::Lent(wanted) = wanted {
+        if let Some(wanted) = wanted.lent() {
             return self.fits(crate::lent::inside(got), wanted);
         }
         if let Type::Part(part) = got {
@@ -44,7 +44,7 @@ impl World<'_> {
 
     fn fits_by_kind(&self, got: &Type, wanted: &Type) -> bool {
         match (got, wanted) {
-            (Type::Lent(_), _) => false,
+            (Type::Lent(_) | Type::To(_), _) => false,
             (Type::Union(all), _) => all.iter().all(|one| self.fits(one, wanted)),
             (_, Type::Union(all)) => all.iter().any(|one| self.fits(got, one)),
             (Type::Tuple(all), Type::Class(..) | Type::Bare(..)) => {
@@ -91,7 +91,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn expected(&mut self, id: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
         self.wanted = wanted.map(|wanted| match wanted {
-            Type::Lent(inner) => (**inner).clone(),
+            Type::Lent(inner) | Type::To(inner) => (**inner).clone(),
             other => other.clone(),
         });
         let made = self.expr(id);
@@ -137,6 +137,10 @@ impl FnCx<'_, '_> {
         if let Type::Lent(inner) = wanted {
             let inner = self.fitted(made, inner)?;
             return Some(self.lend(inner));
+        }
+        if let Type::To(inner) = wanted {
+            let inner = self.fitted(made, inner)?;
+            return Some(self.point(inner, wanted));
         }
         let fits = self.world.fits(got, wanted);
         if self.world.is_any(got) && !fits {

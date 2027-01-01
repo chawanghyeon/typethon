@@ -1,0 +1,51 @@
+use mir::Place;
+use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
+use mir::types::{Hold, LocalId, Type};
+
+use crate::loans::Loans;
+use crate::names::shown;
+
+pub(crate) const TWO_FIRST: &str = "work out one of the two in a variable first";
+
+impl Loans<'_> {
+    pub(crate) fn conflict(&mut self, place: &Place, how: &str, holder: LocalId, span: Span) {
+        let how = if how == "end" { "change" } else { how };
+        let name = shown(self.body, self.program, place);
+        let named = self.conflict_with_name(&name, how, holder);
+        let (text, help) = named.unwrap_or_else(|| self.conflict_with_hidden(&name, how, holder));
+        self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
+    }
+
+    fn conflict_with_name(&self, name: &str, how: &str, holder: LocalId) -> Option<(String, String)> {
+        let by = &self.body.locals[large(holder.0)].name;
+        let of = &self.body.locals[large(holder.0)].kind;
+        if by.is_empty() {
+            return None;
+        }
+        if self.program.classes.is_iterator(of) {
+            let text = format!("cannot {how} `{name}` while iterator `{by}` borrows it");
+            return Some((text, format!("finish with `{by}` first, or give it a copy")));
+        }
+        if self.program.classes.borrows(of) && !matches!(of, Type::To(_)) {
+            let text =
+                format!("cannot {how} `{name}` while the list `{by}` still holds items borrowed from it");
+            return Some((text, format!("finish with the list `{by}` first, or fill it with copies")));
+        }
+        if self.body.hold(holder) != Hold::Ref && !self.borrows(holder) {
+            return None;
+        }
+        let advice = format!(
+            "finish with `{by}` first and read it again after this, or copy what you need of it into a local"
+        );
+        Some((format!("cannot {how} `{name}` while `{by}` borrows it"), advice))
+    }
+
+    fn conflict_with_hidden(&self, name: &str, how: &str, holder: LocalId) -> (String, String) {
+        let of = &self.body.locals[large(holder.0)].kind;
+        if self.body.hold(holder) != Hold::Ref && !self.program.classes.is_iterator(of) {
+            return (format!("`{name}` is borrowed by another argument of this call"), TWO_FIRST.to_owned());
+        }
+        let help = "gather the changes in a list and make them after the loop, or loop over a copy";
+        (format!("cannot {how} `{name}` while looping over it"), help.to_owned())
+    }
+}

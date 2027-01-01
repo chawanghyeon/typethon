@@ -63,7 +63,7 @@ impl Trace<'_> {
     fn called(&mut self, func: FuncId, lends: bool, args: &[ExprId]) {
         let params = self.world.func(func).params.iter().flatten();
         let is_shared = |of: &Type| match of {
-            Type::Lent(of) => self.world.classes.is_shared(of),
+            Type::Lent(of) | Type::To(of) => self.world.classes.is_shared(of),
             of => self.world.classes.is_shared(of),
         };
         let given = params.zip(args).filter(|(param, _)| !is_shared(&param.kind));
@@ -101,7 +101,7 @@ impl Trace<'_> {
 }
 
 fn holds_lent(of: &Type) -> bool {
-    matches!(of, Type::Lent(_)) || matches!(of, Type::Union(all) if all.iter().any(holds_lent))
+    of.lent().is_some() || matches!(of, Type::Union(all) if all.iter().any(holds_lent))
 }
 
 impl World<'_> {

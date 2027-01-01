@@ -11,25 +11,37 @@ impl FuncOut<'_, '_> {
             Root::Local(local) => format!("%l{}", local.0),
             Root::Global(at) => format!("@value{at}"),
         };
-        let mut info = String::new();
+        let (mut info, mut opens) = (String::new(), false);
         let mut so_far = Place { root: place.root, path: Vec::new() };
         for step in &place.path {
             let of = self.kind(&so_far);
-            let held = self.out.kinds.held(&of);
+            let is_pointer = matches!((step, &of), (Inside::Lent, Type::To(_)));
+            let is_pointed = std::mem::replace(&mut opens, is_pointer);
+            if matches!(step, Inside::Open(_)) && self.is_protocol(&of) {
+                info = self.loaded(&at);
+            }
             at = match step {
                 Inside::Deref => self.loaded(&at),
-                Inside::Field(n) => self.field((&at, &info), (&of, &held), *n),
-                Inside::Member(member) if matches!(of, Type::Union(_)) => self.payload(&at, &held, member),
-                Inside::Member(_) | Inside::Lent => at,
-                Inside::Open(_) => {
-                    info = if self.is_protocol(&of) { self.loaded(&at) } else { info };
-                    let data = self.line(&format!("getelementptr {PAIR}, ptr {at}, i32 0, i32 1"));
-                    self.loaded(&data)
-                }
+                Inside::Lent if is_pointer => self.loaded(&at),
+                Inside::Member(_) if is_pointed => at,
+                _ => self.inner(step, (&at, &info), &of),
             };
             so_far.path.push(step.clone());
         }
         at
+    }
+
+    fn inner(&mut self, step: &Inside, (at, info): (&str, &str), of: &Type) -> String {
+        let held = self.out.kinds.held(of);
+        match step {
+            Inside::Field(n) => self.field((at, info), (of, &held), *n),
+            Inside::Member(member) if matches!(of, Type::Union(_)) => self.payload(at, &held, member),
+            Inside::Open(_) => {
+                let data = self.line(&format!("getelementptr {PAIR}, ptr {at}, i32 0, i32 1"));
+                self.loaded(&data)
+            }
+            _ => at.to_owned(),
+        }
     }
 
     fn loaded(&mut self, at: &str) -> String {

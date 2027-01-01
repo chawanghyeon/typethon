@@ -49,13 +49,7 @@ impl<'a> Builder<'a> {
             }
             ExprKind::Global(at) => Some(Place { root: Root::Global(*at), path: Vec::new() }),
             ExprKind::Field(of, at) => Some(self.field(*of, *at, expr)),
-            ExprKind::Member(of) => {
-                let base = self.place_or_temp(*of);
-                if matches!(self.tree[*of].of, Type::Lent(_)) {
-                    return Some(base.inside(Inside::Lent));
-                }
-                Some(self.member(base, &expr.of))
-            }
+            ExprKind::Member(of) => Some(self.narrowed(*of, expr)),
             ExprKind::Call(..) | ExprKind::Virtual(..) => Some(self.lent_result(id)),
             ExprKind::Block(stmts, value) => {
                 self.inner(stmts);
@@ -68,6 +62,26 @@ impl<'a> Builder<'a> {
                 self.place(*then)
             }
             _ => None,
+        }
+    }
+
+    fn narrowed(&mut self, of: ExprId, expr: &types::Expr) -> Place {
+        if let ExprKind::Member(raw) = self.tree[of].kind
+            && matches!(&self.tree[raw].of, Type::To(all) if matches!(**all, Type::Union(_)))
+        {
+            let base = self.place_or_temp(raw).inside(Inside::Lent);
+            return self.member(base, &expr.of);
+        }
+        let base = self.place_or_temp(of);
+        match &self.tree[of].of {
+            Type::To(all) if matches!(**all, Type::Union(_)) => {
+                let into = self.made(expr.of.clone(), Hold::Lent, expr.span);
+                let seen = Value::Widen(self.tree[of].of.clone(), Operand::Copy(base));
+                self.set(into, seen, expr.span);
+                Place::local(into)
+            }
+            Type::Lent(_) | Type::To(_) => base.inside(Inside::Lent),
+            _ => self.member(base, &expr.of),
         }
     }
 

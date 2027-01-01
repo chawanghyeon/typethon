@@ -14,6 +14,7 @@ impl World<'_> {
             Type::Union(parts) => Type::union(all(parts)),
             Type::Raw(of) => Type::Raw(Arc::new(self.erased(of))),
             Type::Lent(of) => Type::Lent(Arc::new(self.erased(of))),
+            Type::To(of) => Type::To(Arc::new(self.erased(of))),
             Type::Func(of) => {
                 let params = of.params.iter().map(|(mode, of)| (*mode, self.erased(of))).collect();
                 Type::Func(Arc::new(FuncType { params, result: self.erased(&of.result) }))

@@ -212,15 +212,13 @@ class dict[K, V]:
         raw_own(raw_spot(made))
         return made
 
-    @shares
-    def get__1(self, key: K) -> Lent[V | None]:
+    def get__1(self, key: K) -> To[V | None]:
         at = self.find(key, raw_hash(key))
         if at < 0:
             return None
         return raw_at(self.values_at, at)
 
-    @shares
-    def get__2(self, key: K, other: V) -> Lent[V]:
+    def get__2(self, key: K, other: V) -> To[V]:
         at = self.find(key, raw_hash(key))
         if at < 0:
             return other

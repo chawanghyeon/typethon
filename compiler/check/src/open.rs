@@ -61,7 +61,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn borrows_later(&mut self, local: LocalId, wanted: &Type, made: ExprId) -> Checked<()> {
-        if matches!(wanted, Type::Lent(_)) || !self.world.fits(&self.of(made), wanted) {
+        if wanted.lent().is_some() || !self.world.fits(&self.of(made), wanted) {
             return Ok(());
         }
         let lent = self.joined_sides([made, made], wanted.clone());

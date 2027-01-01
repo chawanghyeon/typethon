@@ -27,7 +27,7 @@ impl World<'_> {
         match of {
             Type::None | Type::Bool | Type::Int | Type::Float | Type::Str => true,
             Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.goes_into_any(one)),
-            Type::Lent(inner) => self.goes_into_any(inner),
+            Type::Lent(inner) | Type::To(inner) => self.goes_into_any(inner),
             _ if self.is_any(of) => true,
             _ => match (self.args_as(of, "list"), self.args_as(of, "tuple"), self.args_as(of, "dict")) {
                 (Some([item]), _, _) | (_, Some([item]), _) | (_, _, Some([Type::Str, item])) => {
@@ -118,7 +118,7 @@ impl FnCx<'_, '_> {
         }
         match &of {
             Type::None | Type::Bool | Type::Int | Type::Float | Type::Str => self.any_of(made, span),
-            Type::Lent(inner) => {
+            Type::Lent(inner) | Type::To(inner) => {
                 let seen = self.add(ExprKind::Member(made), (**inner).clone(), span);
                 self.any_from(seen)
             }

@@ -417,7 +417,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             self.values_may_change();
         }
         match &of {
-            Type::Lent(inner) => {
+            Type::Lent(inner) | Type::To(inner) => {
                 let made = self.tree.add(kind, of.clone(), span);
                 self.add(ExprKind::Member(made), (**inner).clone(), span)
             }

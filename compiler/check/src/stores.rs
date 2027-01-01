@@ -329,6 +329,7 @@ impl<'a> FnCx<'_, 'a> {
                 ExprKind::Into(inner) => inner,
                 _ => one,
             };
+            let one = self.held_as_lent(one).map_or(one, |(_, raw)| raw);
             let (local, read) = self.kept(one);
             out.push(self.kept_in(local, one)?);
             parts.push(read);

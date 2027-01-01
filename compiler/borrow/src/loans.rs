@@ -5,6 +5,7 @@ use mir::{
     of_step, operands,
 };
 
+use crate::conflicts::TWO_FIRST;
 use crate::held::{Held, State, joined, overlap, shortened, whole};
 use crate::live::{Live, Lives};
 use crate::names::shown;
@@ -59,13 +60,11 @@ pub(crate) fn check(
     loans.found
 }
 
-const TWO_FIRST: &str = "work out one of the two in a variable first";
-
 impl Loans<'_> {
     pub(crate) fn base(&self, place: &Place, now: &State) -> Held {
         let is_part = place.path.iter().any(|step| matches!(step, Inside::Member(_) | Inside::Open(_)));
         if let Root::Local(local) = place.root
-            && place.path.first() == Some(&Inside::Deref)
+            && (place.path.first() == Some(&Inside::Deref) || self.is_pointed(place, local))
             && let Some(held) = now.get(&local)
         {
             let rest = &place.path[1..];
@@ -79,7 +78,12 @@ impl Loans<'_> {
         Held { places: vec![place.clone()], is_part, ..Held::default() }
     }
 
-    fn borrows(&self, local: LocalId) -> bool {
+    fn is_pointed(&self, place: &Place, local: LocalId) -> bool {
+        let of = &self.body.locals[large(local.0)].kind;
+        place.path.first() == Some(&Inside::Lent) && matches!(of, Type::To(_))
+    }
+
+    pub(crate) fn borrows(&self, local: LocalId) -> bool {
         let local = &self.body.locals[large(local.0)];
         local.hold == Hold::Lent || self.program.classes.borrows(&local.kind)
     }
@@ -178,6 +182,9 @@ impl Loans<'_> {
     }
 
     fn holds_nothing(&self, local: LocalId) -> bool {
+        if self.borrows(local) {
+            return false;
+        }
         let of = &self.body.locals[large(local.0)].kind;
         self.body.hold(local) == Hold::Own && (of.is_register() || *of == Type::Str)
     }
@@ -383,41 +390,6 @@ impl Loans<'_> {
                 return self.conflict(place, how, holder, span);
             }
         }
-    }
-
-    fn conflict(&mut self, place: &Place, how: &str, holder: LocalId, span: Span) {
-        let how = if how == "end" { "change" } else { how };
-        let name = shown(self.body, self.program, place);
-        let by = &self.body.locals[large(holder.0)].name;
-        let of = &self.body.locals[large(holder.0)].kind;
-        let (text, help) = if let (true, false) = (self.program.classes.is_iterator(of), by.is_empty()) {
-            let help = format!("finish with `{by}` first, or give it a copy");
-            let text = format!("cannot {how} `{name}` while iterator `{by}` borrows it");
-            self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
-            return;
-        } else if self.program.classes.borrows(of) && !by.is_empty() {
-            let help = format!("finish with the list `{by}` first, or fill it with copies");
-            let text =
-                format!("cannot {how} `{name}` while the list `{by}` still holds items borrowed from it");
-            self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
-            return;
-        } else if self.body.hold(holder) != Hold::Ref
-            && !self.program.classes.is_iterator(of)
-            && (by.is_empty() || !self.borrows(holder))
-        {
-            (format!("`{name}` is borrowed by another argument of this call"), TWO_FIRST)
-        } else if by.is_empty() {
-            let help = "gather the changes in a list and make them after the loop, or loop over a copy";
-            (format!("cannot {how} `{name}` while looping over it"), help)
-        } else {
-            let advice = format!(
-                "finish with `{by}` first and read it again after this, or copy what you need of it into a local"
-            );
-            let text = format!("cannot {how} `{name}` while `{by}` borrows it");
-            self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(advice)));
-            return;
-        };
-        self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
     }
 
     fn told_args(&mut self, args: &[Operand], now: &State, at: (&Live, Span)) {

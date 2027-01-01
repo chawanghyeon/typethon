@@ -50,7 +50,7 @@ impl<'a> Builder<'a> {
             _ => return,
         };
         let (kept, made) = (self.temps.len(), self.used.len());
-        let args = self.arguments(func, args);
+        let args = self.arguments((func, &expr.of), args);
         let next = self.block();
         let never = expr.of == Type::Never;
         self.end_into(End::Call { callee, args, into, next, unwind: self.unwind }, expr.span, next);
@@ -63,12 +63,12 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn arguments(&mut self, func: FuncId, args: &[ExprId]) -> Vec<Operand> {
+    fn arguments(&mut self, (func, of): (FuncId, &Type), args: &[ExprId]) -> Vec<Operand> {
         let signature = &self.program.signatures[large(func.0)];
         let modes: Vec<Mode> = signature.params.iter().map(|param| param.mode).collect();
-        let (yields, captured) = (signature.yields, signature.captured);
+        let (lasts, captured) = (signature.yields || matches!(of, Type::To(_)), signature.captured);
         let given = |builder: &mut Self, (arg, mode): (&ExprId, Mode)| {
-            let place = if yields { builder.held_long(*arg, mode) } else { None };
+            let place = if lasts { builder.held_long(*arg, mode) } else { None };
             place.map_or_else(|| builder.given(*arg, mode), |place| Operand::Refer(place, mode))
         };
         self.in_order(args.iter().zip(modes), captured, given)
@@ -152,10 +152,26 @@ impl<'a> Builder<'a> {
             ExprKind::Into(of) => self.into(*of, &expr.of),
             ExprKind::Is(of, members) => Value::Is(self.tested(*of), members.clone()),
             ExprKind::IsClass(of, class) => Value::IsClass(self.tested(*of), *class),
+            ExprKind::Lend(of) if matches!(expr.of, Type::To(_)) => self.pointed(*of),
             ExprKind::Lend(of) => Value::Widen(expr.of.clone(), self.lent_out(*of)),
             ExprKind::Copy(of) => Value::Use(Operand::Copy(self.place_or_temp(*of))),
             _ => Value::Use(self.operand(id)),
         }
+    }
+
+    fn pointed(&mut self, of: ExprId) -> Value {
+        let of = match self.tree[of].kind {
+            ExprKind::Into(inner) => inner,
+            _ => of,
+        };
+        let from = self.tree[of].of.clone();
+        let made = if from == Type::None {
+            self.done(of);
+            Operand::Constant(Literal::None)
+        } else {
+            self.lent_out(of)
+        };
+        Value::Widen(from, made)
     }
 
     fn tested(&mut self, id: ExprId) -> crate::Place {

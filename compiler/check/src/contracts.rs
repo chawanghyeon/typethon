@@ -2,9 +2,10 @@ use std::collections::BTreeSet;
 
 use types::syntax::Name;
 use types::syntax::diagnostics::{Code, Fix, Span, large};
-use types::{ExprId, ExprKind, Hold, LocalId, Mode, StmtKind, Type};
+use types::{ExprId, ExprKind, FuncId, Hold, LocalId, Mode, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::lent::inside;
 use crate::owning::INOUT;
 use crate::{Checked, Failed};
 
@@ -17,23 +18,41 @@ impl FnCx<'_, '_> {
         let (mut left, mut seen) = (vec![(place, span)], BTreeSet::new());
         while let Some((at, span)) = left.pop() {
             match self.tree[at].kind {
-                ExprKind::Field(of, _) => {
-                    self.not_frozen(at, of)?;
-                    self.not_shared(at, of)?;
-                }
                 ExprKind::Member(of) if matches!(self.tree[of].of, Type::Lent(_)) => {
                     return self.changes_lent(of, span);
                 }
-                ExprKind::Global(value) => self.changes_value(value, span)?,
                 ExprKind::Local(local) if !seen.insert(local) => continue,
                 ExprKind::Local(local) if !self.origins.contains_key(&local) => {
                     self.changes_local(local, span)?;
                 }
-                _ => {}
+                _ => self.changes_step(at, span, seen.is_empty())?,
             }
             left.extend(self.given_from(at, span));
         }
         Ok(())
+    }
+
+    fn changes_step(&mut self, at: ExprId, span: Span, is_direct: bool) -> Checked<()> {
+        match self.tree[at].kind {
+            ExprKind::Field(of, _) => {
+                self.not_frozen(at, of)?;
+                self.not_shared(at, of)
+            }
+            ExprKind::Global(value) => self.changes_value(value, span),
+            ExprKind::Call(func, _) if is_direct => self.not_default(at, func),
+            _ => Ok(()),
+        }
+    }
+
+    fn not_default(&mut self, made: ExprId, func: FuncId) -> Checked<()> {
+        let is_default = matches!(&self.of(made), Type::To(of) if !matches!(**of, Type::Union(_)));
+        if !is_default || &*self.world.func(func).name != "get__2" {
+            return Ok(());
+        }
+        let text = "a change through `get` with a default reaches the stored value only when the key exists";
+        let help =
+            "use `setdefault(k, default)`, which stores the default, or bind the result to a name first";
+        self.fail_with(Code::InvalidInout, self.tree[made].span, text, Fix::help(help))
     }
 
     fn given_from(&mut self, at: ExprId, span: Span) -> Vec<(ExprId, Span)> {
@@ -76,12 +95,14 @@ impl FnCx<'_, '_> {
         let (ExprKind::Call(func, args) | ExprKind::Virtual(func, args)) = &self.tree[made].kind else {
             return Vec::new();
         };
-        if self.scope.unit > 0 || !self.world.func(*func).lends {
+        let part = self.of(made);
+        let lends = self.world.func(*func).lends || matches!(part, Type::To(_));
+        if self.scope.unit > 0 || !lends {
             return Vec::new();
         }
         let classes = &self.world.classes;
-        let part = self.of(made);
-        let holds = |arg: &ExprId| part.members().iter().any(|one| classes.may_hold(&self.of(*arg), one));
+        let holds =
+            |arg: &ExprId| inside(&part).members().iter().any(|one| classes.may_hold(&self.of(*arg), one));
         args.iter().copied().filter(holds).collect()
     }
 
@@ -89,11 +110,14 @@ impl FnCx<'_, '_> {
         if self.lends(made) && !self.world.classes.is_shared(&self.tree[made].of) {
             self.locals[large(local.0)].hold = Hold::Ref;
         }
-        if self.is_borrowed(local) {
+        let is_pointer = matches!(self.locals[large(local.0)].kind, Type::To(_));
+        if self.is_borrowed(local) || is_pointer {
             self.origins.entry(local).or_default().push(made);
             if let Some(span) = self.changed.get(&local).copied() {
                 self.changes_from(made, span)?;
             }
+        }
+        if self.is_borrowed(local) {
             return Ok(StmtKind::Refer(local, made));
         }
         Ok(StmtKind::Set(local, made))

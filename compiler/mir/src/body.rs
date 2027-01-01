@@ -188,7 +188,7 @@ pub(crate) fn kind_of(place: &Place, locals: &[Local], classes: &Classes, global
     };
     for step in &place.path {
         of = match (step, &of) {
-            (Inside::Lent, Type::Lent(inner)) => (**inner).clone(),
+            (Inside::Lent, Type::Lent(inner) | Type::To(inner)) => (**inner).clone(),
             (Inside::Deref | Inside::Lent, _) => of,
             (Inside::Field(at), Type::Tuple(all)) => all[*at].clone(),
             (Inside::Field(at), _) => {

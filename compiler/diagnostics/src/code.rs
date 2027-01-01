@@ -21,6 +21,7 @@ pub enum Code {
     InvalidFormat,
     InvalidGenerator,
     InvalidIndex,
+    InvalidInout,
     InvalidLoop,
     InvalidKeyType,
     InvalidPattern,

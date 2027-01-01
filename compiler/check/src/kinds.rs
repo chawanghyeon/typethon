@@ -247,6 +247,7 @@ fn form(world: &mut World, scope: &Scope, (name, id): (&Name, ExprId), inside: E
     match &*what {
         "Unlent" if scope.unit > 0 => annotated(world, scope, inside).map(|of| world.unlent(&of)),
         "Lent" if scope.unit > 0 => annotated(world, scope, inside).map(|of| world.lented(&of)),
+        "To" if scope.unit > 0 => annotated(world, scope, inside).map(|of| world.pointed(&of)),
         "Raw" if scope.unit > 0 => Ok(Type::Raw(annotated(world, scope, inside)?.into())),
         "Optional" => Ok(Type::union([annotated(world, scope, inside)?, Type::None])),
         "Union" => Ok(Type::union(all(world, scope, inside)?)),

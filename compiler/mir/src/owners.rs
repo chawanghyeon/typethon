@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use types::syntax::diagnostics::{large, small};
-use types::{ExprId, ExprKind, Hold, Local, LocalId, Type};
+use types::{ExprId, ExprKind, Hold, Local, LocalId};
 
 use crate::build::Builder;
 use crate::webs::{Role, Webs};
@@ -89,7 +89,7 @@ impl Builder<'_> {
             ExprKind::Local(local) => {
                 self.locals[large(self.part(*local, (id, false)).0)].hold == Hold::Own || taken(id)
             }
-            ExprKind::Member(of) => !matches!(self.tree[*of].of, Type::Lent(_)) && self.owns(*of, taken),
+            ExprKind::Member(of) => self.tree[*of].of.lent().is_none() && self.owns(*of, taken),
             ExprKind::Choice(_, then, other) => self.owns(*then, taken) && self.owns(*other, taken),
             ExprKind::Block(_, value) | ExprKind::Set(_, _, value) | ExprKind::Into(value) => {
                 self.owns(*value, taken)

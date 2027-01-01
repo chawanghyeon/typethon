@@ -118,7 +118,7 @@ impl FnCx<'_, '_> {
 
     fn shares_parts(&mut self, func: &types::syntax::Function, args: &[Type], span: Span) -> Checked<()> {
         let [of] = args else { return Ok(()) };
-        let holds = |one: &Type| !self.world.classes.is_shared(one) && !matches!(one, Type::Lent(_));
+        let holds = |one: &Type| !self.world.classes.is_shared(one) && one.lent().is_none();
         let is_deep = match of {
             Type::Tuple(all) => all.iter().any(holds),
             _ => of.class().is_some_and(|class| {

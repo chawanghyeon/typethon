@@ -88,7 +88,9 @@ impl<'a> Traced<'a> {
         let wanted = &self.body.locals[large(into.0)].kind;
         wanted.members().iter().any(|one| match one {
             Type::None => false,
-            Type::Lent(inner) => inner.members().iter().any(|one| classes.may_hold(&from, one)),
+            Type::Lent(inner) | Type::To(inner) => {
+                inner.members().iter().any(|one| classes.may_hold(&from, one))
+            }
             _ => classes.may_hold(&from, one),
         })
     }

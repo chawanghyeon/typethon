@@ -10,10 +10,7 @@ use crate::world::World;
 use crate::{Checked, Failed};
 
 pub(crate) fn inside(of: &Type) -> &Type {
-    match of {
-        Type::Lent(inner) => inner,
-        _ => of,
-    }
+    of.lent().unwrap_or(of)
 }
 
 impl World<'_> {
@@ -22,6 +19,13 @@ impl World<'_> {
             return of.clone();
         }
         Type::Lent(Arc::new(of.clone()))
+    }
+
+    pub(crate) fn pointed(&self, of: &Type) -> Type {
+        let of = inside(of);
+        let all: Vec<&Type> = of.members().iter().filter(|one| **one != Type::None).collect();
+        let is_one = matches!(all.as_slice(), [one] if one.lent().is_none() && self.lented(one) != **one);
+        if is_one { Type::To(Arc::new(of.clone())) } else { self.lented(of) }
     }
 
     pub(crate) fn unlent_members(&self, of: &Type) -> Vec<Type> {
@@ -33,7 +37,7 @@ impl World<'_> {
             return of.clone();
         }
         match of {
-            Type::Lent(inner) => self.unlent(inner),
+            Type::Lent(inner) | Type::To(inner) => self.unlent(inner),
             Type::Tuple(all) => Type::Tuple(all.iter().map(|one| self.unlent(one)).collect()),
             Type::Union(all) => Type::union(all.iter().map(|one| self.unlent(one)).collect::<Vec<_>>()),
             Type::Class(id, _) | Type::Bare(id, _) => {
@@ -51,12 +55,19 @@ impl FnCx<'_, '_> {
     pub(crate) fn lend(&mut self, made: ExprId) -> ExprId {
         let (of, span) = (self.of(made), self.tree[made].span);
         let lent = self.world.lented(&of);
-        if matches!(of, Type::Lent(_)) || lent == of {
+        if of.lent().is_some() || lent == of {
             return made;
         }
         match self.tree[made].kind {
             ExprKind::Member(raw) if self.of(raw) == lent => raw,
             _ => self.tree.add(ExprKind::Lend(made), lent, span),
+        }
+    }
+
+    pub(crate) fn point(&mut self, made: ExprId, wanted: &Type) -> ExprId {
+        match self.tree[made].kind {
+            ExprKind::Member(raw) if self.of(raw) == *wanted => raw,
+            _ => self.tree.add(ExprKind::Lend(made), wanted.clone(), self.tree[made].span),
         }
     }
 
@@ -74,7 +85,7 @@ impl FnCx<'_, '_> {
         match &self.tree[made].kind {
             ExprKind::Global(_) => true,
             ExprKind::Local(local) => self.is_from_caller(*local),
-            ExprKind::Member(of) => matches!(self.tree[*of].of, Type::Lent(_)) || self.is_from_elsewhere(*of),
+            ExprKind::Member(of) => self.tree[*of].of.lent().is_some() || self.is_from_elsewhere(*of),
             ExprKind::Field(of, _) => self.is_from_elsewhere(*of),
             ExprKind::Call(func, _) | ExprKind::Virtual(func, _) => self.world.func(*func).lends,
             ExprKind::Set(_, _, value) | ExprKind::Block(_, value) => self.is_from_elsewhere(*value),
@@ -178,14 +189,14 @@ impl FnCx<'_, '_> {
             return None;
         };
         let of = &self.tree[raw].of;
-        (matches!(of, Type::Lent(_)) && !self.lends(raw)).then(|| (of.clone(), raw))
+        (of.lent().is_some() && !self.lends(raw)).then(|| (of.clone(), raw))
     }
 
     fn lends_as(&mut self, got: &Type, wanted: &Type) -> bool {
         let borrows = self.world.classes.borrows(got) || self.world.classes.borrows(wanted);
         borrows
             && got != wanted
-            && !matches!(wanted, Type::Lent(_))
+            && wanted.lent().is_none()
             && self.world.unlent(got) == self.world.unlent(wanted)
     }
 

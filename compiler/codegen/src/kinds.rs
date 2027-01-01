@@ -25,7 +25,7 @@ impl<'a> Kinds<'a> {
     fn size(&self, of: &Type) -> (usize, usize) {
         match of {
             Type::Bool | Type::None | Type::Never | Type::Unknown => (1, 1),
-            Type::Int | Type::Float | Type::Raw(_) => (8, 8),
+            Type::Int | Type::Float | Type::Raw(_) | Type::To(_) => (8, 8),
             Type::Str | Type::Func(_) => (16, 8),
             Type::Lent(of) => self.size(of),
             Type::Part(part) => self.size(&part.of),
@@ -61,7 +61,7 @@ impl<'a> Kinds<'a> {
             Type::Int => "i64",
             Type::Float => "double",
             Type::Str => TEXT,
-            Type::Raw(_) => "ptr",
+            Type::Raw(_) | Type::To(_) => "ptr",
             Type::Func(_) => PAIR,
             Type::Bool | Type::None | Type::Never | Type::Unknown => "i1",
             _ => return self.held_parts(of),

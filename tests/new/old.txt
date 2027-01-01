@@ -219,6 +219,7 @@ run/collections/dict_comprehension.py
 run/collections/dict_ends_from_first.py
 run/collections/dict_fromkeys.py
 run/collections/dict_get.py
+run/collections/dict_get_lends.py
 run/collections/dict_key_view_order.py
 run/collections/dict_key_views.py
 run/collections/dict_pops.py
@@ -670,6 +671,7 @@ run/optionals/default_assigned.py
 run/optionals/field_kept_after_loop.py
 run/optionals/field_narrowing.py
 run/optionals/frozenset_of_literals.py
+run/optionals/get_of_optional_values.py
 run/optionals/get_with_optional_default.py
 run/optionals/get_with_other_type.py
 run/optionals/given_in_finally.py
@@ -746,6 +748,7 @@ run/ownership/change_through_local_borrow.py
 run/ownership/copy_list_of_locks.py
 run/ownership/deep_copy.py
 run/ownership/deepcopy_slices.py
+run/ownership/default_lookup_mutation.py
 run/ownership/default_lookups.py
 run/ownership/exchange_out_of_range.py
 run/ownership/extend_from_same_place.py
@@ -759,6 +762,7 @@ run/ownership/fresh_list_loops.py
 run/ownership/generic_written_contracts.py
 run/ownership/immutable_borrowed_in_call.py
 run/ownership/immutable_copies.py
+run/ownership/inferred_modes.py
 run/ownership/inout_changes_caller.py
 run/ownership/inout_temporary.py
 run/ownership/joined_copied_lists.py
@@ -1268,6 +1272,7 @@ ui/ownership/change_through_calls.py
 ui/ownership/change_tuple_element.py
 ui/ownership/comprehension_of_owned_element.py
 ui/ownership/copy_shallow_shares.py
+ui/ownership/default_lookup_changed.py
 ui/ownership/default_lookup_conflict.py
 ui/ownership/default_lookup_returned.py
 ui/ownership/del_may_read_an_ended_object.py

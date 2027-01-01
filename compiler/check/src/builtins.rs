@@ -202,7 +202,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn copied(&mut self, value: ExprId, span: Span) -> ExprId {
         let value = match self.tree[value].kind {
-            ExprKind::Member(raw) if matches!(self.of(raw), Type::Lent(_)) => raw,
+            ExprKind::Member(raw) if self.of(raw).lent().is_some() => raw,
             _ => value,
         };
         self.add(ExprKind::Copy(value), self.of(value), span)

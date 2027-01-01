@@ -1,5 +1,6 @@
 mod again;
 mod assigned;
+mod conflicts;
 mod endings;
 mod held;
 mod live;

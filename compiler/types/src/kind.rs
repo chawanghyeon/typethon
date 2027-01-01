@@ -38,12 +38,20 @@ pub enum Type {
     Raw(Arc<Type>),
     Func(Arc<FuncType>),
     Lent(Arc<Type>),
+    To(Arc<Type>),
     Part(Arc<Part>),
 }
 
 impl Type {
     pub fn is_number(&self) -> bool {
         matches!(self, Self::Int | Self::Float)
+    }
+
+    pub fn lent(&self) -> Option<&Self> {
+        match self {
+            Self::Lent(of) | Self::To(of) => Some(of),
+            _ => None,
+        }
     }
 
     pub fn is_unknown(&self) -> bool {
@@ -103,6 +111,7 @@ impl Type {
                 | Self::Never
                 | Self::Unknown
                 | Self::Raw(_)
+                | Self::To(_)
         )
     }
 }
@@ -157,7 +166,7 @@ impl Type {
             Self::Union(all) => listed(f, all, " | "),
             Self::Raw(of) => write!(f, "Raw[{of}]"),
             Self::Func(of) => write!(f, "{of}"),
-            Self::Lent(of) => write!(f, "{of}"),
+            Self::Lent(of) | Self::To(of) => write!(f, "{of}"),
             Self::Part(part) => write!(f, "{part}"),
             _ => f.write_str("unknown"),
         }
@@ -265,7 +274,7 @@ impl Classes {
 
     pub fn borrows(&self, of: &Type) -> bool {
         match of {
-            Type::Lent(_) => true,
+            Type::Lent(_) | Type::To(_) => true,
             Type::Raw(of) => self.borrows(of),
             Type::Class(id, _) | Type::Bare(id, _) => self[*id].borrows,
             Type::Tuple(all) | Type::Union(all) => all.iter().any(|one| self.borrows(one)),
@@ -279,10 +288,7 @@ impl Classes {
         let owned: Vec<Type> = parts.iter().flat_map(|one| one.members().to_vec()).collect();
         parts.clear();
         self.parts(to, &mut parts);
-        let lent = parts.iter().filter_map(|one| match one {
-            Type::Lent(inner) => Some(inner),
-            _ => None,
-        });
+        let lent = parts.iter().filter_map(Type::lent);
         lent.flat_map(|inner| inner.members()).any(|one| *one != Type::None && owned.contains(one))
     }
 

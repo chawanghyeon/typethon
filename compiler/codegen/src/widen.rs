@@ -11,8 +11,19 @@ struct Source<'a> {
     at: String,
 }
 
+fn one_member(of: &Type) -> Option<Type> {
+    let Type::Union(all) = of else { return None };
+    all.iter().find(|one| **one != Type::None).cloned()
+}
+
 impl FuncOut<'_, '_> {
     pub(crate) fn widened(&mut self, (from, operand): (&Type, &Operand), at: &str, of: &Type) {
+        if matches!(of, Type::To(_)) {
+            return self.pointed((from, operand), at);
+        }
+        if let (Type::To(all), Operand::Copy(place)) = (from, operand) {
+            return self.seen(all, place, at);
+        }
         let changed = self.changed_members(from, of);
         let (Operand::Copy(place) | Operand::Move(place) | Operand::Peek(place) | Operand::Refer(place, _)) =
             operand
@@ -38,6 +49,42 @@ impl FuncOut<'_, '_> {
             self.kept_tag((from, operand), at, of);
         }
         self.add(&format!("br label %o{id}\no{id}:"));
+    }
+
+    fn pointed(&mut self, (from, operand): (&Type, &Operand), at: &str) {
+        let Operand::Refer(place, _) = operand else {
+            return self.add(&format!("store ptr null, ptr {at}"));
+        };
+        let mut made = self.address(place);
+        if let Some(member) = one_member(from) {
+            let tag = self.line(&format!("load i64, ptr {made}"));
+            let number = self.out.kinds.number(&member);
+            let holds = self.line(&format!("icmp eq i64 {tag}, {number}"));
+            let mut inside = self.inside(from, &made);
+            if self.out.kinds.classes.is_boxed(&member) {
+                inside = self.line(&format!("load ptr, ptr {inside}"));
+            }
+            made = self.line(&format!("select i1 {holds}, ptr {inside}, ptr null"));
+        }
+        self.add(&format!("store ptr {made}, ptr {at}"));
+    }
+
+    fn seen(&mut self, all: &Type, place: &Place, at: &str) {
+        let Some(member) = one_member(all) else { return };
+        let from = self.address(place);
+        let made = self.line(&format!("load ptr, ptr {from}"));
+        let id = made.trim_start_matches('%').to_owned();
+        let empty = self.line(&format!("icmp eq ptr {made}, null"));
+        self.add(&format!("br i1 {empty}, label %e{id}, label %h{id}\ne{id}:"));
+        self.tagged(&Type::None, at, all);
+        self.add(&format!("br label %s{id}\nh{id}:"));
+        let into = self.tagged(&member, at, all);
+        if self.out.kinds.classes.is_boxed(&member) {
+            self.add(&format!("store ptr {made}, ptr {into}"));
+        } else {
+            self.moved(&into, &made, &member);
+        }
+        self.add(&format!("br label %s{id}\ns{id}:"));
     }
 
     fn changed_members(&self, from: &Type, of: &Type) -> Vec<(Type, Type)> {

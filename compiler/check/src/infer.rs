@@ -78,7 +78,7 @@ impl Binding<'_> {
                     Some(what) if let Some(name) = stands_as(what) => {
                         self.inside(world, &Name::from(name), *inside, got);
                     }
-                    _ if &**name == "Lent" => self.bind(world, *inside, got),
+                    _ if matches!(&**name, "Lent" | "To") => self.bind(world, *inside, got),
                     _ => self.inside(world, name, *inside, got),
                 }
             }
