@@ -1,0 +1,20 @@
+{'the': 3, 'cat': 1, 'and': 2, 'hat': 1, 'bat': 1} 5 8
+3 True False True
+{'the': 30, 'cat': 10, 'and': 20, 'hat': 10, 'bat': 10}
+the 30
+cat 10
+and 20
+hat 10
+bat 10
+20 {'the': 30, 'cat': 10, 'hat': 10, 'bat': 10}
+{'the': 30, 'hat': 10, 'bat': 10} -1
+{'the': 1, 'hat': 10, 'bat': 10, 'cat': 7}
+{1: 1, 2: 4, 3: 9, -4: 16} 20
+{True: 'YES', False: 'no'} no
+book {'ownership': [3, 9], 'borrow': [5]}
+[3, 9] 2
+{'ownership': [3, 9, 0], 'borrow': [5, 0]}
+3 2
+{'a': {'x': 1, 'y': 2}, 'b': {}}
+672 244 -1
+{'b': 0, 'a': 2, 'c': 1}

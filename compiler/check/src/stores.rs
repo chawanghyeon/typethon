@@ -197,7 +197,7 @@ impl<'a> FnCx<'_, 'a> {
         while let ExprKind::Into(inner) = self.tree[of].kind {
             of = inner;
         }
-        let wanted = self.of(place);
+        let wanted = crate::lent::inside(&self.of(place)).clone();
         let got = if self.world.erased(&wanted) == wanted { self.of(of) } else { self.told_of(of) };
         if let (Some(spot), Type::Union(_)) = (self.spot(place), &wanted)
             && got != wanted
@@ -243,12 +243,10 @@ impl<'a> FnCx<'_, 'a> {
                 (self.bind(name, kind, target), made)
             }
         };
-        let place = self.add(
-            ExprKind::Local(local),
-            self.locals[large(local.0)].kind.clone(),
-            self.exprs[target].span,
-        );
-        self.now_holds(place, made);
+        let kind = self.locals[large(local.0)].kind.clone();
+        let held = kind.lent().map_or(made, |_| given.made);
+        let place = self.add(ExprKind::Local(local), kind, self.exprs[target].span);
+        self.now_holds(place, held);
         if self.modes.get(large(local.0)) == Some(&types::Mode::Change) {
             self.replaced_whole(name, &self.of(place), self.exprs[target].span)?;
             return Ok(vec![StmtKind::Store(place, made)]);
@@ -324,6 +322,7 @@ impl<'a> FnCx<'_, 'a> {
             out.push(self.kept_in(local, given.made)?);
             parts = self.fields_of(read, &all, span);
         }
+        let mut last = Vec::new();
         for one in made {
             let one = match self.tree[one].kind {
                 ExprKind::Into(inner) => inner,
@@ -331,9 +330,11 @@ impl<'a> FnCx<'_, 'a> {
             };
             let one = self.held_as_lent(one).map_or(one, |(_, raw)| raw);
             let (local, read) = self.kept(one);
-            out.push(self.kept_in(local, one)?);
+            let kept = self.kept_in(local, one)?;
+            if self.hands_over(one) { &mut last } else { &mut out }.push(kept);
             parts.push(read);
         }
+        out.append(&mut last);
         for (target, made) in targets.iter().zip(parts) {
             out.extend(self.set(*target, &Given { made, written: given.written })?);
         }

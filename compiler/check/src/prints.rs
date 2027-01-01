@@ -38,6 +38,10 @@ impl FnCx<'_, '_> {
         let mut kept = Vec::new();
         let mut reads = Vec::new();
         for value in values.into_iter().chain(options.iter().map(|(_, value)| *value)) {
+            if self.is_read_in_place(value) {
+                reads.push(value);
+                continue;
+            }
             let (local, read) = self.lent(value);
             kept.push((local, value));
             reads.push(read);
@@ -66,6 +70,15 @@ impl FnCx<'_, '_> {
         }
         let all = self.add(ExprKind::Then(writes), Type::None, span);
         Ok(self.after_all(kept, all, span))
+    }
+
+    fn is_read_in_place(&mut self, value: ExprId) -> bool {
+        let is_given_once = match self.tree[value].kind {
+            ExprKind::Global(at) => !self.world.is_given_again(at),
+            ExprKind::Local(local) => !self.is_borrowed(local),
+            _ => false,
+        };
+        is_given_once && !self.world.classes.is_shared(&self.of(value))
     }
 
     fn parted(&mut self, printing: &Printing) -> Checked<Option<ExprId>> {

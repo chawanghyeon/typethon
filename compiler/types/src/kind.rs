@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fmt::{self, Display};
 use std::sync::Arc;
 
@@ -204,6 +205,7 @@ pub struct Signature {
     pub is_adapter: bool,
     pub captured: usize,
     pub yields: bool,
+    pub gives: Option<Arc<BTreeSet<Name>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -290,6 +292,17 @@ impl Classes {
         self.parts(to, &mut parts);
         let lent = parts.iter().filter_map(Type::lent);
         lent.flat_map(|inner| inner.members()).any(|one| *one != Type::None && owned.contains(one))
+    }
+
+    pub fn may_own(&self, from: &Type, part: &Type) -> bool {
+        let mut parts = Vec::new();
+        self.parts(from, &mut parts);
+        let is_near = |one: &Type, wanted: &Type| match (one.class(), wanted.class()) {
+            (Some(one), Some(wanted)) => self.is_below(one, wanted) || self.is_below(wanted, one),
+            _ => one == wanted,
+        };
+        let owned = parts.iter().flat_map(|one| one.members());
+        owned.into_iter().any(|one| part.members().iter().any(|wanted| is_near(one, wanted)))
     }
 
     pub fn may_hold(&self, from: &Type, part: &Type) -> bool {

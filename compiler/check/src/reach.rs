@@ -154,6 +154,20 @@ impl World<'_> {
         all
     }
 
+    pub(crate) fn is_given_again(&self, at: usize) -> bool {
+        let unit = &self.units[self.values[at].unit];
+        let value = &unit.found.values[self.values[at].at];
+        let is_inside = |stmt: &&ast::Stmt| matches!(stmt.kind, StmtKind::Function(_) | StmtKind::Class(_));
+        let mut inside = unit.module.body.iter().filter(is_inside);
+        value.changes
+            && inside.any(|stmt| stored(&unit.module.exprs, std::slice::from_ref(stmt)).contains(&value.name))
+    }
+
+    pub(crate) fn gives_of(&mut self, func: FuncId) -> Option<Arc<BTreeSet<Name>>> {
+        let writes = self.writes_of(func);
+        (!writes.any).then(|| Arc::new(writes.names.clone()))
+    }
+
     pub(crate) fn writes_of(&mut self, func: FuncId) -> Arc<Writes> {
         if self.func(func).scope.unit > 0 {
             return Arc::new(Writes { any: true, ..Writes::default() });

@@ -17,7 +17,7 @@ pub(crate) enum Slot {
     Param(usize),
 }
 
-pub(crate) type Handed = (FuncId, usize, Slot);
+pub(crate) type Handed = (Callee, usize, Slot);
 
 fn slot(body: &Body, program: &Program, place: &Place) -> Option<Slot> {
     let place = &body.origin(place);
@@ -82,12 +82,11 @@ pub(crate) fn handed(body: &Body, program: &Program) -> Vec<Handed> {
     let mut found = Vec::new();
     for block in &body.blocks {
         let End::Call { callee, args, .. } = &block.end else { continue };
-        let (Callee::Direct(func) | Callee::Virtual(func)) = *callee;
         for (number, arg) in args.iter().enumerate() {
             if let Operand::Refer(place, Mode::Change) = arg
                 && let Some(slot) = slot(body, program, place)
             {
-                found.push((func, number, slot));
+                found.push((*callee, number, slot));
             }
         }
     }

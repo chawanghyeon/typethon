@@ -327,8 +327,9 @@ impl<'a> World<'a> {
         let funcs = &self.funcs;
         self.done.retain(|done| !funcs[large(done.id.0)].is_broken);
         self.drop_unused(&fails);
+        let gives: Vec<_> = (0..self.funcs.len()).map(|at| self.gives_of(FuncId(small(at)))).collect();
         let mut signatures = Vec::new();
-        for func in &self.funcs {
+        for (func, gives) in self.funcs.iter().zip(gives) {
             signatures.push(Signature {
                 name: func.name.clone(),
                 symbol: func.symbol.clone(),
@@ -339,6 +340,7 @@ impl<'a> World<'a> {
                 is_adapter: func.adapts.is_some(),
                 captured: func.captured,
                 yields: func.result.as_ref().is_some_and(|result| self.classes.is_iterator(result)),
+                gives,
             });
         }
         let values = self.values.iter().map(|value| self.value(value)).collect();

@@ -190,8 +190,9 @@ impl FnCx<'_, '_> {
         let of = self.of(made);
         if !of.members().contains(&Type::None) {
             if self.held_none(made) {
-                let answer = self.truth_of(!is, span);
-                return Ok((answer, Sides::default()));
+                let test = self.is_member(made, vec![Type::None], span);
+                let test = if is { test } else { self.not(test, span) };
+                return Ok((test, Sides::default()));
             }
             let text = format!("this value is {of} and never None");
             return self.fail_none_test(id, text, !is);
@@ -211,11 +212,14 @@ impl FnCx<'_, '_> {
         if is {
             return Ok((test, known));
         }
-        Ok((self.add(ExprKind::Unary(Unary::Not, test), Type::Bool, span), (known.1, known.0)))
+        Ok((self.not(test, span), (known.1, known.0)))
     }
 
     pub(crate) fn is_member(&mut self, made: ExprId, members: Vec<Type>, span: Span) -> ExprId {
-        let made = self.opened_any(made);
+        let made = match self.tree[made].kind {
+            ExprKind::Member(whole) if matches!(self.tree[whole].of, Type::Union(_)) => whole,
+            _ => self.opened_any(made),
+        };
         if matches!(self.tree[made].of, Type::Union(_)) {
             return self.add(ExprKind::Is(made, members), Type::Bool, span);
         }

@@ -1,0 +1,17 @@
+2 1
+5 2
+six
+kept 4
+[0, 1]
+tick 1
+tick 2
+tick 3
+4
+A
+B
+C
+7 8 -1
+left 6
+left 3
+left 3
+IndexError list index out of range

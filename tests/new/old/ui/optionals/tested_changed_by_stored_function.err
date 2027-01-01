@@ -1,0 +1,22 @@
+error[borrow-conflict]: `STATE.user` may hold another value here than when it was tested
+  --> tested_changed_by_stored_function.py:51:15
+   |
+51 |         print(STATE.user.name)
+   |               ^^^^^^^^^^^^^^^
+   = help: keep what it needs of `STATE.user` in a local before that, or test it in between
+
+error[borrow-conflict]: `STATE.user` may hold another value here than when it was tested
+  --> tested_changed_by_stored_function.py:57:15
+   |
+57 |         print(STATE.user.name)
+   |               ^^^^^^^^^^^^^^^
+   = help: keep what it needs of `STATE.user` in a local before that, or test it in between
+
+error[borrow-conflict]: `STATE.user` may hold another value here than when it was tested
+  --> tested_changed_by_stored_function.py:63:15
+   |
+63 |         print(STATE.user.name)
+   |               ^^^^^^^^^^^^^^^
+   = help: keep what it needs of `STATE.user` in a local before that, or test it in between
+
+3 errors

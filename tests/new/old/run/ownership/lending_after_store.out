@@ -1,0 +1,12 @@
+Item(name='a', n=1, tags=[])
+1
+3
+[Item(name='b', n=3, tags=[])]
+c3 {'c': {3: Item(name='c', n=3, tags=['placed'])}}
+['new'] {7: Item(name='x', n=7, tags=['new'])}
+Item(name='y', n=7, tags=['renamed'])
+None ['renamed']
+big 1
+big 2
+[Item(name='0', n=0, tags=[]), Item(name='1', n=10, tags=[]), Item(name='2', n=20, tags=[])]
+last Item(name='last', n=9, tags=[])

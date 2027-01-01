@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use mir::types::syntax::diagnostics::large;
+use mir::types::syntax::diagnostics::{large, small};
 use mir::types::{ClassId, FuncId, Mode, Program, Type};
-use mir::{Body, Callee, Effect, End, Operand, Place, Root, Value, of_end, of_step, operands};
+use mir::{BlockId, Body, Callee, Effect, End, Operand, Place, Root, Value, of_end, of_step, operands};
 
 use crate::replaced::{Handed, Slot, handed, slots};
 use crate::traced::Traced;
+
+const CLOSING: &str = "GeneratorExit";
 
 type Globals = BTreeSet<usize>;
 
@@ -72,8 +74,8 @@ impl<'a> Summaries<'a> {
                 }
                 let lent = own.through.iter().filter_map(|id| self.known.get(id));
                 own.changes.extend(lent.flat_map(|one| &one.lends).copied().collect::<Vec<_>>());
-                let is_given = |(func, at, _): &&Handed| {
-                    self.known.get(func).is_some_and(|known| known.given.contains(&Slot::Param(*at)))
+                let is_given = |(callee, at, _): &&Handed| {
+                    self.given_new(&self.called(*callee)).contains(&Slot::Param(*at))
                 };
                 let slots: Vec<Slot> = own.handed.iter().filter(is_given).map(|(.., slot)| *slot).collect();
                 own.given.extend(slots);
@@ -100,7 +102,7 @@ impl<'a> Summaries<'a> {
             if let End::Yield { unwind, .. } = &block.end
                 && let End::Call { unwind, .. } = &body.blocks[large(unwind.0)].end
             {
-                found.closes |= !matches!(body.blocks[large(unwind.0)].end, End::Resume);
+                found.closes |= self.runs_on_close(body, *unwind);
             }
             let mut see = |effect: Effect| match effect {
                 Effect::Fill(place) => traced.follow(place),
@@ -135,6 +137,27 @@ impl<'a> Summaries<'a> {
         found.through = through.into_iter().flat_map(|func| self.called(Callee::Virtual(func))).collect();
         found.lends = lent.found().0;
         found
+    }
+
+    fn runs_on_close(&self, body: &Body, unwind: BlockId) -> bool {
+        let classes = &self.program.classes;
+        let closing = classes.0.iter().position(|class| &*class.name == CLOSING);
+        let is_caught = |caught: &[ClassId]| {
+            closing.is_none_or(|at| caught.iter().any(|one| classes.is_below(ClassId(small(at)), *one)))
+        };
+        let mut at = unwind;
+        loop {
+            let block = &body.blocks[large(at.0)];
+            let tested = match &block.steps[..] {
+                [mir::Step { kind: mir::StepKind::Set(_, Value::Raised(caught)), .. }] => !is_caught(caught),
+                _ => false,
+            };
+            match block.end {
+                End::Resume => return false,
+                End::Branch(_, _, other) if tested => at = other,
+                _ => return true,
+            }
+        }
     }
 
     fn resumed(&self, callee: Callee, names: &[&str]) -> Vec<FuncId> {

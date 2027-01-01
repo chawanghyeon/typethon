@@ -37,7 +37,6 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn enters(&mut self, at: Span, target: Option<ast::ExprId>) -> Turn {
-        self.may_change();
         let before = target.map_or_else(|| self.narrowed.clone(), |target| self.without_target(target));
         let mut turn = self.enters_test(at);
         turn.before = before;
@@ -138,13 +137,10 @@ impl<'a> FnCx<'_, 'a> {
         self.meets(turns.again);
         self.keeps_over(&turn);
         self.meets(vec![turn.before]);
-        match turn.test {
-            Some((test, known, no)) => {
-                self.after_test(test);
-                self.narrowed.extend(known);
-                self.narrow(&no);
-            }
-            None => self.may_change(),
+        if let Some((test, known, no)) = turn.test {
+            self.after_test(test);
+            self.narrowed.extend(known);
+            self.narrow(&no);
         }
         self.reached = !turn.is_endless;
         let other = self.block(&inside.other);

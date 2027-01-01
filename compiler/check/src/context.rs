@@ -278,7 +278,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
                 _ => Hold::Ref,
             };
             let copies = self.outlives(&param.kind, param.mode)
-                || (hold == Hold::Lent && self.stored.contains(&param.name));
+                || (hold != Hold::Ref && self.stored.contains(&param.name));
             let local = self.held(&param.name, param.kind.clone(), span, hold);
             self.modes.push(param.mode);
             walkers.push((param.clone(), local));

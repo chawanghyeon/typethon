@@ -3,7 +3,7 @@ use types::syntax::{self as ast, Binary, ExprKind as Ast, Many};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::given::{given_by, names_in};
+use crate::given::{given_by, given_by_parts, names_in};
 use crate::sources::{Around, Gives, Source, wrapped};
 use crate::{Checked, Failed};
 
@@ -412,33 +412,80 @@ impl FnCx<'_, '_> {
         let made = self.made_of(class, Vec::new(), span)?;
         let local = self.hidden(of.clone(), span);
         let out = self.add(ExprKind::Local(local), of.clone(), span);
+        let mut ready = Vec::new();
+        for step in steps {
+            let whole = self.whole_into(&step, out, (how, &of)).transpose()?;
+            let given = match whole {
+                Some(whole) => vec![whole],
+                None => self.fitted_items((name, &step.made), &args)?,
+            };
+            ready.push((step, given, whole.is_some()));
+        }
         let mut body = vec![StmtKind::Set(local, made)];
-        for mut step in steps {
-            if let Some(whole) = self.whole_into(&step, out, (how, &of)) {
-                let mut first = step.starts();
-                first.push(StmtKind::Expr(whole?));
-                body.append(&mut first);
+        body.extend(self.made_before_moves(&mut ready));
+        for (mut step, given, is_whole) in ready {
+            if is_whole {
+                body.extend(step.starts());
+                body.extend(given.into_iter().map(StmtKind::Expr));
                 continue;
             }
             let add = self.world.method(class, adds).ok_or(Failed)?;
-            let mut given = Vec::new();
-            for (made, arg) in step.made.iter().zip(&args) {
-                given.push(match self.fitted(*made, arg) {
-                    Some(fitted) => fitted,
-                    None => {
-                        let (got, at) = (self.of(*made), self.tree[*made].span);
-                        if let Some(failed) = self.not_a_part(&self.told_of(*made), arg, at) {
-                            return Err(failed);
-                        }
-                        let text = format!("this item is {got}, but the {name} holds {arg}");
-                        return self.fail(Code::InvalidAssignment, at, text);
-                    }
-                });
-            }
             let added = StmtKind::Expr(self.send(add, out, given, span)?);
             body.extend(wrapped(step.around, vec![added], span));
         }
         let body = body.into_iter().map(|kind| Stmt { kind, span }).collect();
         Ok(self.add(ExprKind::Block(body, out), of, span))
+    }
+
+    fn fitted_items(&mut self, (name, made): (&str, &[ExprId]), args: &[Type]) -> Checked<Vec<ExprId>> {
+        let mut given = Vec::new();
+        for (made, arg) in made.iter().zip(args) {
+            if let Some(fitted) = self.fitted(*made, arg) {
+                given.push(fitted);
+                continue;
+            }
+            let (got, at) = (self.of(*made), self.tree[*made].span);
+            if let Some(failed) = self.not_a_part(&self.told_of(*made), arg, at) {
+                return Err(failed);
+            }
+            let text = format!("this item is {got}, but the {name} holds {arg}");
+            return self.fail(Code::InvalidAssignment, at, text);
+        }
+        Ok(given)
+    }
+
+    fn made_before_moves(&mut self, ready: &mut [(Step, Vec<ExprId>, bool)]) -> Vec<StmtKind> {
+        let hands_over = |given: &Vec<ExprId>| given.iter().any(|one| self.hands_over(*one));
+        let Some(first) = ready.iter().position(|(_, given, _)| hands_over(given)) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        let plain =
+            ready[first..].iter_mut().take_while(|(step, _, is_whole)| !is_whole && step.around.is_empty());
+        for given in plain.flat_map(|(_, given, _)| given) {
+            if !self.is_plain_read(*given) {
+                *given = self.made_first(*given, &mut found);
+            }
+        }
+        found
+    }
+
+    fn is_plain_read(&self, made: ExprId) -> bool {
+        match self.tree[made].kind {
+            ExprKind::Into(of) | ExprKind::Member(of) => self.is_plain_read(of),
+            ExprKind::Literal(_) | ExprKind::Local(_) => true,
+            _ => false,
+        }
+    }
+
+    pub(crate) fn hands_over(&self, made: ExprId) -> bool {
+        match self.tree[made].kind {
+            ExprKind::Into(of) | ExprKind::Member(of) => self.hands_over(of),
+            ExprKind::Local(local) => {
+                let name = &self.locals[large(local.0)].name;
+                !self.world.classes.is_shared(&self.of(made)) && !given_by_parts(self.exprs, self.body, name)
+            }
+            _ => false,
+        }
     }
 }

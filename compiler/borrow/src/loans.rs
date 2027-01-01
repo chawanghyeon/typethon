@@ -88,7 +88,7 @@ impl Loans<'_> {
         local.hold == Hold::Lent || self.program.classes.borrows(&local.kind)
     }
 
-    fn carried(&self, place: &Place, now: &State) -> Held {
+    pub(crate) fn carried(&self, place: &Place, now: &State) -> Held {
         let mut held = self.base(place, now);
         if let Root::Local(local) = place.root
             && self.borrows(local)
@@ -172,6 +172,10 @@ impl Loans<'_> {
         };
         if let Value::Use(Operand::Refer(place, _)) = value {
             now.insert(local, self.carried(place, now));
+            return;
+        }
+        if let Value::Widen(Type::Lent(_), Operand::Refer(place, _)) = value {
+            now.insert(local, self.copied_out(place, now));
             return;
         }
         if self.holds_nothing(local) {
@@ -384,10 +388,8 @@ impl Loans<'_> {
         holders.sort();
         for holder in holders {
             let Some(held) = now.get(&holder) else { continue };
-            let is_it = |one: &Place| base.places.iter().any(|place| overlap(place, one));
-            let is_new = how == "change" && held.copied.iter().any(is_it);
-            if held.places.iter().any(is_it) || is_new {
-                return self.conflict(place, how, holder, span);
+            if self.is_hit(holder, held, (how, place, &base)) {
+                return self.conflict(place, how, now, (holder, span));
             }
         }
     }

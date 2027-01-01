@@ -1,0 +1,14 @@
+5 [Node(kind='leaf', text='a', kids=[]), Node(kind='leaf', text='b', kids=[]), Node(kind='and', text='', kids=[0, 1]), Node(kind='leaf', text='c', kids=[]), Node(kind='and', text='', kids=[2, 3]), Node(kind='not', text='a', kids=[4])]
+[38, 6, 7, 2]
+not -> a
+changed -> alpha
+None -> a
+gonechanged
+took 1 changed took 1
+False
+[1, 2, 3] 3
+303 [1, 2, 2]
+[1, 2] [1]
+[1, 0] []
+['noted one', 'one', 'noted two', 'noted two', 'two', 'noted three'] three
+(['p', 'q', 'r'], 3) {'words': ['U', 'VW'], 'sizes': ['1', '2']} Reply(words=['k', 'l'], size=2, first='k')

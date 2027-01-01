@@ -229,17 +229,40 @@ impl FnCx<'_, '_> {
         if self.changes_loosened(made, param) {
             return None;
         }
-        if self.world.has_parts && param.mode == Mode::Read && self.world.fits_erased(&got, wanted) {
+        if param.mode == Mode::Change {
+            return self.whole_of(made, wanted).or_else(|| self.fitted(made, wanted));
+        }
+        if param.mode == Mode::Keep {
+            return self.fitted(made, wanted);
+        }
+        if self.world.has_parts && self.world.fits_erased(&got, wanted) {
             return Some(made);
         }
-        if param.mode == Mode::Read && self.lends_as(&got, wanted) {
+        if self.lends_as(&got, wanted) {
             let span = self.tree[made].span;
             return Some(self.add(ExprKind::Member(made), wanted.clone(), span));
         }
-        if param.mode == Mode::Read && got != *wanted && self.method_of_type(wanted, "displayed") {
+        if got != *wanted && self.method_of_type(wanted, "displayed") {
             made = self.thawed(made).ok()?;
         }
         self.fitted(made, wanted)
+    }
+
+    fn whole_of(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
+        let ExprKind::Member(whole) = self.tree[made].kind else {
+            return None;
+        };
+        let (got, of) = (&self.tree[made].of, &self.tree[whole].of);
+        if of == wanted {
+            return Some(whole);
+        }
+        let Type::Union(wider) = of else { return None };
+        let is_some = wanted.members().iter().all(|one| wider.contains(one));
+        if got == wanted || !is_some || !matches!(wanted, Type::Union(_)) || !self.world.fits(got, wanted) {
+            return None;
+        }
+        let span = self.tree[made].span;
+        Some(self.add(ExprKind::Member(whole), wanted.clone(), span))
     }
 
     pub(crate) fn thawed(&mut self, made: ExprId) -> Checked<ExprId> {

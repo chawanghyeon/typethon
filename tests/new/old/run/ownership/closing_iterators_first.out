@@ -1,0 +1,16 @@
+1
+left [1, 2, 3]
+after the loop
+left [4, 5]
+4
+6
+left [6, 7]
+1 0
+2 1
+left [1, 2, 3]
+after the zip
+10
+left [1, 2]
+after the outer
+1
+[3]

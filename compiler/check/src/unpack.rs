@@ -250,6 +250,9 @@ impl FnCx<'_, '_> {
             return self.fail(Code::UnsupportedOperator, span, text);
         };
         let of = self.of(item);
+        if of.is_register() && !self.runs(by) && self.is_stored_in(held, item) {
+            return self.number_changed(item, (op, by), out, span);
+        }
         if self.runs(by) && self.world.classes.is_shared(&of) {
             let (local, read) = self.kept(item);
             out.push(StmtKind::Set(local, item));
@@ -258,6 +261,36 @@ impl FnCx<'_, '_> {
         let Some(made) = self.updated(op, (item, by), &mut out, span)? else {
             return Ok(out);
         };
+        self.put_back((held, index), (&of, made), &mut out, span)?;
+        Ok(out)
+    }
+
+    fn number_changed(
+        &mut self,
+        item: ExprId,
+        (op, by): (Binary, ast::ExprId),
+        mut out: Vec<StmtKind>,
+        span: Span,
+    ) -> Checked<Vec<StmtKind>> {
+        let of = self.of(item);
+        let (local, read) = self.kept(item);
+        self.locals[large(local.0)].hold = types::Hold::Ref;
+        out.push(StmtKind::Refer(local, item));
+        let made = self.updated(op, (read, by), &mut out, span)?;
+        let Some(made) = made.filter(|made| self.of(*made) == of) else {
+            return self.retyped(&of, made, span);
+        };
+        out.push(StmtKind::Store(read, made));
+        Ok(out)
+    }
+
+    fn put_back(
+        &mut self,
+        (held, index): (ExprId, ExprId),
+        (of, made): (&Type, ExprId),
+        out: &mut Vec<StmtKind>,
+        span: Span,
+    ) -> Checked<()> {
         let (local, value) = self.kept(made);
         out.push(StmtKind::Set(local, made));
         let func = self.method_of(held, "__setitem__");
@@ -267,11 +300,21 @@ impl FnCx<'_, '_> {
             return self.no_item_set(&self.of(held), span, span);
         };
         let Some(value) = self.fitted(value, &wanted) else {
-            let text = format!("this would change the type from {of} to {}", self.of(made));
-            return self.fail(Code::InvalidAssignment, span, text);
+            return self.retyped(of, Some(made), span);
         };
         out.push(StmtKind::Expr(self.send(func, held, vec![index, value], span)?));
         self.changed(held);
-        Ok(out)
+        Ok(())
+    }
+
+    fn retyped<T>(&mut self, of: &Type, made: Option<ExprId>, span: Span) -> Checked<T> {
+        let made = made.map_or(Type::None, |made| self.of(made));
+        self.fail(Code::InvalidAssignment, span, format!("this would change the type from {of} to {made}"))
+    }
+
+    fn is_stored_in(&self, held: ExprId, item: ExprId) -> bool {
+        let class = self.of(held).class().map(|class| &self.world.classes[class].name);
+        let is_plain = class.is_some_and(|name| matches!(&**name, "list" | "dict"));
+        is_plain && self.lends(item)
     }
 }

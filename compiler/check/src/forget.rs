@@ -33,7 +33,13 @@ impl FnCx<'_, '_> {
             for one in changed {
                 cx.changed_inside_of_here(*one);
             }
+            let tested = cx.narrowed.clone();
             cx.may_change_here();
+            let is_told = |(spot, of): &(Spot, Type)| {
+                !matches!(of, Type::Part(_) | Type::None) && cx.is_one_of_some(spot)
+            };
+            let told: Vec<(Spot, Type)> = tested.into_iter().filter(is_told).collect();
+            cx.narrowed.extend(told);
             let mut kept = before;
             cx.world.keeps_known(&mut kept, &writes);
             cx.narrowed.extend(kept);
@@ -61,6 +67,9 @@ impl FnCx<'_, '_> {
 
     fn changed_inside_of_here(&mut self, id: ExprId) {
         let seen = match self.tree[id].kind {
+            ExprKind::Member(_) if matches!(self.tree[id].of, Type::Union(_)) => {
+                self.spot(id).map(|spot| (spot, self.tree[id].of.clone()))
+            }
             ExprKind::Member(_) => {
                 self.spot(id).and_then(|spot| self.narrowed.get(&spot).cloned().map(|kind| (spot, kind)))
             }
@@ -79,7 +88,7 @@ impl FnCx<'_, '_> {
         }
         let known = std::mem::take(&mut self.narrowed);
         let is_told = |spot: &Spot| {
-            let holders = self.holders(spot);
+            let (holders, _) = self.walked_to(spot);
             classes.reaches(vec![own.clone()], |one| {
                 one.class().is_some_and(|one| {
                     holders.iter().any(|of| classes.is_below(*of, one) || classes.is_below(one, *of))
@@ -103,7 +112,22 @@ impl FnCx<'_, '_> {
             Start::Global(_) => false,
         };
         self.narrowed.retain(|spot, of| !is_part(of) || !is_outer(spot));
-        self.narrowed.extend(kept.into_iter().filter(|(_, of)| !is_part(of)));
+        for (spot, of) in kept {
+            if !is_part(&of) {
+                self.narrowed.insert(spot, of);
+            } else if let (_, kinds) = self.walked_to(&spot)
+                && let [whole @ Type::Union(_)] = &kinds[..]
+                && !of.members().contains(&Type::None)
+                && !self.narrowed.contains_key(&spot)
+            {
+                self.narrowed.insert(spot, whole.without(|one| *one == Type::None));
+            }
+        }
+    }
+
+    fn is_one_of_some(&self, spot: &Spot) -> bool {
+        let (_, kinds) = self.walked_to(spot);
+        !kinds.is_empty() && kinds.iter().all(|of| matches!(of, Type::Union(_)))
     }
 
     pub(crate) fn may_change(&mut self) {

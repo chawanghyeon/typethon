@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
-use mir::types::{ClassId, LocalId, Mode, Program, Type};
+use mir::types::{ClassId, FuncId, LocalId, Mode, Program, Type};
 use mir::{
     Block, BlockId, Body, Callee, Effect, End, Inside, Operand, Place, Root, StepKind, Value, of_end, of_step,
 };
@@ -184,8 +184,7 @@ impl Tested<'_> {
             }
             Effect::End(place) => {
                 let of = self.body.kind(place, &self.program.classes, &self.program.values);
-                let changed = self.known.may_change(&self.known.enders(&of));
-                self.doubt(now, |spot| matches!(spot.root, Root::Global(at) if changed.contains(&at)));
+                self.after_code(&self.known.enders(&of), now);
             }
             Effect::Read(_) | Effect::Move(_) => {}
         }
@@ -199,13 +198,58 @@ impl Tested<'_> {
                 self.all = all;
             }
             End::Call { callee, args, into, .. } => {
-                self.after_call((*callee, args), now);
+                if !self.after_exchange(*callee, args, now) {
+                    self.after_call((*callee, args), now);
+                }
                 if let Some(into) = into {
                     self.effect(&Effect::Fill(into), now, tells);
                 }
             }
             _ => {}
         }
+    }
+
+    fn after_exchange(&self, callee: Callee, args: &[Operand], now: &mut Doubts) -> bool {
+        let (Callee::Direct(func) | Callee::Virtual(func)) = callee;
+        let [called, own] = [func, self.body.id].map(|id| &self.program.signatures[large(id.0)]);
+        if called.span.file == 0 || own.span.file > 0 {
+            return false;
+        }
+        let name = &*called.name;
+        match (name, args) {
+            ("raw_spot", [Operand::Refer(..)]) => true,
+            ("exchanged", [Operand::Refer(place, _), _]) => {
+                let place = &self.body.origin(place);
+                now.retain(|spot, _| !is_within(spot, place));
+                true
+            }
+            ("swapped", [one, other]) => {
+                let (Some(one), Some(other)) = (self.found_spot(one), self.found_spot(other)) else {
+                    return false;
+                };
+                let known = (now.remove(&one), now.remove(&other));
+                now.extend(known.0.map(|may| (other, may)));
+                now.extend(known.1.map(|may| (one, may)));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn found_spot(&self, arg: &Operand) -> Option<Spot> {
+        let (Operand::Peek(Place { root, .. })
+        | Operand::Copy(Place { root, .. })
+        | Operand::Move(Place { root, .. })) = arg
+        else {
+            return None;
+        };
+        self.body.blocks.iter().find_map(|block| match &block.end {
+            End::Call { args, into: Some(into), .. } if into.root == *root => match args.as_slice() {
+                [Operand::Refer(place, _)] => Some(spot_of(&self.body.origin(place), false)),
+                _ => None,
+            },
+            _ => None,
+        })
     }
 
     fn after_call(&self, (callee, args): (Callee, &[Operand]), now: &mut Doubts) {
@@ -218,11 +262,18 @@ impl Tested<'_> {
             let (place, is_new) = (&self.body.origin(place), is_new(number));
             self.doubt(now, |spot| is_within(spot, place) && (is_new || is_through(spot)));
         }
-        let changed = self.known.may_change(&called);
+        self.after_code(&called, now);
+    }
+
+    fn after_code(&self, called: &[FuncId], now: &mut Doubts) {
+        let (given, late) = (self.known.given_new(called), self.known.late(called));
+        let changed = self.known.may_change(called);
         let is_whole = |at: &usize| late.contains(at) || given.contains(&Slot::Global(*at));
         let whole: BTreeSet<usize> = changed.iter().copied().filter(is_whole).collect();
         self.doubt(now, |spot| match spot.root {
-            Root::Global(at) => whole.contains(&at) || (changed.contains(&at) && is_through(spot)),
+            Root::Global(at) => {
+                whole.contains(&at) || (changed.contains(&at) && self.is_through(spot, &given))
+            }
             Root::Local(_) => false,
         });
     }
@@ -262,7 +313,8 @@ impl Tested<'_> {
             let text = format!("`{name}` may hold another value here than when it was tested");
             let help =
                 format!("keep what it needs of `{name}` in a local before that, or test it in between");
-            self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
+            let at = self.body.read_at(place, span);
+            self.found.push(Diagnostic::new(Code::BorrowConflict, at, text).with(Fix::help(help)));
         }
     }
 }

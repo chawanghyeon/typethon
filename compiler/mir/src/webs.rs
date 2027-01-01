@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use types::syntax::diagnostics::{large, small};
-use types::{ExprId, LocalId};
+use types::{ExprId, Hold, LocalId};
 
 use crate::build::Builder;
 use crate::state::{Effect, of_end, of_step};
@@ -127,6 +127,37 @@ impl<'a> Webs<'a> {
         all.filter(move |(at, one)| one.gives && self.top(*at) == web).map(|(_, one)| one.expr)
     }
 
+    fn next_use(&self, at: BlockId, after: Option<usize>, local: LocalId) -> Option<bool> {
+        let later = self.marks.iter().enumerate().filter(|(number, one)| {
+            one.spot.0 == at && one.local == local && after.is_none_or(|after| *number > after)
+        });
+        later.map(|(_, one)| one.gives).next()
+    }
+
+    pub(crate) fn is_replaced_next(&self, blocks: &[Block], read: usize) -> bool {
+        let (local, here) = (self.marks[read].local, self.marks[read].spot.0);
+        if let Some(gives) = self.next_use(here, Some(read), local) {
+            return gives;
+        }
+        let (mut seen, mut is_replaced) = (BTreeSet::new(), false);
+        let mut waiting = blocks[large(here.0)].next();
+        while let Some(at) = waiting.pop() {
+            if !seen.insert(at) {
+                continue;
+            }
+            match self.next_use(at, None, local) {
+                Some(false) => return false,
+                Some(true) => is_replaced = true,
+                None => waiting.extend(blocks[large(at.0)].next()),
+            }
+        }
+        is_replaced
+    }
+
+    pub(crate) fn read_of(&self, expr: ExprId) -> Option<usize> {
+        self.marks.iter().position(|one| one.expr == expr && !one.gives)
+    }
+
     pub(crate) fn local(&self, web: usize) -> LocalId {
         self.marks[web].local
     }
@@ -142,13 +173,18 @@ impl<'a> Webs<'a> {
 
 impl Builder<'_> {
     pub(crate) fn mark_local(&mut self, local: LocalId, expr: ExprId, gives: bool) {
-        let spot = (self.here, self.blocks[large(self.here.0)].steps.len());
+        let steps = self.blocks[large(self.here.0)].steps.len();
+        let is_set = gives && self.locals[large(local.0)].hold != Hold::Ref;
+        let spot = (self.here, if is_set { steps.saturating_sub(1) } else { steps });
         self.marks.push(Mark { local, expr, spot, gives });
     }
 
     pub(crate) fn webs(&self) -> Option<Webs<'_>> {
         let given: BTreeSet<LocalId> =
             self.marks.iter().filter(|one| one.gives).map(|one| one.local).collect();
+        if given.iter().all(|local| self.is_plain_owner(*local)) {
+            return None;
+        }
         let mut moves = Vec::new();
         for (at, block) in self.blocks.iter().enumerate() {
             let mut look = |step: usize, effect: Effect| {
@@ -163,9 +199,6 @@ impl Builder<'_> {
                 of_step(&one.kind, &mut |effect| look(step, effect));
             }
             of_end(&block.end, &mut |effect| look(block.steps.len(), effect));
-        }
-        if moves.is_empty() {
-            return None;
         }
         let mut webs = Webs::new(&self.marks);
         webs.find(&self.blocks, &moves);

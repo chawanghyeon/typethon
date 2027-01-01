@@ -134,7 +134,10 @@ impl<'a> Builder<'a> {
                 self.checked(Binary::Sub, (Self::number(0), of), into, expr.span);
             }
             _ => {
-                let value = self.simple(id);
+                let value = match expr.kind {
+                    ExprKind::Lend(of) if self.kind(into).lent().is_none() => self.into(of, &self.kind(into)),
+                    _ => self.simple(id),
+                };
                 self.step(StepKind::Set(into.clone(), value), expr.span);
             }
         }

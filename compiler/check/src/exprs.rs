@@ -227,8 +227,16 @@ impl FnCx<'_, '_> {
         let last = self.either(rest, and, span)?;
         self.back_to(outer);
         self.agree(&[value, last])?;
+        self.chosen_side((value, last), and, span)
+    }
+
+    fn chosen_side(&mut self, (value, last): (ExprId, ExprId), and: bool, span: Span) -> Checked<ExprId> {
         if self.of(value) == Type::None && self.held_none(value) {
             return Ok(if and { value } else { self.after_made(value, last, span) });
+        }
+        if [value, last].iter().all(|side| self.of(*side) == Type::Bool) {
+            let kind = if and { ExprKind::And(value, last) } else { ExprKind::Or(value, last) };
+            return Ok(self.add(kind, Type::Bool, span));
         }
         let (value, (local, read)) = match self.held_as_lent(value) {
             Some((Type::To(_), raw)) => (raw, self.kept(raw)),

@@ -2,15 +2,25 @@ use mir::Place;
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
 use mir::types::{Hold, LocalId, Type};
 
+use crate::held::State;
 use crate::loans::Loans;
 use crate::names::shown;
 
 pub(crate) const TWO_FIRST: &str = "work out one of the two in a variable first";
 
 impl Loans<'_> {
-    pub(crate) fn conflict(&mut self, place: &Place, how: &str, holder: LocalId, span: Span) {
+    pub(crate) fn conflict(
+        &mut self,
+        place: &Place,
+        how: &str,
+        now: &State,
+        (holder, span): (LocalId, Span),
+    ) {
         let how = if how == "end" { "change" } else { how };
-        let name = shown(self.body, self.program, place);
+        let owner = self.base(place, now).places.into_iter().next();
+        let name = [Some(place), owner.as_ref()].into_iter().flatten();
+        let name = name.map(|one| shown(self.body, self.program, one)).find(|name| !name.is_empty());
+        let name = name.unwrap_or_default();
         let named = self.conflict_with_name(&name, how, holder);
         let (text, help) = named.unwrap_or_else(|| self.conflict_with_hidden(&name, how, holder));
         self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));

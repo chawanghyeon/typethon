@@ -119,7 +119,7 @@ impl FnCx<'_, '_> {
         self.add(ExprKind::Member(id), kind, span)
     }
 
-    pub(crate) fn holders(&self, spot: &Spot) -> Vec<ClassId> {
+    pub(crate) fn walked_to(&self, spot: &Spot) -> (Vec<ClassId>, Vec<Type>) {
         let start = match spot.start {
             Start::Local(local) => self.locals[large(local.0)].kind.clone(),
             Start::Global(at) => self.world.values[at].kind.clone().unwrap_or(Type::Unknown),
@@ -130,7 +130,7 @@ impl FnCx<'_, '_> {
             found.extend(above.iter().filter_map(Type::class));
             now = above.iter().flat_map(|of| self.part_kinds(of, name)).collect();
         }
-        found
+        (found, now)
     }
 
     fn part_kinds(&self, of: &Type, name: &Name) -> Vec<Type> {

@@ -1,0 +1,43 @@
+error[invalid-assignment]: Literal['idle', 'busy', 'done'] is not known to be one of the values of Literal['idle', 'busy']
+  --> iterator_changes_a_tested_value.py:30:18
+   |
+30 |             only(STATE.mode)
+   |                  ^^^^^^^^^^
+   = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+error[invalid-assignment]: Literal['idle', 'busy', 'done'] is not known to be one of the values of Literal['idle', 'busy']
+  --> iterator_changes_a_tested_value.py:37:18
+   |
+37 |             only(STATE.mode)
+   |                  ^^^^^^^^^^
+   = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+error[invalid-assignment]: Literal['idle', 'busy', 'done'] is not known to be one of the values of Literal['idle', 'busy']
+  --> iterator_changes_a_tested_value.py:44:18
+   |
+44 |             only(STATE.mode)
+   |                  ^^^^^^^^^^
+   = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+error[invalid-assignment]: Literal['idle', 'busy', 'done'] is not known to be one of the values of Literal['idle', 'busy']
+  --> iterator_changes_a_tested_value.py:50:18
+   |
+50 |             only(STATE.mode)
+   |                  ^^^^^^^^^^
+   = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+error[invalid-assignment]: Literal['idle', 'busy', 'done'] is not known to be one of the values of Literal['idle', 'busy']
+  --> iterator_changes_a_tested_value.py:56:18
+   |
+56 |             only(STATE.mode)
+   |                  ^^^^^^^^^^
+   = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+error[invalid-assignment]: Literal['idle', 'busy', 'done'] is not known to be one of the values of Literal['idle', 'busy']
+  --> iterator_changes_a_tested_value.py:62:18
+   |
+62 |             only(STATE.mode)
+   |                  ^^^^^^^^^^
+   = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+6 errors

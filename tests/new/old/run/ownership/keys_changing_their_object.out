@@ -1,0 +1,47 @@
+tick 1
+tick 2
+tick 3
+weight 3
+weight 3
+weight 3
+tick 4
+0 [0, 0, 2, 0, 0] [Row(n=0), Row(n=0), Row(n=0), Row(n=1)] [[0, 3, 0], [0, 4, 0]]
+weight 4
+weight 4
+tick 5
+weight 5
+tick 6
+weight 6
+tick 7
+17
+tick 8
+-1
+tick 9
+{0: {}, 1: {4: 9, 5: 4}} {5: 17} {9: ['a']}
+tick 10
+{}
+tick 11
+set 11 10
+tick 12
+get 12
+weight 12
+set 12 13
+weight 12
+shelf 0
+set 12 13
+shelf 1
+weight 12
+get 13
+weight 12
+set 13 13
+shelf 1
+get 2
+set 2 12
+tick 13
+get 12
+weight 13
+get 14
+13 0
+{11: 10, 12: 13} {12: 13} {13: 13, 2: 12}
+0 [1, 5]
+{0: 7, 1: 0}

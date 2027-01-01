@@ -1,0 +1,11 @@
+1 2 1
+Item(name='c', n=0, tags=['kept']) Shelf(items={'a': Item(name='a', n=2, tags=[]), 'b': Item(name='b', n=1, tags=[]), 'c': Item(name='c', n=0, tags=['kept'])}, last=None)
+True Item(name='d', n=50, tags=[])
+False None
+[1, 0] [2, 0]
+['start11', 'a12', 'b11', "Item(name='missing', n=5, tags=[])"] Shelf(items={'a': Item(name='a', n=12, tags=[]), 'b': Item(name='b', n=11, tags=[]), 'c': Item(name='c', n=0, tags=['kept'])}, last=None)
+Item(name='x', n=1, tags=[]) 3
+[Item(name='x', n=1, tags=[]), Item(name='y', n=3, tags=[]), Item(name='made', n=7, tags=[])] 7 -1
+[1, 2, 6] [[1, 0], [2, 3, 1]]
+5 17 [[1, 0, 4], [2, 3, 1]]
+[0, 1, 0, 1, 0, 1, 0, 1, 2]

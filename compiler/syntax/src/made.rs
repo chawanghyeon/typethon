@@ -178,7 +178,7 @@ impl Reader<'_> {
         };
         if let Some(call) = inner {
             let kept = matches!(&self.exprs[call.callee].kind,
-                ExprKind::Name(name) if matches!(&**name, "map" | "filter"));
+                ExprKind::Name(name) if matches!((&**name, call.args.len()), ("map" | "filter", _) | ("iter", 2)));
             let mut args = Vec::new();
             for (at, arg) in call.args.iter().enumerate() {
                 args.push(if kept && at == 0 { *arg } else { self.lent(*arg, given) });

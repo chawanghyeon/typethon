@@ -69,10 +69,14 @@ impl<'a> Builder<'a> {
         if let ExprKind::Member(raw) = self.tree[of].kind
             && matches!(&self.tree[raw].of, Type::To(all) if matches!(**all, Type::Union(_)))
         {
-            let base = self.place_or_temp(raw).inside(Inside::Lent);
-            return self.member(base, &expr.of);
+            let base = self.place_or_temp(raw);
+            let is_lent = self.kind(&base).lent().is_some();
+            return self.member(if is_lent { base.inside(Inside::Lent) } else { base }, &expr.of);
         }
         let base = self.place_or_temp(of);
+        if self.tree[of].of.lent().is_some() && self.kind(&base).lent().is_none() {
+            return base;
+        }
         match &self.tree[of].of {
             Type::To(all) if matches!(**all, Type::Union(_)) => {
                 let into = self.made(expr.of.clone(), Hold::Lent, expr.span);
@@ -193,7 +197,7 @@ impl<'a> Builder<'a> {
     pub(crate) fn bind(&mut self, local: LocalId, value: ExprId, span: Span) {
         let local = self.part(local, (value, true));
         if self.locals[types::syntax::diagnostics::large(local.0)].hold != Hold::Ref {
-            return self.assign(&Place::local(local), value, span);
+            return self.bind_address(local, value, span);
         }
         let used = self.used.len();
         let place = self.place_or_temp(value);
@@ -203,6 +207,27 @@ impl<'a> Builder<'a> {
         }
         self.mark_local(local, value, true);
         self.set(local, Value::Use(Operand::Refer(place, Mode::Read)), span);
+    }
+
+    pub(crate) fn bind_address(&mut self, local: LocalId, value: ExprId, span: Span) {
+        let is_held = self.kind(&Place::local(local)).lent().is_none();
+        let is_named = !self.locals[types::syntax::diagnostics::large(local.0)].name.is_empty();
+        match self.tree[value].of.lent() {
+            Some(of) if is_held => {
+                let made = self.temp(of.clone(), span);
+                self.value_into(&Place::local(made), value);
+                self.replace(&Place::local(local), Operand::Move(Place::local(made)), span);
+            }
+            Some(_) => {
+                self.assign(&Place::local(local), value, span);
+                self.mark_local(local, value, true);
+            }
+            None if is_named && !self.tree[value].of.is_register() => {
+                self.assign(&Place::local(local), value, span);
+                self.mark_local(local, value, true);
+            }
+            None => self.assign(&Place::local(local), value, span),
+        }
     }
 
     pub(crate) fn refer_into(&mut self, into: LocalId, id: ExprId) {
@@ -269,7 +294,11 @@ impl<'a> Builder<'a> {
 
     pub(crate) fn held_long(&mut self, id: ExprId, mode: Mode) -> Option<Place> {
         let is_kept = mode == Mode::Keep || self.tree[id].of.is_register() && mode == Mode::Read;
-        (!is_kept).then(|| self.place(id).unwrap_or_else(|| self.lasting(id)))
+        let is_wider = matches!(self.tree[id].kind, ExprKind::Into(_));
+        (!is_kept).then(|| {
+            let lent = if is_wider { self.lent_place(id, mode) } else { self.place(id) };
+            lent.unwrap_or_else(|| self.lasting(id))
+        })
     }
 
     pub(crate) fn given(&mut self, id: ExprId, mode: Mode) -> Operand {

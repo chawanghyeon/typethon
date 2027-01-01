@@ -228,6 +228,7 @@ run/collections/dict_removals.py
 run/collections/dict_setdefault.py
 run/collections/dict_union.py
 run/collections/dict_update.py
+run/collections/dicts.py
 run/collections/empty_by_name.py
 run/collections/empty_dict_filled_by_update.py
 run/collections/empty_for_optional.py
@@ -411,6 +412,7 @@ run/control/nested_targets_comprehended.py
 run/control/order_of_an_exchange.py
 run/control/range_step_of_zero.py
 run/control/reversed_in_enumerate_and_zip.py
+run/control/targets_keep_earlier_values.py
 run/control/targets_left_to_right.py
 run/control/walrus.py
 run/control/while_until_none.py
@@ -574,11 +576,14 @@ run/functions/generic_run_time_template.py
 run/functions/generic_shapes.py
 run/functions/generic_star_args.py
 run/functions/generics.py
+run/functions/iter_sentinel.py
+run/functions/iter_sentinel_stops.py
 run/functions/iterables_passed_on.py
 run/functions/iterator_of_own_class.py
 run/functions/keyword_arguments.py
 run/functions/lambdas_without_parameters.py
 run/functions/literal_from_a_tested_text.py
+run/functions/literal_kept_past_calls.py
 run/functions/literal_values.py
 run/functions/local_named_like_a_function.py
 run/functions/max_of_values_by_key.py
@@ -615,6 +620,7 @@ run/functions/star_args.py
 run/functions/star_into_packed.py
 run/functions/star_list_argument.py
 run/functions/star_of_call.py
+run/functions/stored_functions_change_fields.py
 run/functions/task_collections.py
 run/functions/task_group_basics.py
 run/functions/task_group_create_late.py
@@ -670,7 +676,9 @@ run/optionals/assert_narrows.py
 run/optionals/borrowed_choice.py
 run/optionals/branch_reads_below_a_tested_name.py
 run/optionals/default_assigned.py
+run/optionals/exchanged_names_keep_what_is_known.py
 run/optionals/field_kept_after_loop.py
+run/optionals/field_narrowed_passed_as_optional.py
 run/optionals/field_narrowing.py
 run/optionals/frozenset_of_literals.py
 run/optionals/get_of_optional_values.py
@@ -679,6 +687,7 @@ run/optionals/get_with_other_type.py
 run/optionals/given_in_finally.py
 run/optionals/in_display_of_optionals.py
 run/optionals/in_works_out_the_container.py
+run/optionals/inout_union_after_none_test.py
 run/optionals/isinstance_of_optional.py
 run/optionals/known_after_for_else.py
 run/optionals/known_none.py
@@ -711,6 +720,7 @@ run/optionals/or_of_an_item.py
 run/optionals/part_of_new_object.py
 run/optionals/part_of_new_value.py
 run/optionals/slice_bound_that_may_be_none.py
+run/optionals/swapped_after_a_test.py
 run/optionals/swapped_with_a_tested_name.py
 run/optionals/taken_out_after_a_test.py
 run/optionals/tested_name_as_key.py
@@ -733,11 +743,13 @@ run/optionals/use_optional_after_move.py
 run/optionals/walrus_ends_narrowing.py
 run/optionals/walrus_right_of_comparison.py
 run/ownership/append_of_a_shown_object.py
+run/ownership/arguments_change_receiver.py
 run/ownership/augmented_await_apart.py
 run/ownership/augmented_nonlocal.py
 run/ownership/augmented_reads_container.py
 run/ownership/borrow_from_loop_variable.py
 run/ownership/borrow_kept_when_call_raises.py
+run/ownership/borrow_or_own.py
 run/ownership/borrow_rebound.py
 run/ownership/borrow_then_either.py
 run/ownership/borrow_then_own.py
@@ -749,6 +761,7 @@ run/ownership/borrows.py
 run/ownership/branch_borrow_or_own.py
 run/ownership/branch_borrow_then_own_used_after.py
 run/ownership/change_through_local_borrow.py
+run/ownership/closing_iterators_first.py
 run/ownership/copy_list_of_locks.py
 run/ownership/deep_copy.py
 run/ownership/deepcopy_slices.py
@@ -771,7 +784,9 @@ run/ownership/inout_changes_caller.py
 run/ownership/inout_temporary.py
 run/ownership/joined_copied_lists.py
 run/ownership/joined_slices_that_are_only_read.py
+run/ownership/keys_changing_their_object.py
 run/ownership/learned_optional.py
+run/ownership/lending_after_store.py
 run/ownership/lending_coroutines.py
 run/ownership/lending_dict_looped.py
 run/ownership/lending_functions.py
@@ -783,6 +798,7 @@ run/ownership/lending_variables.py
 run/ownership/lent_changed_after_search.py
 run/ownership/lent_displays.py
 run/ownership/lent_elements.py
+run/ownership/lent_list_handed_on.py
 run/ownership/lent_list_of_later_owner.py
 run/ownership/lent_slices.py
 run/ownership/lent_tuple_unpacked.py
@@ -809,14 +825,18 @@ run/ownership/pair_of_borrowed_parts.py
 run/ownership/part_behind_two_optionals_handed_over.py
 run/ownership/part_of_a_narrowed_optional_handed_over.py
 run/ownership/place_or_new.py
+run/ownership/printed_beside_a_log_of_del.py
 run/ownership/rebound_from_parameter.py
 run/ownership/recursive_reader_of_lender.py
 run/ownership/remove_own_item.py
+run/ownership/replaced_value_ends_after_store.py
+run/ownership/return_inout_param_lent.py
 run/ownership/returned_view_methods.py
 run/ownership/returned_views.py
 run/ownership/returned_views_async.py
 run/ownership/sorted_lends_across_waits.py
 run/ownership/spread_copied_items.py
+run/ownership/stored_in_init_then_read.py
 run/ownership/stored_key_once.py
 run/ownership/swap_of_fields_by_index.py
 run/ownership/swaps.py
@@ -829,7 +849,9 @@ run/ownership/tuple_of_lent_items.py
 run/ownership/tuple_parameter_unpacked.py
 run/ownership/two_names_walk_a_chain.py
 run/ownership/union_moves.py
+run/ownership/values_lent_as_a_wider_type_to_a_coroutine.py
 run/ownership/values_shared_freely.py
+run/ownership/variants_tested_again.py
 run/ownership/views_reordered.py
 run/programs/condition_wait_for.py
 run/programs/graph_bfs.py
@@ -1261,6 +1283,7 @@ ui/optionals/list_item_none.py
 ui/optionals/narrowing_ended_by_lent_object.py
 ui/optionals/none_from_a_branch_of_an_argument.py
 ui/optionals/taken_out_after_a_call.py
+ui/optionals/tested_changed_by_stored_function.py
 ui/optionals/tuple_item_none.py
 ui/optionals/type_known.py
 ui/optionals/union_isinstance_never.py
@@ -1336,6 +1359,7 @@ ui/ownership/set_changed_in_loop.py
 ui/ownership/shared_changed_by_membership_test.py
 ui/ownership/shared_closure_run_again.py
 ui/ownership/shared_named_in_callee_across_await.py
+ui/ownership/shared_variant_changed_by_call.py
 ui/ownership/sorted_shares_items.py
 ui/ownership/target_rebound_by_passed_closure.py
 ui/ownership/use_after_move_to_own.py

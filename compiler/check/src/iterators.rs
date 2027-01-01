@@ -82,10 +82,18 @@ impl FnCx<'_, '_> {
         }
         let next = self.method_of(read, next).ok_or(Failed)?;
         let given = self.send_wait(next, (read, Vec::new()), span, is_async)?;
+        let (test, item) = self.until_raised(given, ended, span)?;
+        Ok(Source::new(before, test, Gives::One(item)))
+    }
+
+    pub(crate) fn until_raised(
+        &mut self,
+        given: ExprId,
+        ended: &str,
+        span: Span,
+    ) -> Checked<(ExprId, ExprId)> {
         let (item, item_read) = self.kept(given);
-        let yes = self.add(ExprKind::Literal(Literal::Bool(true)), Type::Bool, span);
-        let (more, more_read) = self.kept(yes);
-        let no = self.add(ExprKind::Literal(Literal::Bool(false)), Type::Bool, span);
+        let ((more, more_read), no, yes) = self.flag(span);
         let ended = self.world.library_class(ended).ok_or(Failed)?;
         let class = self.world.class(ended, Vec::new());
         let caught = self.hidden(self.world.type_of(class), span);
@@ -93,7 +101,7 @@ impl FnCx<'_, '_> {
         let handler = Handler { classes: vec![class], caught, body: one(StmtKind::Set(more, no)) };
         let tried = StmtKind::Try(one(StmtKind::Set(item, given)), vec![handler], Vec::new());
         let test = self.blocked(vec![StmtKind::Set(more, yes), tried], more_read, span);
-        Ok(Source::new(before, test, Gives::One(item_read)))
+        Ok((test, item_read))
     }
 
     pub(crate) fn expressed(&mut self, made: ast::ExprId, over: &[ast::Over], span: Span) -> Checked<Source> {

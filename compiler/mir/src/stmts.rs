@@ -60,7 +60,7 @@ impl<'a> Builder<'a> {
             StmtKind::Set(local, id) | StmtKind::Refer(local, id) => {
                 let local = self.part(*local, (*id, true));
                 if self.locals[large(local.0)].hold != Hold::Ref {
-                    return self.assign(&Place::local(local), *id, span);
+                    return self.bind_address(local, *id, span);
                 }
                 self.referred.push((local, *id));
                 let (kept, ended, used) = (self.temps.len(), self.ended_here.len(), self.used.len());
@@ -141,11 +141,15 @@ impl<'a> Builder<'a> {
         self.replace(into, made, span);
     }
 
-    fn replace(&mut self, into: &Place, made: Operand, span: Span) {
+    pub(crate) fn replace(&mut self, into: &Place, made: Operand, span: Span) {
         let of = self.kind(into);
         let is_first =
             self.is_start && matches!(into, Place { root: Root::Global(_), path } if path.is_empty());
-        if !is_first && self.classes().needs_drop(&of) {
+        let is_seen = matches!(into.root, Root::Global(_)) && self.program.copied.ends(&of);
+        if !is_first && is_seen {
+            let old = self.temp(of, span);
+            self.set(old, Value::Use(Operand::Peek(into.clone())), span);
+        } else if !is_first && self.classes().needs_drop(&of) {
             self.step(StepKind::Drop(into.clone()), span);
         }
         self.step(StepKind::Set(into.clone(), Value::Use(made)), span);

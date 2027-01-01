@@ -1,0 +1,11 @@
+idle a 
+idle b
+['a', 'b']
+working idle
+steps 1 4
+working idle
+working busy
+working idle
+maybe busy
+busy
+BUSY

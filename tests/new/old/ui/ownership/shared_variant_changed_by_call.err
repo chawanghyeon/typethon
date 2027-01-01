@@ -1,0 +1,36 @@
+error[borrow-conflict]: `SHAPE` may hold another value here than when it was tested
+  --> shared_variant_changed_by_call.py:42:15
+   |
+42 |         print(SHAPE.name)
+   |               ^^^^^^^^^^
+   = help: keep what it needs of `SHAPE` in a local before that, or test it in between
+
+error[borrow-conflict]: `CURRENT` may hold another value here than when it was tested
+  --> shared_variant_changed_by_call.py:48:15
+   |
+48 |         print(CURRENT.name)
+   |               ^^^^^^^^^^^^
+   = help: keep what it needs of `CURRENT` in a local before that, or test it in between
+
+error[borrow-conflict]: `STATE.user` may hold another value here than when it was tested
+  --> shared_variant_changed_by_call.py:54:15
+   |
+54 |         print(STATE.user.name)
+   |               ^^^^^^^^^^^^^^^
+   = help: keep what it needs of `STATE.user` in a local before that, or test it in between
+
+error[borrow-conflict]: `CURRENT` may hold another value here than when it was tested
+  --> shared_variant_changed_by_call.py:61:19
+   |
+61 |             print(CURRENT.name)
+   |                   ^^^^^^^^^^^^
+   = help: keep what it needs of `CURRENT` in a local before that, or test it in between
+
+error[borrow-conflict]: `CURRENT` may hold another value here than when it was tested
+  --> shared_variant_changed_by_call.py:68:15
+   |
+68 |         print(CURRENT.name)
+   |               ^^^^^^^^^^^^
+   = help: keep what it needs of `CURRENT` in a local before that, or test it in between
+
+5 errors

@@ -1,0 +1,3 @@
+Node(label='a!')
+b
+Node(label='a!') Node(label='b!')

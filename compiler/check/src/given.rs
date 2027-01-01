@@ -16,6 +16,12 @@ pub(crate) fn given_by(exprs: &ast::Exprs, whole: &[ast::ExprId]) -> Vec<Name> {
     found.into_iter().collect()
 }
 
+pub(crate) fn given_by_parts(exprs: &ast::Exprs, body: &[ast::Stmt], name: &Name) -> bool {
+    let mut found = crate::nested::given_outside(body);
+    each_expr(exprs, body, &mut |id| given_in(exprs, id, &mut found));
+    found.contains(name)
+}
+
 pub(crate) fn stored(exprs: &ast::Exprs, body: &[ast::Stmt]) -> BTreeSet<Name> {
     let mut found = BTreeSet::new();
     each_expr(exprs, body, &mut |id| given_in(exprs, id, &mut found));

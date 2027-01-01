@@ -2,7 +2,7 @@ use types::syntax::diagnostics::large;
 use types::{HELD, Hold, Mode, Type};
 
 use crate::build::Builder;
-use crate::{BlockId, End, Inside, Operand, Place, Root, Step, StepKind, Value, operands};
+use crate::{BlockId, Callee, End, Inside, Operand, Place, Root, Step, StepKind, Value, operands};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Mark {
@@ -59,6 +59,26 @@ impl Builder<'_> {
         kept.inside(Inside::Deref)
     }
 
+    fn may_give(&self, callee: Callee, place: &Place) -> bool {
+        let (Callee::Direct(func) | Callee::Virtual(func)) = callee;
+        let Some(gives) = &self.program.signatures[large(func.0)].gives else {
+            return true;
+        };
+        let (mut so_far, mut names) = (Place { root: place.root, path: Vec::new() }, Vec::new());
+        if let Root::Global(at) = place.root {
+            names.push(&self.program.values[at].name);
+        }
+        for step in &place.path {
+            let fields = self.kind(&so_far).class().map_or(&[][..], |class| &self.classes()[class].fields);
+            if let Inside::Field(at) = step {
+                let Some(field) = fields.get(*at) else { return true };
+                names.push(&field.name);
+            }
+            so_far.path.push(step.clone());
+        }
+        names.into_iter().any(|name| gives.contains(name))
+    }
+
     fn may_replace(&self, place: &Place, mark: Mark) -> bool {
         let is_global = matches!(place.root, Root::Global(_));
         let is_around = |at: &Place| at.root == place.root && place.path.starts_with(&at.path);
@@ -68,13 +88,20 @@ impl Builder<'_> {
             _ => false,
         };
         let ends = |end: &End| match end {
-            End::Call { args, .. } => is_global || args.iter().any(is_changed),
+            End::Call { callee, args, .. } => {
+                (is_global || args.iter().any(is_changed)) && self.may_give(*callee, place)
+            }
             _ => false,
         };
+        self.any_since(mark, sets, ends)
+    }
+
+    fn any_since(&self, mark: Mark, step: impl Fn(&Step) -> bool, end: impl Fn(&End) -> bool) -> bool {
         let first = &self.blocks[large(mark.block.0)];
-        first.steps[mark.steps..].iter().any(sets)
-            || (ends(&first.end) && self.blocks.len() > mark.blocks)
-            || self.blocks[mark.blocks..].iter().any(|block| block.steps.iter().any(sets) || ends(&block.end))
+        let later = &self.blocks[mark.blocks..];
+        first.steps[mark.steps..].iter().any(&step)
+            || (end(&first.end) && !later.is_empty())
+            || later.iter().any(|block| block.steps.iter().any(&step) || end(&block.end))
     }
 
     pub(crate) fn unchanged(&mut self, operand: Operand, mark: Mark) -> Operand {
@@ -119,17 +146,14 @@ impl Builder<'_> {
         };
         let sets = |step: &Step| matches!(&step.kind, StepKind::Set(into, _) if is_around(into));
         let ends = |end: &End| match end {
-            End::Call { args, into, .. } => {
+            End::Call { callee, args, into, .. } => {
                 let changes =
                     |arg: &Operand| matches!(arg, Operand::Refer(at, Mode::Change) if is_around(at));
-                into.as_ref().is_some_and(is_around) || args.iter().any(changes)
+                let may_give = || !is_lent || self.may_give(*callee, place);
+                into.as_ref().is_some_and(is_around) || args.iter().any(changes) && may_give()
             }
             _ => false,
         };
-        let first = &self.blocks[large(mark.block.0)];
-        let later = &self.blocks[mark.blocks..];
-        first.steps[mark.steps..].iter().any(sets)
-            || ends(&first.end)
-            || later.iter().any(|block| block.steps.iter().any(sets) || ends(&block.end))
+        self.any_since(mark, sets, ends)
     }
 }
