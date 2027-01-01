@@ -62,7 +62,7 @@ impl FnCx<'_, '_> {
             Type::Str => ("a str has no `.copy()` in CPython".to_owned(), format!("`str({held})`"), None),
             _ => (
                 format!("{of} has no `.copy()` in CPython"),
-                format!("`{}.deepcopy({held})`", copied.home),
+                format!("`{}({held})`", copied.call),
                 copied.import,
             ),
         };

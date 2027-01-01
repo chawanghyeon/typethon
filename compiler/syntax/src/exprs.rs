@@ -53,9 +53,7 @@ impl Reader<'_> {
             py::Expr::Call(e) => ExprKind::Call(self.call(e)),
             py::Expr::Attribute(e) => ExprKind::Attribute(self.expr(&e.value), self.name(e.attr.as_str())),
             py::Expr::Subscript(e) => self.subscript(e),
-            py::Expr::StringLiteral(e) if self.is_half(e) => {
-                ExprKind::Other("half of a surrogate pair in a str")
-            }
+            py::Expr::StringLiteral(e) if self.is_half(e) => ExprKind::Half,
             other => literal(other).map_or_else(|| self.larger_expr(other), ExprKind::Literal),
         };
         let span = self.span(expr);

@@ -217,9 +217,6 @@ impl FnCx<'_, '_> {
     }
 
     fn no_tree_of(&mut self, class: ClassId, of: &Type, span: Span) -> Checked<ExprId> {
-        if self.world.args_as(of, "set").is_none() {
-            return self.unsupported(&format!("`asdict` of a field that is {of}"), span);
-        }
         let shown = &self.world.infos[large(class.0)].shown;
         let text = format!(
             "`asdict` of {shown}: the dict it gives is an `Any`, which does not hold a value of type {of}"

@@ -34,6 +34,7 @@ const ABSENT: [&str; 24] = [
     "aiter",
     "anext",
 ];
+const VIEWS: [&str; 3] = ["keys", "values", "items"];
 const SCALARS: [&str; 3] = ["str", "int", "float"];
 const TYPES: [&str; 6] = ["int", "float", "bool", "str", "bytes", "None"];
 
@@ -118,7 +119,10 @@ impl World<'_> {
             let text = "`object` stands for every type, and typethon types each value strictly";
             return self.error_with(Code::InvalidTypeForm, span, text, Fix::unsafe_one(STRICT, edits));
         }
-        let fix = self.near_type(span, name);
+        let fix = match &**name {
+            "callable" => Some(Fix::help("write what it takes and gives, as `Callable[[int], str]`")),
+            _ => self.near_type(span, name),
+        };
         let text = format!("unknown type `{name}`");
         match fix {
             Some(fix) => self.error_with(Code::InvalidTypeForm, span, text, fix),
@@ -134,6 +138,9 @@ impl World<'_> {
     }
 
     pub(crate) fn near_member(&self, of: &Type, name: &str, span: Span) -> Option<Fix> {
+        if VIEWS.contains(&name) && self.args_as(of, "dict").is_some() {
+            return Some(Fix::help("it is looped over, or made a `list(...)` or a `set(...)` first"));
+        }
         let known = match of.class() {
             Some(class) => self.members_named(class),
             None => {

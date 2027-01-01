@@ -91,7 +91,10 @@ impl<'a> FnCx<'_, 'a> {
                 Some(Yields { gives: Some(Type::Unknown), result: Type::Unknown, delegates: false })
             }
             (true, Some((gives, result)), _) => Some(Yields { gives: Some(gives), result, delegates: false }),
-            (true, None, None) => Some(Yields { gives: None, result: Type::Unknown, delegates: false }),
+            (true, None, None) => {
+                let known = self.hints.get(&self.world.func(self.id).span.start).cloned();
+                Some(Yields { gives: None, result: known.unwrap_or(Type::Unknown), delegates: false })
+            }
             (true, None, Some(result)) => {
                 if !result.is_unknown() {
                     let text = format!("`{name}` has `yield`, so calling it gives an iterator");

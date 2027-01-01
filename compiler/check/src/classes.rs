@@ -281,10 +281,14 @@ impl<'a> World<'a> {
         let mut found = Vec::new();
         crate::flow::each_stmt(&init.body, &mut |stmt| match &stmt.kind {
             StmtKind::Annotated { target, annotation, .. } => {
-                found.extend(field_of(*target).map(|name| (name, Some(*annotation), (*target, *target))));
+                found.extend(
+                    field_of(*target).map(|name| (name, Some(*annotation), (*target, *target, true))),
+                );
             }
-            StmtKind::Assign(targets, value) if targets.len() == 1 => {
-                found.extend(field_of(targets[0]).map(|name| (name, None, (targets[0], *value))));
+            StmtKind::Assign(targets, value) => {
+                for (target, value, is_alone) in crate::open_fields::sides(exprs, targets, *value) {
+                    found.extend(field_of(target).map(|name| (name, None, (target, value, is_alone))));
+                }
             }
             _ => {}
         });

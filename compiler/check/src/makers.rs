@@ -158,7 +158,10 @@ impl FnCx<'_, '_> {
         });
         let Some((at, method, _)) = found else {
             let shown = class.decl.name.clone();
-            return self.unsupported(&format!("`{name}` called on `{shown}` without its types"), span);
+            let text =
+                format!("no argument says what the types of `{shown}` are, which `{name}` is compiled for");
+            let help = format!("name them, as `{shown}[int].{name}(...)`");
+            return self.fail_with(Code::InvalidCall, span, text, Fix::help(help));
         };
         let skipped = usize::from(has(exprs, &method.decorators, "classmethod"));
         let vars = self.world.vars_of(unit, method);

@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use types::syntax::diagnostics::{Applies, Edit, Fix};
+use types::syntax::diagnostics::{Applies, Edit, Fix, large};
 use types::syntax::{self as ast, ExprKind, Name, Passing, StmtKind as Written};
 use types::{FuncId, Mode};
 
@@ -28,10 +28,28 @@ impl<'a> World<'a> {
             return known.decl.map(|decl| vec![decl]);
         };
         let has = |class: &usize| method(&self.class_decls[*class], &decl.name).is_some();
+        let decls = self.declared_with(home, has);
+        Some(decls.into_iter().filter_map(|class| method(&self.class_decls[class], &decl.name)).collect())
+    }
+
+    pub(crate) fn overriding(&self, home: usize, name: &str) -> Vec<usize> {
+        let is_it = |decl: &usize| {
+            *decl != home
+                && self.lineage(*decl).contains(&home)
+                && self.class_decls[*decl].method(name).is_some()
+        };
+        (0..self.class_decls.len()).filter(is_it).collect()
+    }
+
+    fn declared_with(&self, home: usize, has: impl Fn(&usize) -> bool + Copy) -> Vec<usize> {
         let root = self.lineage(home).into_iter().rfind(has).unwrap_or(home);
-        let all = (0..self.class_decls.len())
-            .filter(|class| self.class_decls[*class].unit == 0 && self.lineage(*class).contains(&root));
-        Some(all.filter_map(|class| method(&self.class_decls[class], &decl.name)).collect())
+        let below: Vec<usize> = (0..self.class_decls.len())
+            .filter(|class| self.class_decls[*class].unit == 0 && self.lineage(*class).contains(&root))
+            .collect();
+        let fitted = self.classes.0.iter().zip(&self.infos).filter(|(_, info)| below.contains(&info.decl));
+        let fits = fitted.flat_map(|(class, _)| &class.fits).map(|base| self.infos[large(base.0)].decl);
+        let fits: BTreeSet<usize> = fits.filter(|decl| !below.contains(decl) && has(decl)).collect();
+        below.into_iter().chain(fits).collect()
     }
 
     fn is_fixed(name: &str) -> bool {

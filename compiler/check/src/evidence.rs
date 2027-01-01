@@ -1,9 +1,10 @@
 use types::Type;
 use types::syntax::diagnostics::{Edit, Fix};
-use types::syntax::{ExprId, ExprKind, Exprs, Literal, Stmt, StmtKind, Unary};
+use types::syntax::{ExprId, ExprKind, Exprs, Literal, Passing, Stmt, StmtKind, Unary};
 
 use crate::flow::{each_expr, each_stmt};
 use crate::goes::{falls_off, has_yield};
+use crate::joined_types::packed;
 use crate::signatures::literal_type;
 use crate::world::World;
 
@@ -29,17 +30,21 @@ pub(crate) fn for_param(world: &World, at: usize, index: usize) -> Fix {
 
 pub(crate) fn passed(world: &World, at: usize, index: usize) -> Option<String> {
     let func = &world.funcs[at];
-    let mut names: Vec<String> = Vec::new();
-    for kind in &func.passed[index] {
-        let name = kind.to_string();
-        if !names.contains(&name) {
-            names.push(name);
-        }
+    let mut kinds = func.passed[index].clone();
+    let default = func.decl.and_then(|decl| decl.params.get(index)?.default);
+    let Some(parts) = default.and_then(|id| world.default_kinds(func.scope.unit, id)) else {
+        return world.joined_text(&kinds, false);
+    };
+    if parts.contains(&Type::Unknown) || kinds.iter().any(|kind| !matches!(kind, Type::Tuple(_))) {
+        return None;
     }
-    let gives_none = names.iter().any(|n| n == "None");
-    names.retain(|n| n != "None");
-    let none = if gives_none { " | None" } else { "" };
-    (!names.is_empty()).then(|| format!("{}{none}", names.join(" | ")))
+    kinds.push(Type::Tuple(parts.into()));
+    let items = kinds.iter().flat_map(|kind| match kind {
+        Type::Tuple(all) => all.to_vec(),
+        _ => Vec::new(),
+    });
+    let item = world.joined_text(&items.collect::<Vec<_>>(), false)?;
+    Some(packed(Passing::Rest, item))
 }
 
 fn first_use(world: &World, at: usize, name: &str) -> Option<String> {

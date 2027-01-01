@@ -1,14 +1,16 @@
-error[unsupported-syntax]: typethon does not have `TypedDict` yet
+error[unsupported-syntax]: a `TypedDict` is a class, whose fields each have a written type
  --> typed_dict_key_of_no_class.py:3:8
   |
 3 | Node = TypedDict("Node", {"__typename": str, "id": int})
   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `class NAME(TypedDict):` with one line `key: TYPE` for each key
 
-error[unsupported-syntax]: typethon does not have `TypedDict` yet
+error[unsupported-syntax]: a `TypedDict` is a class, whose fields each have a written type
  --> typed_dict_key_of_no_class.py:4:8
   |
 4 | Rule = TypedDict("Rule", {"from": str, "to": str})
   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `class NAME(TypedDict):` with one line `key: TYPE` for each key
 
 error[invalid-index]: `Leaf` has no key `__kind`. Did you mean `_Leaf__kind`?
   --> typed_dict_key_of_no_class.py:13:19

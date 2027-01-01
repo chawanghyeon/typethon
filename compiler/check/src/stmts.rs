@@ -118,7 +118,7 @@ impl<'a> FnCx<'_, 'a> {
             Ast::Nonlocal(names) => self.declared_first(names, stmt.span),
             Ast::Other(what) => self.unsupported(what, stmt.span),
             Ast::Delete(targets) => self.deleted(targets, stmt.span),
-            _ => self.unsupported("this statement here", stmt.span),
+            _ => self.unknown_statement(stmt),
         }
     }
 
@@ -350,7 +350,9 @@ impl<'a> FnCx<'_, 'a> {
             answers.clone().unwrap_or_else(|| func.result.get_or_insert_with(|| got.clone()).clone());
         let name = func.name.clone();
         let is_same = wanted == got || wanted.is_unknown();
-        if is_same || (answers.is_none() && self.answers_also(&got)) {
+        let is_wider =
+            if answers.is_none() { self.answers_also(&got) } else { self.ends_also(&wanted, &got) };
+        if is_same || is_wider {
             return Ok(StmtKind::Return(made));
         }
         self.returning = true;

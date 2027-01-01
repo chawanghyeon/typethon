@@ -1,11 +1,12 @@
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
-use types::syntax::{self as ast, ExprKind, Name};
+use types::syntax::{self as ast, ExprKind, Name, Passing};
 use types::{ClassId, Type};
 
 use crate::context::FnCx;
 use crate::data::Rule;
 use crate::evidence::passed;
 use crate::funcs::Scope;
+use crate::joined_types::packed;
 use crate::kinds;
 use crate::signatures::literal_type;
 use crate::world::World;
@@ -22,9 +23,33 @@ pub(crate) struct OpenField {
     target: Span,
     param: Option<usize>,
     written: Option<ast::ExprId>,
+    passing: Passing,
     is_alone: bool,
     shape: &'static str,
     seen: Vec<Type>,
+}
+
+pub(crate) fn sides(
+    exprs: &ast::Exprs,
+    targets: &[ast::ExprId],
+    value: ast::ExprId,
+) -> Vec<(ast::ExprId, ast::ExprId, bool)> {
+    let mut found = Vec::new();
+    for target in targets {
+        let parts = match &exprs[*target].kind {
+            ExprKind::Tuple(parts) | ExprKind::List(parts) => parts,
+            _ => {
+                found.push((*target, value, targets.len() == 1));
+                continue;
+            }
+        };
+        let values = match &exprs[value].kind {
+            ExprKind::Tuple(values) if values.len() == parts.len() => values.clone(),
+            _ => parts.clone(),
+        };
+        found.extend(parts.iter().zip(values).map(|(part, value)| (*part, value, false)));
+    }
+    found
 }
 
 impl<'a> World<'a> {
@@ -33,7 +58,7 @@ impl<'a> World<'a> {
         (id, scope): (ClassId, &Scope),
         name: &Name,
         init: &'a ast::Function,
-        (target, value): (ast::ExprId, ast::ExprId),
+        (target, value, is_alone): (ast::ExprId, ast::ExprId, bool),
     ) {
         let exprs = &self.units[scope.unit].module.exprs;
         let (mut param, mut written) = (None, None);
@@ -47,12 +72,14 @@ impl<'a> World<'a> {
             _ => None,
         };
         let is_none = shown == Some(Type::None);
+        let passing = param.map_or(Passing::Either, |at| init.params[at].passing);
         let open = OpenField {
             owner: Owner::Class(id),
             name: name.clone(),
             target: exprs[target].span,
             written,
-            is_alone: true,
+            passing,
+            is_alone,
             shape: "TYPE",
             param: param.filter(|_| shown.is_none()),
             seen: shown.iter().cloned().collect(),
@@ -95,7 +122,17 @@ impl<'a> World<'a> {
             "set()" => "set[ITEM]",
             _ => "TYPE",
         };
-        let open = OpenField { owner, name, target, param: None, written: None, is_alone, shape, seen };
+        let open = OpenField {
+            owner,
+            name,
+            target,
+            param: None,
+            written: None,
+            passing: Passing::Either,
+            is_alone,
+            shape,
+            seen,
+        };
         self.open_fields.push(open);
         self.values[at].kind = Some(Type::Unknown);
     }
@@ -130,21 +167,14 @@ impl<'a> World<'a> {
             });
             passed(self, func?, at)
         });
-        let mut seen = open.seen.clone();
-        let is_none = seen.contains(&Type::None);
-        seen.retain(|kind| *kind != Type::None);
-        let kind = written.or(init).or_else(|| match (seen.as_slice(), is_none) {
-            ([], _) => None,
-            (all, _) => {
-                let none = is_none.then(|| "None".to_owned());
-                let all: Vec<String> = all.iter().map(ToString::to_string).chain(none).collect();
-                Some(all.join(" | "))
-            }
-        });
+        let is_none = open.seen.contains(&Type::None);
+        let given = written.or(init).map(|kind| packed(open.passing, kind));
+        let kind = given.or_else(|| self.joined_text(&open.seen, true));
         match kind {
-            Some(kind) if !open.is_alone => {
-                Fix::help(format!("give it a line of its own, as `{}: {kind} = ...`", open.name))
-            }
+            Some(kind) if !open.is_alone => Fix::help(format!(
+                "give it a line of its own, as `{}: {kind} = ...`",
+                self.input.sources.text(open.target)
+            )),
             Some(kind) => {
                 let edit = Edit { span: open.target.at_end(), text: format!(": {kind}") };
                 let edits = [edit].into_iter().chain(self.type_imports(unit, &kind)).collect();
@@ -167,7 +197,7 @@ impl<'a> World<'a> {
     }
 
     fn field_shows(&mut self, owner: Owner, name: &Name, kind: Type) {
-        let is_open = kind.is_unknown() || self.is_open_type(&kind);
+        let is_open = kind.is_unknown() || self.is_open_type(&kind) || self.holds_nothing(&kind);
         for open in self.open_fields.iter_mut().filter(|open| open.owner == owner && open.name == *name) {
             if !is_open && !open.seen.contains(&kind) {
                 open.seen.push(kind.clone());

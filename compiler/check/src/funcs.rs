@@ -119,6 +119,10 @@ impl<'a> Func<'a> {
         func
     }
 
+    pub(crate) fn is_written(&self) -> bool {
+        self.scope.unit == 0 && self.decl.is_some_and(|decl| !decl.name.starts_with('<'))
+    }
+
     pub(crate) fn is_whole(&self) -> bool {
         let is_open = self.scope.vars.iter().any(|(_, kind)| kind.is_unknown());
         !self.is_broken && !self.is_vague && !is_open

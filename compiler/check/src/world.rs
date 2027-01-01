@@ -9,6 +9,7 @@ use types::{ClassId, Classes, Ends, Fails, FuncId, Function, Program, Signature,
 use crate::classes::ClassInfo;
 use crate::funcs::{Func, Key};
 use crate::open_fields::OpenField;
+use crate::protocols::is_stub;
 use crate::reach::{Reach, Writes};
 use crate::setters::ClassDecl;
 use crate::{Checked, Failed, evidence, signatures};
@@ -432,6 +433,9 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn shown_result(&self, id: FuncId) -> Option<Type> {
-        evidence::shown_result(self, large(id.0))
+        let func = self.func(id);
+        let is_overridden = func.home.is_some_and(|home| !self.overriding(home, &func.name).is_empty());
+        let is_stub = is_stub(&self.units[func.scope.unit].module.exprs, func.body);
+        if is_stub && is_overridden { None } else { evidence::shown_result(self, large(id.0)) }
     }
 }

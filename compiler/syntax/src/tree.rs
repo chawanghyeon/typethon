@@ -130,6 +130,7 @@ pub enum ExprKind {
     Yield(Option<ExprId>),
     YieldFrom(ExprId),
     Ellipsis,
+    Half,
     Other(&'static str),
 }
 

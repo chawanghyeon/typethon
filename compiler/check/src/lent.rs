@@ -140,7 +140,7 @@ impl FnCx<'_, '_> {
         let (Type::Tuple(all), ExprKind::Make(parts)) = (wanted, &self.tree[made].kind) else {
             return None;
         };
-        if !self.world.classes.borrows(wanted) || parts.len() != all.len() {
+        if parts.len() != all.len() {
             return None;
         }
         let (span, parts) = (self.tree[made].span, parts.clone());
@@ -171,10 +171,11 @@ impl FnCx<'_, '_> {
         if self.returning && matches!(got, Type::Union(_)) {
             return Some(self.add(ExprKind::Member(made), wanted.clone(), span));
         }
+        let whole = |how: &str| self.world.copied().fix((&got, &shown), span, how);
         if self.returning {
             let name = &self.world.func(self.id).name;
             let text = format!("`{name}` returns a new list whose items it only borrows");
-            let mut fix = self.world.copied().fix((&got, &shown), span, "return copies");
+            let mut fix = self.copied_spread(span).unwrap_or_else(|| whole("return copies"));
             "return copies of the items".clone_into(&mut fix.message);
             let _: Checked<()> = self.fail_with(Code::MoveOutOfBorrow, span, text, fix);
             return Some(self.add(ExprKind::Member(made), wanted.clone(), span));
@@ -185,7 +186,7 @@ impl FnCx<'_, '_> {
             }
             _ => "this new list only borrows its items, so it stays in the function that made it".to_owned(),
         };
-        let fix = self.world.copied().fix((&got, &shown), span, "copy it");
+        let fix = self.copied_spread(span).unwrap_or_else(|| whole("copy it"));
         let _: Checked<()> = self.fail_with(Code::MoveOutOfBorrow, span, text, fix);
         Some(self.add(ExprKind::Member(made), wanted.clone(), span))
     }

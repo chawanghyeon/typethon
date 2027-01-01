@@ -1,0 +1,8 @@
+error[missing-annotation]: function `depth` needs a return annotation
+ --> return_recursion_unsettled.py:1:1
+  |
+1 | def depth(n: int):
+  | ^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> int` (safe fix)
+
+1 error

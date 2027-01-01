@@ -367,7 +367,7 @@ impl FnCx<'_, '_> {
         {
             return self.send(calls, held, values.to_vec(), span);
         }
-        self.unsupported("this function as a value", exprs[func].span)
+        self.no_key_function(held, exprs[func].span)
     }
 
     fn lambda_applied(

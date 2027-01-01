@@ -322,6 +322,13 @@ pub(crate) fn is_empty(exprs: &Exprs, body: &[Stmt]) -> bool {
     })
 }
 
+pub(crate) fn is_stub(exprs: &Exprs, body: &[Stmt]) -> bool {
+    match body.split_last() {
+        Some((Stmt { kind: StmtKind::Raise(..), .. }, above)) => is_empty(exprs, above),
+        _ => is_empty(exprs, body),
+    }
+}
+
 impl FnCx<'_, '_> {
     fn covers(&self, pattern: &Pattern, class: ClassId) -> bool {
         match &pattern.kind {

@@ -192,6 +192,11 @@ impl<'a> FnCx<'_, 'a> {
     pub(crate) fn put_in(&mut self, place: ExprId, shown: &Name, given: &Given) -> Checked<Vec<StmtKind>> {
         self.changeable(place)?;
         let wanted = self.slot(place);
+        let as_float = self.field_as_float(place).filter(|_| wanted == Type::Int);
+        if let Some(fix) = as_float.filter(|_| self.of(given.made) == Type::Float) {
+            let text = format!("cannot assign float to `{shown}` of type int");
+            return self.fail_with(Code::InvalidAssignment, self.exprs[given.written].span, text, fix);
+        }
         let made = self.fits(shown, &wanted, given)?;
         self.now_holds(place, made);
         Ok(vec![StmtKind::Store(place, made)])
@@ -467,6 +472,7 @@ impl<'a> FnCx<'_, 'a> {
             let text = format!("this would change the type from {wanted} to {got}");
             let started = match &self.exprs[to].kind {
                 AstKind::Name(name) => self.started_as_float(name),
+                _ if got == Type::Float => self.field_as_float(place),
                 _ => None,
             };
             let fix = started.unwrap_or(Fix::help("give the new value a name of its own"));

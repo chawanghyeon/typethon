@@ -145,8 +145,7 @@ impl FnCx<'_, '_> {
     pub(crate) fn picked(&mut self, of: ExprId, all: &[Type], index: ExprId, span: Span) -> Checked<ExprId> {
         let same = all.first().filter(|first| all.iter().all(|one| one == *first)).cloned();
         let Some(kind) = same.filter(|kind| self.world.classes.is_shared(kind)) else {
-            let text = "a tuple read at a position that only the running program knows, whose items differ";
-            return self.unsupported(text, span);
+            return self.no_such_place(all, span);
         };
         let (whole, read) = self.lent(of);
         let starts = self.starts(whole, of);

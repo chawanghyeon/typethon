@@ -164,7 +164,7 @@ impl<'a> FnCx<'_, 'a> {
                 let local = self.names.get(&name).filter(|_| self.nested_named(&name).is_none());
                 let Some(local) = local else { continue };
                 if nested.span != wanted.span && own_names(exprs, wanted.decl).contains(&name) {
-                    return self.unsupported("a function that hides a variable its calls need", wanted.span);
+                    return self.hidden_variable(&name, &nested.decl.name, wanted.span);
                 }
                 let kind = self.locals[large(local.0)].kind.clone();
                 if kind.is_unknown() {

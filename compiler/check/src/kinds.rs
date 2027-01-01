@@ -5,6 +5,7 @@ use types::{FuncType, Mode, Type};
 
 use crate::funcs::Scope;
 use crate::refined::{literal_form, new_type};
+use crate::refusals::MISPLACED;
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -153,6 +154,19 @@ fn member_class(world: &World, unit: usize, id: ExprId) -> Option<usize> {
     }
 }
 
+fn no_type_here(world: &World, unit: usize, name: &Name) -> Option<(Code, String)> {
+    let what = world.special(unit, name);
+    if let Some((_, text)) = MISPLACED.iter().find(|(word, _)| what.as_deref() == Some(*word)) {
+        return Some((Code::InvalidTypeForm, (*text).to_owned()));
+    }
+    let hides = matches!(world.bound(unit, name), Some((0, Bound::Function(_) | Bound::Value(_))));
+    hides.then(|| {
+        let text =
+            format!("`{name}` is a function or a value of this file here, and not the type of that name");
+        (Code::NameConflict, text)
+    })
+}
+
 fn unknown_form(world: &mut World, scope: &Scope, id: ExprId) -> Checked<Type> {
     let exprs = &world.units[scope.unit].module.exprs;
     let named = match &exprs[id].kind {
@@ -173,8 +187,15 @@ fn unknown_form(world: &mut World, scope: &Scope, id: ExprId) -> Checked<Type> {
     {
         return Err(Failed);
     }
-    let text = format!("typethon does not have the type `{}` yet", world.text(scope.unit, id));
     let span = world.units[scope.unit].module.exprs[id].span;
+    if let Some((name, at)) = form
+        && let Some((code, text)) = no_type_here(world, scope.unit, name)
+    {
+        let fix = Fix::help("leave it out, or rename what hides the type");
+        world.error_with(code, if code == Code::NameConflict { at } else { span }, text, fix);
+        return Err(Failed);
+    }
+    let text = format!("typethon does not have the type `{}` yet", world.text(scope.unit, id));
     world.error(Code::InvalidTypeForm, span, text);
     Err(Failed)
 }

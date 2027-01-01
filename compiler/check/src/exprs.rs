@@ -75,7 +75,7 @@ impl FnCx<'_, '_> {
             Ast::List(_) | Ast::Set(_) | Ast::Dict(_) => self.display(id, wanted),
             Ast::Many { .. } | Ast::YieldFrom(_) | Ast::Yield(_) | Ast::Await(_) => self.repeated(id, wanted),
             Ast::Other(what) => self.unsupported(what, span),
-            _ => self.unsupported("this expression", span),
+            _ => self.no_written_expr(id, span),
         }
     }
 
@@ -316,10 +316,8 @@ impl FnCx<'_, '_> {
                 return Ok(wide.clone());
             }
         }
-        if let Some(base) = self.common_base(one, other) {
-            return Ok(base);
-        }
-        if let Some(of) = self.loosest(one, other) {
+        let found = self.common_base(one, other).or_else(|| self.loosest(one, other));
+        if let Some(of) = found.or_else(|| self.owned_by_one(one, other)) {
             return Ok(of);
         }
         let shared = |of: &Type| self.world.classes.is_shared(of);
@@ -328,6 +326,11 @@ impl FnCx<'_, '_> {
         }
         let text = format!("this value may be {one} or {other}, which have no type in common");
         self.fail_with(Code::UnsupportedOperator, span, text, Fix::help("give both sides one type"))
+    }
+
+    fn owned_by_one(&mut self, one: &Type, other: &Type) -> Option<Type> {
+        let (owned, same) = (self.world.unlent(one), self.world.unlent(other));
+        (owned == same && (owned == *one || owned == *other)).then_some(owned)
     }
 
     fn common_base(&self, one: &Type, other: &Type) -> Option<Type> {

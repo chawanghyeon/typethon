@@ -202,6 +202,7 @@ pub struct Offered {
 
 #[derive(Debug, Clone, Default)]
 pub struct Copied {
+    pub call: String,
     pub home: Name,
     pub plain: BTreeSet<ClassId>,
     pub ending: BTreeSet<ClassId>,
@@ -213,7 +214,7 @@ impl Copied {
         match of {
             Type::Str => format!("str({text})"),
             _ if of.class().is_some_and(|class| self.plain.contains(&class)) => format!("{text}.copy()"),
-            _ => format!("{}.deepcopy({text})", self.home),
+            _ => format!("{}({text})", self.call),
         }
     }
 
@@ -231,7 +232,7 @@ impl Copied {
             );
         }
         let copied = self.text(of, text);
-        let import = self.import.clone().filter(|_| copied.starts_with(&*self.home));
+        let import = self.import.clone().filter(|_| copied.starts_with(&self.call));
         let edits = [Edit { span, text: copied.clone() }].into_iter().chain(import).collect();
         Fix::unsafe_one(format!("{verb}: `{copied}`"), edits)
     }

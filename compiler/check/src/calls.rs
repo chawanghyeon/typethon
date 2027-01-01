@@ -84,7 +84,7 @@ impl FnCx<'_, '_> {
                 }
             }
             _ if self.world.is_lacked(self.scope.unit, name) => Err(Failed),
-            _ => self.unsupported(&format!("`{name}`"), span),
+            _ => self.refused_call(name, call, span),
         }
     }
 

@@ -1,0 +1,64 @@
+error[missing-annotation]: function `Shape.area` needs a return annotation
+ --> fixes_that_hold.py:6:5
+  |
+6 |     def area(self):
+  |     ^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> float` (safe fix)
+
+error[missing-annotation]: function `Square.area` needs a return annotation
+  --> fixes_that_hold.py:17:5
+   |
+17 |     def area(self):
+   |     ^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> float` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> fixes_that_hold.py:30:9
+   |
+30 |         self.keys.append(key)
+   |         ^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[missing-annotation]: field `self.seen` needs a type annotation
+  --> fixes_that_hold.py:36:9
+   |
+36 |         self.seen = {}
+   |         ^^^^^^^^^
+   = help: write the type it holds: `: dict[str, tuple[str | None, int | None]]` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> fixes_that_hold.py:39:9
+   |
+39 |         self.level += by
+   |         ^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[missing-annotation]: parameter `names` needs a type annotation
+  --> fixes_that_hold.py:44:10
+   |
+44 | def ends(names, suffixes=(".py",)):
+   |          ^^^^^
+   = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `suffixes` needs a type annotation
+  --> fixes_that_hold.py:44:17
+   |
+44 | def ends(names, suffixes=(".py",)):
+   |                 ^^^^^^^^
+   = help: write the type its calls pass: `: tuple[str, ...]` (safe fix)
+
+error[invalid-return-type]: `until` can reach its end without returning a value
+  --> fixes_that_hold.py:48:1
+   |
+48 | def until(xs: list[int], limit: int):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `return None` as its last line (safe fix)
+
+error[move-out-of-borrow]: this new list only borrows its items, so it stays in the function that made it
+  --> fixes_that_hold.py:56:12
+   |
+56 |     return [*rows, [1]] if copy else []
+   |            ^^^^^^^^^^^^
+   = help: copy each item it keeps (unsafe fix)
+
+9 errors

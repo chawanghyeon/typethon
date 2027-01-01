@@ -4,8 +4,10 @@ use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, StmtKind as Wri
 
 use types::{ClassId, Copied, Type};
 
+use crate::given::stored;
 use crate::world::World;
 
+const DEEPCOPY: &str = "deepcopy";
 const FUTURE: &str = "from __future__ ";
 
 pub(crate) const HOMES: [(&str, &[&str]); 5] = [
@@ -87,13 +89,26 @@ impl World<'_> {
             self.classes.reaches(vec![of], is_ending)
         };
         let all = || (0..self.infos.len()).map(|at| ClassId(small(at)));
-        let imports = |line: &str| self.import_edit(0, line);
-        let home = (self.input.home_of)("deepcopy").unwrap_or_default();
-        let is_there = self.units[0].found.bound(&home).is_some();
+        let home = (self.input.home_of)(DEEPCOPY).unwrap_or_default();
+        let found = &self.units[0].found;
+        let exprs = &self.units[0].module.exprs;
+        let is_hidden = |decl: &ast::Function| {
+            decl.params.iter().any(|param| param.name == home) || stored(exprs, &decl.body).contains(&home)
+        };
+        let is_free = found.bound(&home).is_none() && exprs.iter().any(|expr| expr.name() == Some(&home));
+        let mut decls = self.funcs.iter().filter(|func| func.scope.unit == 0).filter_map(|func| func.decl);
+        let is_taken = is_free || decls.any(is_hidden);
+        let (call, line, is_there) = if is_taken {
+            let line = format!("from {home} import {DEEPCOPY}");
+            (DEEPCOPY.to_owned(), line, found.bound(DEEPCOPY).is_some())
+        } else {
+            (format!("{home}.{DEEPCOPY}"), format!("import {home}"), found.bound(&home).is_some())
+        };
         Copied {
             plain: all().filter(is_plain).collect(),
             ending: all().filter(ends).collect(),
-            import: imports(&format!("import {home}")).filter(|_| !is_there),
+            import: self.import_edit(0, &line).filter(|_| !is_there),
+            call,
             home,
         }
     }

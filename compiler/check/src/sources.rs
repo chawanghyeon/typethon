@@ -438,7 +438,11 @@ impl FnCx<'_, '_> {
             return self.may_be_none("loop over it", made, span);
         }
         let text = format!("cannot loop over {of}");
-        if *of != Type::Int || span.file > 0 {
+        let is_shown = self.exprs.iter().any(|expr| match &expr.kind {
+            Ast::List(_) | Ast::Set(_) | Ast::Dict(_) | Ast::Tuple(_) => expr.span == span,
+            _ => false,
+        });
+        if *of != Type::Int || span.file > 0 || is_shown {
             return self.fail(Code::InvalidLoop, span, text);
         }
         let told = format!("range({})", self.world.input.sources.text(span));

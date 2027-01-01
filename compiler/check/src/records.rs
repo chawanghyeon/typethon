@@ -260,7 +260,7 @@ impl FnCx<'_, '_> {
             return Ok(made);
         }
         let Some(class) = self.world.data_home(&of) else {
-            return self.unsupported(&format!("`astuple` of a field that is {of}"), span);
+            return self.not_in_tuple(&of, span);
         };
         let fields = self.world.classes[class].fields.clone();
         let (local, read) = self.lent(made);
