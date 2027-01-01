@@ -3,12 +3,12 @@ use types::syntax::diagnostics::{Code, Edit, Fix, Sources, Span, large, small};
 use types::syntax::{ExprId, ExprKind, Exprs, Stmt, StmtKind, Unary};
 
 use crate::Checked;
-use crate::ahead::{Step, path_to, within};
 use crate::context::FnCx;
-use crate::flow::{inner, parts, walk};
-use crate::goes::{falls_off, has_yield};
-use crate::unset::is_named;
-use crate::world::PROGRAM;
+use declare::ahead::{Step, path_to, within};
+use declare::flow::{inner, parts, walk};
+use declare::goes::{falls_off, has_yield};
+use declare::unset::is_named;
+use declare::world::PROGRAM;
 
 const ASKS: [&str; 3] = ["isinstance", "type", "hasattr"];
 
@@ -195,7 +195,7 @@ impl<'a> Answers<'a> {
 
     fn after_end(&self, runs: &[Stmt], whole: Span) -> Span {
         let rest = &self.step.block[self.step.at + 1..];
-        let binds = rest.iter().any(|stmt| !crate::given::stored_here(self.exprs, stmt).is_empty());
+        let binds = rest.iter().any(|stmt| !declare::given::stored_here(self.exprs, stmt).is_empty());
         let is_kept = runs.is_empty() || binds || has_yield(self.exprs, rest) || falls_off(self.exprs, runs);
         let last = rest.last().filter(|_| !is_kept && self.step.parent.is_some());
         last.map_or(whole, |last| self.sources.whole_lines(last.span))
@@ -320,7 +320,7 @@ impl FnCx<'_, '_> {
         made: types::ExprId,
         (wanted, is_exact, negated): (&[Type], bool, bool),
     ) -> Checked<()> {
-        let of = crate::lent::inside(&self.of(made)).clone();
+        let of = declare::lent::inside(&self.of(made)).clone();
         let all = of.members();
         let is_mixed = wanted.iter().any(|one| self.world.is_mixin(one));
         if !self.exprs[at.0].span.in_program() || is_mixed || self.is_undecided(at.1, made, all) {

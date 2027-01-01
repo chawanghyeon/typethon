@@ -6,6 +6,7 @@ use crate::Checked;
 use crate::context::FnCx;
 
 const NO_VALUE: &str = "this call returns None and has no value to store";
+
 const ALONE: &str = "write the call on a line of its own, and read what it changes after it";
 
 impl FnCx<'_, '_> {

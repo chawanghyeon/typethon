@@ -1,12 +1,11 @@
 use std::sync::Arc;
-
 use types::Type;
 use types::syntax as ast;
 use types::syntax::diagnostics::{Code, Diagnostic};
 
 use crate::context::FnCx;
-use crate::protocols::is_stub;
-use crate::signatures::is_lender;
+use declare::protocols::is_stub;
+use declare::signatures::is_lender;
 
 impl FnCx<'_, '_> {
     pub(crate) fn note_broken(&mut self, before: usize) {

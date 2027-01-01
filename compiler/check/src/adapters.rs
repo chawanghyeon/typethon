@@ -3,9 +3,9 @@ use types::syntax::diagnostics::{Code, Span};
 use types::{ExprId, ExprKind, Hold, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::functions::Adapt;
-use crate::names::functions;
 use crate::{Checked, Failed};
+use declare::functions::Adapt;
+use declare::names::functions;
 
 impl FnCx<'_, '_> {
     pub(crate) fn adapted(&mut self, adapt: &Adapt) -> Vec<Stmt> {

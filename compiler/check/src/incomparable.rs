@@ -1,9 +1,10 @@
-use crate::Checked;
-use crate::context::FnCx;
-use crate::objects::order;
 use types::syntax::Compare;
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::{ClassId, ExprId, Type};
+
+use crate::Checked;
+use crate::context::FnCx;
+use crate::objects::order;
 
 impl FnCx<'_, '_> {
     pub(crate) fn incomparable(

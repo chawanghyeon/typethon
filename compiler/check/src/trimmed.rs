@@ -3,8 +3,8 @@ use types::syntax::{self as ast, ExprKind as Ast, Many};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::names::classes;
 use crate::{Checked, Failed};
+use declare::names::classes;
 
 impl FnCx<'_, '_> {
     fn is_text_of(&self, one: ast::ExprId, other: ast::ExprId) -> bool {

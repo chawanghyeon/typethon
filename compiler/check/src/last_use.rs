@@ -3,7 +3,7 @@ use types::syntax::{self as ast, Name, Stmt, StmtKind};
 use types::{ExprId, ExprKind, Hold};
 
 use crate::context::FnCx;
-use crate::flow::{each_expr, each_stmt};
+use declare::flow::{each_expr, each_stmt};
 
 fn holds(stmt: &Stmt, at: Span) -> bool {
     stmt.span.start <= at.start && at.end <= stmt.span.end

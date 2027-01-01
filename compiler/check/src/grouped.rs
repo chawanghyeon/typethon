@@ -3,8 +3,8 @@ use types::syntax::{self as ast, Compare, ExprKind as Ast, Name};
 use types::{ClassId, ExprId, ExprKind, Handler, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::names::{classes, functions, methods};
 use crate::{Checked, Failed};
+use declare::names::{classes, functions, methods};
 
 impl<'a> FnCx<'_, 'a> {
     pub(crate) fn leaves_clause<T>(&mut self, what: &str, span: Span) -> Checked<T> {

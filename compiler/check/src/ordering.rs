@@ -4,35 +4,14 @@ use types::{ExprId, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
-use crate::data::word;
-use crate::names::classes;
-use crate::world::World;
+use declare::data::word;
+use declare::names::classes;
 
 const KINDS: &str = "int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them";
-const KEY_OF_ITEM: &str = "give `key=` a function that returns a number or a text of each item";
-const BY_FIRST: &str = "key=lambda item: item[0]";
 
-impl World<'_> {
-    fn has_order(&self, of: &Type) -> bool {
-        match of.plain() {
-            Type::Int | Type::Float | Type::Bool | Type::Str | Type::Unknown | Type::Never => true,
-            Type::Tuple(all) => all.iter().all(|one| self.has_order(one)),
-            Type::Union(all) => all.iter().all(Type::is_number),
-            Type::Lent(inner) | Type::To(inner) => self.has_order(inner),
-            Type::Class(class, _) => {
-                let held = ["list", "tuple"].iter().find_map(|name| self.args_as(of, name));
-                let has = |name: &str| self.find_method(*class, name).is_some();
-                match held {
-                    Some(held) => held.iter().all(|one| self.has_order(one)),
-                    None => {
-                        !self.is_any(of) && (has("__lt__") || has("__gt__") || self.order_home(of).is_some())
-                    }
-                }
-            }
-            _ => false,
-        }
-    }
-}
+const KEY_OF_ITEM: &str = "give `key=` a function that returns a number or a text of each item";
+
+const BY_FIRST: &str = "key=lambda item: item[0]";
 
 impl FnCx<'_, '_> {
     fn held_in_list(&self, list: ExprId) -> Option<Type> {

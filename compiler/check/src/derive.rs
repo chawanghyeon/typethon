@@ -4,10 +4,10 @@ use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
-use crate::data::Rule;
-use crate::funcs::Derive;
-use crate::keyed::Keyed;
-use crate::names::functions;
+use declare::data::Rule;
+use declare::funcs::Derive;
+use declare::keyed::Keyed;
+use declare::names::functions;
 
 type Parts = Vec<(usize, Option<Name>, Type)>;
 

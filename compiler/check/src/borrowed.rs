@@ -3,10 +3,10 @@ use types::{ExprId, ExprKind, FuncId, LocalId, Mode, Type};
 
 use crate::context::FnCx;
 use crate::flow::only_called;
-use crate::funcs::has;
-use crate::names::methods;
-use crate::world::in_program;
 use crate::{Checked, Failed};
+use declare::funcs::has;
+use declare::names::methods;
+use declare::world::in_program;
 
 #[derive(PartialEq)]
 enum Root {
@@ -95,9 +95,11 @@ impl FnCx<'_, '_> {
     }
 
     fn holds_shared(&self, of: &Type) -> bool {
-        let args = of.class().map(|class| &self.world.infos[large(class.0)]).filter(|info| {
-            ["list", "dict", "set"].iter().any(|name| self.world.library_class(name) == Some(info.decl))
-        });
+        let args = of.class().map(|class| &self.world.infos[large(class.0)]).filter(
+            |info: &&declare::classes::ClassInfo| {
+                ["list", "dict", "set"].iter().any(|name| self.world.library_class(name) == Some(info.decl))
+            },
+        );
         let holds = args.is_some_and(|info| info.args.iter().all(|one| self.world.classes.is_shared(one)));
         holds || self.world.classes.is_shared(of)
     }

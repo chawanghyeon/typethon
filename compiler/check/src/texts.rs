@@ -3,8 +3,8 @@ use types::syntax::{self as ast, Literal, Piece, Shown};
 use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::names::{Helper, classes, functions, methods};
 use crate::{Checked, Failed};
+use declare::names::{Helper, classes, functions, methods};
 
 fn room_of(pieces: &[Piece]) -> i64 {
     const LONGEST_NUMBER: usize = 32;

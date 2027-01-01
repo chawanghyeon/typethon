@@ -1,20 +1,21 @@
 use std::collections::BTreeSet;
-
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
 use types::syntax::{self as ast, ExprId, ExprKind, Many, Name, Stmt, StmtKind};
 use types::{LocalId, Mode, Type};
 
 use crate::Checked;
-use crate::ahead::{path_to, within};
 use crate::context::FnCx;
-use crate::flow::{each_expr, each_stmt};
-use crate::given::names_in;
-use crate::owning::OWN;
-use crate::unset::is_docstring;
-use crate::world::PROGRAM;
+use declare::ahead::{path_to, within};
+use declare::flow::{each_expr, each_stmt};
+use declare::given::names_in;
+use declare::owning::OWN;
+use declare::unset::is_docstring;
+use declare::world::PROGRAM;
 
 const KEEPS_TYPE: &str = "a variable keeps one type";
+
 const KEEPS_VALUE: &str = "the caller's variable does not change";
+
 const CHANGING: [&str; 13] = [
     "add",
     "append",
@@ -69,7 +70,7 @@ impl<'a> FnCx<'_, 'a> {
         let found = self.world.rebound(target, word);
         found.map_or_else(
             || Fix::help(format!("{KEEPS_TYPE}; give the new value a name of its own")),
-            |made| Fix::safe(format!("{KEEPS_TYPE}; name the new value `{}`", made.name), made.edits),
+            |(name, edits)| Fix::safe(format!("{KEEPS_TYPE}; name the new value `{name}`"), edits),
         )
     }
 
@@ -115,8 +116,8 @@ impl<'a> FnCx<'_, 'a> {
         }
         let span = self.exprs[target].span;
         let fix = match self.world.rebound(span, "new") {
-            Some(made) => {
-                Some(Fix::safe(format!("{KEEPS_VALUE}; name the new value `{}`", made.name), made.edits))
+            Some((made, edits)) => {
+                Some(Fix::safe(format!("{KEEPS_VALUE}; name the new value `{made}`"), edits))
             }
             None => self.told_filled(name, span).or_else(|| self.started_from(name, &kind)),
         };
@@ -130,9 +131,9 @@ impl<'a> FnCx<'_, 'a> {
         let span = self.exprs[target].span;
         let text = format!("`{name}` holds a list that owns its items, and this one borrows its items");
         let fix = match self.world.rebound(span, "new") {
-            Some(made) => {
-                let why = format!("the two lists cannot share a name; name the new value `{}`", made.name);
-                Fix::safe(why, made.edits)
+            Some((made, edits)) => {
+                let why = format!("the two lists cannot share a name; name the new value `{made}`");
+                Fix::safe(why, edits)
             }
             None => Fix::help("the two lists cannot share a name; give the new one a name of its own"),
         };

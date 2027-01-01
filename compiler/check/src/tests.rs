@@ -4,9 +4,9 @@ use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Unary};
 use types::{Constant, ExprId, ExprKind, Type};
 
 use crate::context::FnCx;
-use crate::names::functions;
 use crate::narrow::{Known, Sides, either};
 use crate::{Checked, Failed};
+use declare::names::functions;
 
 pub(crate) type Tested = (ExprId, Sides);
 
@@ -280,11 +280,11 @@ impl FnCx<'_, '_> {
         }
         let decl = self.class_at(id).filter(|decl| !self.world.class_vars(*decl).is_empty());
         let Some(decl) = decl else {
-            return crate::kinds::annotated(self.world, &self.scope.clone(), id).map(|one| vec![one]);
+            return declare::kinds::annotated(self.world, &self.scope.clone(), id).map(|one| vec![one]);
         };
         let name = self.world.class_decls[decl].decl.name.clone();
         let is_it = |one: &&Type| {
-            let class = crate::lent::inside(one).class();
+            let class = declare::lent::inside(one).class();
             class.is_some_and(|class| self.world.infos[large(class.0)].decl == decl)
                 || (&*name == "tuple" && matches!(one, Type::Tuple(_)))
         };

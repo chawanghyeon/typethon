@@ -4,9 +4,9 @@ use types::{ExprId, ExprKind, LocalId, StmtKind, Type};
 
 use crate::args::Sent;
 use crate::context::FnCx;
-use crate::names::{classes, functions, methods};
 use crate::sources::{Gives, Source};
 use crate::{Checked, Failed};
+use declare::names::{classes, functions, methods};
 
 pub(crate) type Unstarred = (ast::Call, Vec<Option<ExprId>>, Vec<(LocalId, ExprId)>);
 

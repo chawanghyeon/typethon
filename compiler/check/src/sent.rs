@@ -5,9 +5,9 @@ use types::{ClassId, ExprId, FuncId, StmtKind, Type};
 
 use crate::args::Sent;
 use crate::context::FnCx;
-use crate::names::methods;
 use crate::unknown::TEXTS;
 use crate::{Checked, Failed};
+use declare::names::methods;
 
 impl FnCx<'_, '_> {
     pub(crate) fn sent(
@@ -137,7 +137,7 @@ impl FnCx<'_, '_> {
             let exprs = &self.world.units[self.world.func(func).scope.unit].module.exprs;
             if self.world.func(func).has(exprs, "property") {
                 let gives = self.result_of(func, span)?;
-                let calls = |class| self.world.method(class, crate::functions::CALLS).is_some();
+                let calls = |class| self.world.method(class, declare::functions::CALLS).is_some();
                 if gives.class().is_some_and(calls) {
                     let value = self.send(func, made, Vec::new(), span)?;
                     return self.called_value(value, call, span)?.ok_or(Failed);

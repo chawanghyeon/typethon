@@ -1,26 +1,18 @@
 use std::collections::BTreeSet;
-
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Function, Name, StmtKind};
 use types::{ExprId, ExprKind, FuncId, FuncType, LocalId, Mode, ParamType, Start, Type};
 
 use crate::args::Sent;
 use crate::context::FnCx;
-use crate::flow::{each_expr, each_stmt};
-use crate::funcs::{Func, Key, State};
 use crate::generators::GENEXPR;
-use crate::given::stored;
-use crate::world::World;
-use crate::{Checked, Failed, signatures};
+use crate::{Checked, Failed};
+use declare::flow::{each_expr, each_stmt};
+use declare::funcs::{Func, Key, State};
+use declare::given::stored;
+use declare::nested::Nested;
 
 pub(crate) const LAMBDA: &str = "<lambda>";
-
-#[derive(Clone)]
-pub(crate) struct Nested<'a> {
-    pub(crate) decl: &'a Function,
-    pub(crate) span: Span,
-    pub(crate) owner: FuncId,
-}
 
 pub(crate) fn nested_in<'a>(body: &'a [ast::Stmt], owner: FuncId) -> Vec<Nested<'a>> {
     let mut found = Vec::new();
@@ -120,23 +112,6 @@ fn changed_by(exprs: &ast::Exprs, decl: &Function) -> BTreeSet<Name> {
     found
 }
 
-impl World<'_> {
-    pub(crate) fn forget_nested(&mut self, owner: FuncId) {
-        let is_of = |key: &Key| matches!(key, Key::Nested { owner: of, .. } | Key::Adapter { owner: of, .. } if *of == owner);
-        let gone: Vec<(Key, FuncId)> = self.made.iter().map(|(key, id)| (key.clone(), *id)).collect();
-        let gone: Vec<(Key, FuncId)> = gone.into_iter().filter(|(key, _)| is_of(key)).collect();
-        for (key, _) in &gone {
-            if let Key::Adapter { class, .. } = key {
-                self.classes.0[large(class.0)].base = None;
-            }
-        }
-        let gone: Vec<FuncId> = gone.into_iter().map(|(_, id)| id).collect();
-        self.made.retain(|_, id| !gone.contains(id));
-        self.done.retain(|done| !gone.contains(&done.id));
-        gone.into_iter().for_each(|id| self.forget_nested(id));
-    }
-}
-
 fn merged(found: Vec<(Name, Type, Mode)>) -> Vec<(Name, Type, Mode)> {
     let mut all: Vec<(Name, Type, Mode)> = Vec::new();
     for (name, kind, mode) in found {
@@ -234,7 +209,7 @@ impl<'a> FnCx<'_, 'a> {
         if nested.decl.name.starts_with('<') {
             params.extend(self.lambda_params(nested, &given)?);
         } else {
-            signatures::collect(self.world, id);
+            declare::signatures::collect(self.world, id);
             let Some(own) = self.world.func(id).params.clone() else {
                 return Ok(id);
             };
@@ -281,7 +256,7 @@ impl<'a> FnCx<'_, 'a> {
             let default = default.transpose()?;
             let (mode, kind) = match (given.get(at), &default) {
                 (Some(given), _) => given.clone(),
-                (None, Some(value)) => (Mode::Read, signatures::literal_type(value)),
+                (None, Some(value)) => (Mode::Read, declare::signatures::literal_type(value)),
                 (None, None) => {
                     let (takes, gets) = (nested.decl.params.len(), given.len());
                     let text = format!("this lambda takes {takes} argument(s), and its place gives {gets}");

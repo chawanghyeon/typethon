@@ -1,41 +1,15 @@
 use types::syntax::diagnostics::{Span, large};
 use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, StmtKind as AstStmt};
-use types::{ExprId, ExprKind, FuncId, Handler, Hold, LocalId, Stmt, StmtKind, Type};
+use types::{ExprId, ExprKind, Handler, Hold, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::flow::each_stmt;
-use crate::given::{given_by, stored};
-use crate::narrow::Start;
+use crate::given::given_by;
 use crate::sources::{Gives, Source};
-use crate::world::World;
 use crate::{Checked, Failed};
-
-const NEXT: &str = "__next__";
-const NEXT_WAIT: &str = "__anext__";
-
-impl World<'_> {
-    pub(crate) fn gives_itself(&self, id: FuncId) -> bool {
-        let func = self.func(id);
-        let exprs = &self.units[func.scope.unit].module.exprs;
-        let own = func.decl.and_then(|decl| decl.params.first()).map(|param| &param.name);
-        let is_own = |id: ast::ExprId| matches!(&exprs[id].kind, Ast::Name(name) if Some(name) == own);
-        let returns = matches!(func.body.last().map(|stmt| &stmt.kind),
-            Some(AstStmt::Return(Some(value))) if is_own(*value));
-        if let "__enter__" | "__aenter__" = &*func.name {
-            return returns;
-        }
-        let next = match &*func.name {
-            "__iter__" => NEXT,
-            "__aiter__" => NEXT_WAIT,
-            _ => return false,
-        };
-        returns
-            && func.home.is_some_and(|home| {
-                let lineage = self.lineage(home);
-                lineage.into_iter().any(|decl| self.class_decls[decl].method(next).is_some())
-            })
-    }
-}
+use declare::flow::each_stmt;
+use declare::given::stored;
+use declare::iterators::{NEXT, NEXT_WAIT};
+use declare::narrow::Start;
 
 impl FnCx<'_, '_> {
     pub(crate) fn item_of_tuples(&mut self, all: &[Type], span: Span) -> Option<Type> {

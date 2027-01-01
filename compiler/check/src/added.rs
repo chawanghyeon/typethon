@@ -4,8 +4,8 @@ use types::{ExprId, StmtKind};
 
 use crate::Checked;
 use crate::context::FnCx;
-use crate::flow::walk;
 use crate::sources::wrapped;
+use declare::flow::walk;
 
 const TAKES: [(&str, &str); 2] = [("extend", "append"), ("update", "add")];
 

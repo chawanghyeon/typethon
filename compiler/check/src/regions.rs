@@ -1,12 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
-
 use types::LocalId;
 use types::syntax::diagnostics::large;
 use types::syntax::{ExprId, ExprKind, Exprs, Name, Stmt, StmtKind};
 
 use crate::context::FnCx;
-use crate::flow::{each_stmt, inner, parts};
-use crate::given::{captures, names_in};
+use declare::flow::{each_stmt, inner, parts};
+use declare::given::{captures, names_in};
 
 type Counts = BTreeMap<Name, usize>;
 

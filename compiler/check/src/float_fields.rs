@@ -3,8 +3,8 @@ use types::syntax::{ExprId as AstId, ExprKind as Ast, Literal, StmtKind};
 use types::{ExprId, ExprKind, Type};
 
 use crate::context::FnCx;
-use crate::flow::each_stmt;
-use crate::world::PROGRAM;
+use declare::flow::each_stmt;
+use declare::world::PROGRAM;
 
 impl FnCx<'_, '_> {
     pub(crate) fn field_as_float(&self, place: ExprId) -> Option<Fix> {

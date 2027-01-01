@@ -1,23 +1,24 @@
 use std::collections::{BTreeMap, BTreeSet};
-
 use types::syntax::diagnostics::{Code, Fix, Span, large, small};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ExprId, ExprKind, FuncId, Function, Hold, Local, LocalId, Mode, Stmt, StmtKind, Tree, Type};
 
-use crate::evidence::literal_result;
-use crate::flow::each_expr;
-use crate::funcs::Scope;
 use crate::generators::Yields;
-use crate::given::stored;
-use crate::narrow::Narrowed;
-use crate::nested::{Nested, changed_outside, nested_in, told_inside};
-use crate::protocols::is_empty;
+use crate::nested::{changed_outside, nested_in, told_inside};
 use crate::regions::apart;
-use crate::signatures::{QUOTED, TOLD, result_fix};
+use crate::signatures::result_fix;
 use crate::sources::Reading;
 use crate::turns::{LostOver, Turns};
-use crate::world::World;
 use crate::{Checked, Failed};
+use declare::evidence::literal_result;
+use declare::flow::each_expr;
+use declare::funcs::Scope;
+use declare::given::stored;
+use declare::narrow::Narrowed;
+use declare::nested::Nested;
+use declare::protocols::is_empty;
+use declare::signatures::{QUOTED, TOLD};
+use declare::world::World;
 
 pub(crate) type Hints = BTreeMap<u32, Type>;
 
@@ -59,13 +60,13 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) lends_value: Option<ast::ExprId>,
     pub(crate) returning: bool,
     pub(crate) iterates: Option<ast::ExprId>,
-    pub(crate) sought: Option<(crate::narrow::Spot, Type)>,
+    pub(crate) sought: Option<(declare::narrow::Spot, Type)>,
     pub(crate) starting: Option<(ast::ExprId, Option<usize>)>,
     pub(crate) only_waits: Option<Span>,
     pub(crate) unpacks: Option<Span>,
     pub(crate) alone: Option<ast::ExprId>,
     pub(crate) empty: BTreeSet<u32>,
-    pub(crate) put: BTreeSet<crate::narrow::Spot>,
+    pub(crate) put: BTreeSet<declare::narrow::Spot>,
     pub(crate) yields: Option<Yields>,
     pub(crate) before: Vec<Stmt>,
     pub(crate) made: Option<LocalId>,

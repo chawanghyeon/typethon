@@ -1,27 +1,12 @@
 use types::syntax::Compare;
-use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::syntax::diagnostics::{Code, Fix, Span};
 use types::{ClassId, ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::derive::answered;
-use crate::funcs::{Derive, EQUALS};
-use crate::kinds::boxed;
-use crate::names::functions;
-use crate::world::World;
 use crate::{Checked, Failed};
-
-impl World<'_> {
-    pub(crate) fn is_comparable(&self, class: ClassId) -> bool {
-        self.infos[large(class.0)].data.is_some_and(|data| data.equals)
-            || self.find_method(class, "__eq__").is_some()
-    }
-
-    pub(crate) fn compares_with(&self, class: ClassId) -> Type {
-        let above = self.classes.lines_above(class);
-        let top = above.into_iter().rfind(|one| self.is_comparable(*one)).unwrap_or(class);
-        boxed(&self.own_type(top))
-    }
-}
+use declare::funcs::{Derive, EQUALS};
+use declare::names::functions;
 
 impl FnCx<'_, '_> {
     pub(crate) fn unequal(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {

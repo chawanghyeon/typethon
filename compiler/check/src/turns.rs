@@ -1,14 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
-
 use types::syntax::diagnostics::{Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ExprId, LocalId, Stmt, StmtKind};
 
 use crate::Checked;
 use crate::context::FnCx;
-use crate::flow::walk;
-use crate::given::{given_by, names_in};
-use crate::narrow::{Known, Narrowed, Spot, Start};
+use crate::given::given_by;
+use crate::narrow::Known;
+use declare::flow::walk;
+use declare::given::names_in;
+use declare::narrow::{Narrowed, Spot, Start};
 
 pub(crate) type LostOver = BTreeMap<u32, BTreeSet<(Name, Vec<Name>)>>;
 

@@ -4,8 +4,8 @@ use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
-use crate::names::{functions, methods};
 use crate::sources::wrapped;
+use declare::names::{functions, methods};
 
 struct Printing {
     into: Option<ExprId>,

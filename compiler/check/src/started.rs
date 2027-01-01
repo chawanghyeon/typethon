@@ -3,8 +3,8 @@ use types::syntax::{self as ast, ExprKind as Ast, Many};
 use types::{ExprId, ExprKind, StmtKind};
 
 use crate::Checked;
-use crate::awaits::WRAP;
 use crate::context::FnCx;
+use declare::awaits::WRAP;
 
 const WRAP_ALL: &str = "__wrap_all__";
 

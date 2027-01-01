@@ -3,9 +3,9 @@ use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal, Many
 use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::names::{Helper, functions, methods};
-use crate::narrow::Spot;
 use crate::{Checked, Failed};
+use declare::names::{Helper, functions, methods};
+use declare::narrow::Spot;
 
 impl FnCx<'_, '_> {
     pub(crate) fn view(&self, id: ast::ExprId) -> Option<(ast::ExprId, &str)> {

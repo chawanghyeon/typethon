@@ -5,8 +5,10 @@ use crate::Checked;
 use crate::context::FnCx;
 
 const NEVER: &str = "assert_never";
+
 const MISPLACED: &str = "`assert_never(x)` stands alone in the last `case _:` of a `match`, where the compiler checks that the cases \
 before it cover every value";
+
 const ELSEWHERE: &str = "write the tests as a `match` that ends in it, or raise where it stands";
 
 fn captured(pattern: &Pattern) -> Option<Option<&Name>> {

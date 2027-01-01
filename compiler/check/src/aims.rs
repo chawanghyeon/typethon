@@ -3,11 +3,12 @@ use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ClassId, FuncType, Mode, ParamType, Type};
 
-use crate::builtins::builtin;
 use crate::context::FnCx;
-use crate::functions::{Aim, Target};
-use crate::nested::Nested;
+use crate::functions::Aim;
 use crate::{Checked, Failed};
+use declare::builtins::builtin;
+use declare::functions::Target;
+use declare::nested::Nested;
 
 impl<'a> FnCx<'_, 'a> {
     pub(crate) fn aimed_at(&mut self, id: ast::ExprId, given: Option<&FuncType>) -> Checked<Option<Aim>> {
@@ -236,7 +237,7 @@ impl FnCx<'_, '_> {
             let [before @ .., last] = row.as_slice() else { return Ok(None) };
             for key in before {
                 let Ast::Literal(key) = &self.exprs[*key].kind else { return Ok(None) };
-                keys.push(crate::signatures::literal_type(key));
+                keys.push(declare::signatures::literal_type(key));
             }
             let Some(own) = self.function_shown(*last)? else { return Ok(None) };
             let Some(next) = made.map_or(Some(own.clone()), |made| joined(made, &own)) else {

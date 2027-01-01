@@ -3,10 +3,10 @@ use types::syntax::{self as ast, Many};
 use types::{ExprId, Type};
 
 use crate::context::FnCx;
-use crate::data::word;
 use crate::displays::Step;
-use crate::names::{classes, functions, methods};
 use crate::{Checked, Failed};
+use declare::data::word;
+use declare::names::{classes, functions, methods};
 
 const ARRAY: &str = "bytearray";
 

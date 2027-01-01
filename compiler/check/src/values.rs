@@ -4,19 +4,10 @@ use types::syntax::{self as ast, Name};
 use types::{ExprKind, FuncId, Hold, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::funcs::{Func, Scope};
-use crate::signatures::told_mismatch;
-use crate::world::{PROGRAM, World};
 use crate::{Checked, Failed};
-
-impl World<'_> {
-    pub(crate) fn loaded_result(&self, id: FuncId) -> Option<Type> {
-        let func = self.func(id);
-        let is_plain = func.decl.is_some() && func.scope.vars.is_empty() && func.around.is_empty();
-        let is_own = func.scope.in_program() && func.home.is_none();
-        func.result.clone().filter(|of| self.loading.is_some() && is_plain && is_own && !of.is_unknown())
-    }
-}
+use declare::funcs::{Func, Scope};
+use declare::signatures::told_mismatch;
+use declare::world::PROGRAM;
 
 impl<'a> FnCx<'_, 'a> {
     pub(crate) fn module_values(&mut self) -> Vec<Stmt> {
@@ -46,7 +37,7 @@ impl<'a> FnCx<'_, 'a> {
         let value = &self.world.values[at];
         let unit = &self.world.units[value.unit];
         let written: &ModuleValue = &unit.found.values[value.at];
-        let literal = written.start.as_ref().map(crate::signatures::literal_type);
+        let literal = written.start.as_ref().map(declare::signatures::literal_type);
         if literal.is_some() && value.kind == literal {
             return None;
         }

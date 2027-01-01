@@ -1,18 +1,19 @@
 use std::collections::BTreeSet;
-
 use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, StmtKind as Written};
 use types::{Constant, ExprId, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
-use crate::data::word;
-use crate::flow::each_stmt;
-use crate::given::stored_here;
-use crate::names::{classes, functions};
+use declare::data::word;
+use declare::flow::each_stmt;
+use declare::given::stored_here;
+use declare::names::{classes, functions};
 
 const TEXT_ONLY: [&str; 3] = ["encoding", "errors", "newline"];
+
 const UNKNOWN: &str = "the mode of `open` tells whether the file gives str or bytes, so it is written where the compiler can read it";
+
 const SHOW: &str =
     "write it in the call, or give its parameter the type `Literal[\"a\", \"w\"]` with the modes it may have";
 

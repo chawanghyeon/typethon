@@ -1,25 +1,12 @@
-use std::collections::BTreeMap;
-use types::syntax::diagnostics::{large, small};
-
 use types::syntax::Name;
-use types::{ClassId, ExprId, ExprKind, FuncId, LocalId, Type};
+use types::syntax::diagnostics::{large, small};
+use types::{ClassId, ExprId, ExprKind, FuncId, Type};
 
 use crate::context::FnCx;
+use declare::narrow::{Narrowed, Spot, Start};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Start {
-    Local(LocalId),
-    Global(usize),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Spot {
-    pub(crate) start: Start,
-    pub(crate) fields: Vec<Name>,
-}
-
-pub(crate) type Narrowed = BTreeMap<Spot, Type>;
 pub(crate) type Known = Vec<(Spot, Type)>;
+
 pub(crate) type Sides = (Known, Known);
 
 fn joined(one: &Narrowed, other: &Narrowed) -> Narrowed {
@@ -40,12 +27,6 @@ pub(crate) fn either(one: Known, other: &Known) -> Known {
         }
     }
     found
-}
-
-impl Spot {
-    pub(crate) fn is_of(&self, locals: &[LocalId]) -> bool {
-        matches!(self.start, Start::Local(local) if locals.contains(&local))
-    }
 }
 
 impl FnCx<'_, '_> {
@@ -160,6 +141,6 @@ impl FnCx<'_, '_> {
             }),
         };
         self.world.func(func).scope.in_program()
-            || args.iter().any(|arg| crate::lent::inside(&self.tree[*arg].of).members().iter().any(is_own))
+            || args.iter().any(|arg| declare::lent::inside(&self.tree[*arg].of).members().iter().any(is_own))
     }
 }

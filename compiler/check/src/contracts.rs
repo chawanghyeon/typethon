@@ -1,14 +1,13 @@
 use std::collections::BTreeSet;
-
 use types::syntax::Name;
 use types::syntax::diagnostics::{Code, Fix, Span, large, small};
 use types::{ClassId, ExprId, ExprKind, FuncId, Hold, LocalId, Mode, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::funcs::has;
-use crate::lent::inside;
-use crate::owning::INOUT;
 use crate::{Checked, Failed};
+use declare::funcs::has;
+use declare::lent::inside;
+use declare::owning::INOUT;
 
 impl FnCx<'_, '_> {
     pub(crate) fn changeable(&mut self, place: ExprId) -> Checked<()> {

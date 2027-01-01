@@ -4,9 +4,8 @@ use types::syntax::{self as ast, Literal, Name};
 use types::{ClassId, ExprId, ExprKind, Hold, LocalId, Start, Type};
 
 use crate::context::FnCx;
-use crate::names::classes;
-use crate::world::World;
 use crate::{Checked, Failed};
+use declare::names::classes;
 
 impl FnCx<'_, '_> {
     pub(crate) fn name(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
@@ -94,7 +93,7 @@ impl FnCx<'_, '_> {
         let value = &self.world.values[at];
         let written = &self.world.units[value.unit].found.values[value.at];
         if let (false, Some(start), Some(kind)) = (written.changes, &written.start, &value.kind)
-            && *kind == crate::signatures::literal_type(start)
+            && *kind == declare::signatures::literal_type(start)
         {
             let start = start.clone();
             return self.literal(&start, span);
@@ -164,7 +163,7 @@ impl FnCx<'_, '_> {
             let decl = self.world.library_class(classes::BYTES).ok_or(Failed)?;
             return self.made_object(decl, vec![held], span);
         }
-        let of = crate::signatures::literal_type(value);
+        let of = declare::signatures::literal_type(value);
         Ok(self.add(ExprKind::Literal(value.clone()), of, span))
     }
 
@@ -428,14 +427,5 @@ impl FnCx<'_, '_> {
         );
         let fix = Fix::help(format!("assign the fields of `{name}`"));
         self.fail_with(Code::InvalidAssignment, span, text, fix)
-    }
-}
-
-impl World<'_> {
-    pub(crate) fn is_property(&mut self, class: ClassId, name: &str) -> bool {
-        self.method(class, name).is_some_and(|func| {
-            let func = self.func(func);
-            func.has(&self.units[func.scope.unit].module.exprs, "property")
-        })
     }
 }

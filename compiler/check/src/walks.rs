@@ -3,7 +3,6 @@ use types::syntax::{self as ast, ExprKind as AstKind, Name, StmtKind as Ast};
 use types::{ExprKind, Hold, LocalId, Mode, Stmt, Type};
 
 use crate::context::FnCx;
-use crate::flow;
 
 fn starts_at(exprs: &ast::Exprs, id: ast::ExprId, name: &Name) -> bool {
     match &exprs[id].kind {
@@ -16,7 +15,7 @@ fn starts_at(exprs: &ast::Exprs, id: ast::ExprId, name: &Name) -> bool {
 impl FnCx<'_, '_> {
     pub(crate) fn is_walked(&self, name: &Name) -> bool {
         let (exprs, mut walks, mut other) = (self.exprs, 0, 0);
-        flow::each_stmt(self.body, &mut |stmt| {
+        declare::flow::each_stmt(self.body, &mut |stmt| {
             let (targets, value) = match &stmt.kind {
                 Ast::Assign(targets, value) => (targets.clone(), Some(*value)),
                 Ast::For { target, .. } | Ast::Augmented(target, ..) => (vec![*target], None),
@@ -24,7 +23,7 @@ impl FnCx<'_, '_> {
                 _ => return,
             };
             let mut given = std::collections::BTreeSet::new();
-            targets.iter().for_each(|target| crate::given::names_in(exprs, *target, &mut given));
+            targets.iter().for_each(|target| declare::given::names_in(exprs, *target, &mut given));
             if given.contains(name) {
                 let is_part = targets.len() == 1
                     && value.is_some_and(|value| {

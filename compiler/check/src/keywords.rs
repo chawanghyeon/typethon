@@ -3,11 +3,11 @@ use types::syntax::{self as ast, ExprKind as Ast, Name, Passing};
 use types::{ClassId, ExprId, ExprKind, FuncId, ParamType, Start, Type};
 
 use crate::context::FnCx;
-use crate::data::{Rule, Shape};
 use crate::displays::Step;
-use crate::names::{classes, functions};
 use crate::spreads::Unstarred;
 use crate::{Checked, Failed};
+use declare::data::{Rule, Shape};
+use declare::names::{classes, functions};
 
 pub(crate) enum Other {
     None,

@@ -3,8 +3,8 @@ use types::syntax::{Binary, Compare, Literal};
 use types::{ExprId, ExprKind, Type};
 
 use crate::context::FnCx;
-use crate::names::{Helper, classes, functions};
 use crate::{Checked, Failed};
+use declare::names::{Helper, classes, functions};
 
 enum How {
     Plain(Type),

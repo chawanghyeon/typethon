@@ -3,11 +3,11 @@ use types::syntax::{self as ast, Binary, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::data::word;
 use crate::displays::Step;
-use crate::names::{classes, functions, methods};
 use crate::sources::{Around, Source, wrapped, wrapped_until};
 use crate::{Checked, Failed};
+use declare::data::word;
+use declare::names::{classes, functions, methods};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fold {
@@ -363,7 +363,7 @@ impl FnCx<'_, '_> {
         let held = self.expr(func)?;
         let held = self.early(held, source);
         if let Some(class) = self.of(held).class()
-            && let Some(calls) = self.world.method(class, crate::functions::CALLS)
+            && let Some(calls) = self.world.method(class, declare::functions::CALLS)
         {
             return self.send(calls, held, values.to_vec(), span);
         }

@@ -3,12 +3,13 @@ use types::syntax::{self as ast, Literal, Name, Passing};
 use types::{ExprId, ExprKind, FuncId, Mode, ParamType, Type};
 
 use crate::context::FnCx;
-use crate::funcs::Func;
-use crate::near::near;
-use crate::signatures::{as_float, literal_type};
 use crate::{Checked, Failed};
+use declare::funcs::Func;
+use declare::near::near;
+use declare::signatures::{as_float, literal_type};
 
 type Written = Vec<(usize, ast::ExprId)>;
+
 pub(crate) type Declared = Vec<(Name, Passing, bool)>;
 
 pub(crate) struct Sent<'c> {
@@ -183,7 +184,7 @@ impl FnCx<'_, '_> {
 
     fn looped_for(&mut self, given: ast::ExprId, wanted: Option<&Type>, how: ast::Many) -> Checked<ExprId> {
         let span = self.exprs[given].span;
-        let name = crate::names::display(how).0;
+        let name = declare::names::display(how).0;
         if let Some(ones) = self.parts_listed(given, wanted, how) {
             return self.listed(how, &ones, wanted, span);
         }

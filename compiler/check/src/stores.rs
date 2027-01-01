@@ -3,9 +3,9 @@ use types::syntax::{self as ast, Binary, ExprKind as AstKind, Name, StmtKind as 
 use types::{ExprId, ExprKind, LocalId, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::kinds::{annotated, iterator};
-use crate::signatures::as_float;
 use crate::{Checked, Failed};
+use declare::kinds::{annotated, iterator};
+use declare::signatures::as_float;
 
 pub(crate) struct Given {
     pub(crate) made: ExprId,
@@ -56,7 +56,7 @@ impl<'a> FnCx<'_, 'a> {
         let AstKind::Attribute(of, name) = &self.exprs[call.callee].kind else {
             return Ok(());
         };
-        if self.alone == Some(id) || !self.scope.in_program() || !crate::method_rules::is_update(name) {
+        if self.alone == Some(id) || !self.scope.in_program() || !declare::method_rules::is_update(name) {
             return Ok(());
         }
         let own = self.world.text(self.scope.unit, *of);
@@ -216,7 +216,7 @@ impl<'a> FnCx<'_, 'a> {
         while let ExprKind::Into(inner) = self.tree[of].kind {
             of = inner;
         }
-        let wanted = crate::lent::inside(&self.of(place)).clone();
+        let wanted = declare::lent::inside(&self.of(place)).clone();
         let got = if self.world.erased(&wanted) == wanted { self.of(of) } else { self.told_of(of) };
         if let (Some(spot), Type::Union(_)) = (self.spot(place), &wanted)
             && got != wanted
@@ -317,7 +317,7 @@ impl<'a> FnCx<'_, 'a> {
 
     pub(crate) fn runs(&self, id: ast::ExprId) -> bool {
         let mut runs = false;
-        crate::flow::walk(self.exprs, id, &mut |id| {
+        declare::flow::walk(self.exprs, id, &mut |id| {
             runs |= matches!(self.exprs[id].kind, AstKind::Call(_) | AstKind::Named(..));
         });
         runs

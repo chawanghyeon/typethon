@@ -1,12 +1,11 @@
 use std::collections::BTreeSet;
-
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
 use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal};
 use types::{ExprId, ExprKind, FuncId, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::names::{classes, functions, methods};
 use crate::{Checked, Failed};
+use declare::names::{classes, functions, methods};
 
 #[derive(Default)]
 pub(crate) struct Reading {

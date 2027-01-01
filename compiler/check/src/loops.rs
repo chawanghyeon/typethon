@@ -3,9 +3,9 @@ use types::syntax::{self as ast, ExprKind as AstKind, Literal};
 use types::{ExprId, ExprKind, Limit, LocalId, Range, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::names::functions;
 use crate::sources::{Gives, wrapped_until};
 use crate::{Checked, Failed};
+use declare::names::functions;
 
 impl<'a> FnCx<'_, 'a> {
     pub(crate) fn is_deep(&self, items: ast::ExprId) -> bool {

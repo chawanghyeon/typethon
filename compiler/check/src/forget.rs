@@ -3,7 +3,7 @@ use types::syntax::diagnostics::large;
 use types::{ExprId, ExprKind, FuncId, LocalId, Type};
 
 use crate::context::FnCx;
-use crate::narrow::{Narrowed, Spot, Start};
+use declare::narrow::{Narrowed, Spot, Start};
 
 impl FnCx<'_, '_> {
     fn everywhere(&mut self, forget: impl Fn(&mut Self)) {
@@ -27,7 +27,6 @@ impl FnCx<'_, '_> {
         if self.narrowed.is_empty() && self.guards.is_empty() {
             return;
         }
-        let writes = self.world.writes_of(func);
         self.everywhere(|cx| {
             let before = cx.narrowed.clone();
             for one in changed {
@@ -41,7 +40,7 @@ impl FnCx<'_, '_> {
             let told: Vec<(Spot, Type)> = tested.into_iter().filter(is_told).collect();
             cx.narrowed.extend(told);
             let mut kept = before;
-            cx.world.keeps_known(&mut kept, &writes);
+            cx.world.keeps_known(&mut kept, func);
             cx.narrowed.extend(kept);
         });
     }

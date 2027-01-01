@@ -9,6 +9,7 @@ doctest = false
 test = false
 
 [dependencies]
+declare.workspace = true
 resolve.workspace = true
 types.workspace = true
 

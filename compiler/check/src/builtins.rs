@@ -4,80 +4,12 @@ use types::{ExprId, ExprKind, Type};
 
 use crate::context::FnCx;
 use crate::displays::Step;
-use crate::names::{Helper, functions, methods};
 use crate::{Checked, Failed};
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Builtin {
-    Print,
-    Range,
-    Int,
-    Float,
-    Bool,
-    Abs,
-    Anext,
-    Best,
-    Round,
-    Pow,
-    Len,
-    Str,
-    Repr,
-    Named(Helper),
-    Hash,
-    Copy,
-    Show,
-    Same,
-    ClassName,
-    Callable,
-    Read,
-    Ascii,
-    Format,
-    Divmod,
-    Members,
-    Member,
-}
+use declare::builtins::{Builtin, NAMED};
+use declare::names::{Helper, functions, methods};
 
 pub(crate) fn names() -> impl Iterator<Item = &'static str> {
     NAMED.iter().map(|(name, _)| *name)
-}
-
-const NAMED: [(&str, Builtin); 32] = [
-    ("print", Builtin::Print),
-    ("range", Builtin::Range),
-    ("int", Builtin::Int),
-    ("float", Builtin::Float),
-    ("bool", Builtin::Bool),
-    ("abs", Builtin::Abs),
-    ("anext", Builtin::Anext),
-    ("min", Builtin::Best),
-    ("max", Builtin::Best),
-    ("round", Builtin::Round),
-    ("pow", Builtin::Pow),
-    ("divmod", Builtin::Divmod),
-    ("len", Builtin::Len),
-    ("str", Builtin::Str),
-    ("repr", Builtin::Repr),
-    ("ord", Builtin::Named(functions::ORD_STR)),
-    ("chr", Builtin::Named(functions::CHR_INT)),
-    ("hex", Builtin::Named(functions::HEX_INT)),
-    ("bin", Builtin::Named(functions::BIN_INT)),
-    ("oct", Builtin::Named(functions::OCT_INT)),
-    ("ascii", Builtin::Ascii),
-    ("format", Builtin::Format),
-    ("raw_hash", Builtin::Hash),
-    ("hash", Builtin::Hash),
-    ("raw_copy", Builtin::Copy),
-    ("raw_show", Builtin::Show),
-    ("raw_same", Builtin::Same),
-    ("callable", Builtin::Callable),
-    ("raw_name", Builtin::ClassName),
-    ("raw_read", Builtin::Read),
-    ("raw_members", Builtin::Members),
-    ("raw_member", Builtin::Member),
-];
-
-pub(crate) fn builtin(name: &str) -> Option<Builtin> {
-    NAMED.iter().find(|(known, _)| *known == name).map(|(_, builtin)| *builtin)
 }
 
 impl FnCx<'_, '_> {

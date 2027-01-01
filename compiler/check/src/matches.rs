@@ -3,8 +3,9 @@ use types::syntax::{self as ast, Case, Compare, ExprKind as Ast, Literal, Name, 
 use types::{ClassId, Constant, ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::narrow::{Known, Narrowed, Sides, either};
+use crate::narrow::{Known, Sides, either};
 use crate::{Checked, Failed};
+use declare::narrow::Narrowed;
 
 const SELF_MATCHED: [&str; 7] = ["bytes", "dict", "frozenset", "list", "set", "str", "tuple"];
 
@@ -110,7 +111,7 @@ impl<'a> FnCx<'_, 'a> {
 
     fn ends_after(&self, case: &Case) -> Option<usize> {
         let mut names = std::collections::BTreeSet::new();
-        crate::given::captures(&case.pattern, &mut names);
+        declare::given::captures(&case.pattern, &mut names);
         let of = |name: &Name| self.names.get(name).map(|local| self.locals[large(local.0)].kind.clone());
         let is_plain = names.iter().all(|name| of(name).is_some_and(|of| of.is_register()));
         is_plain.then_some(if case.guard.is_some() { 0 } else { names.len() })
@@ -397,7 +398,7 @@ impl<'a> FnCx<'_, 'a> {
         let of = self.of(subject);
         let wanted = match self.member_written(class, &of) {
             Some(wanted) => wanted,
-            None => crate::kinds::annotated(self.world, &self.scope.clone(), class)?,
+            None => declare::kinds::annotated(self.world, &self.scope.clone(), class)?,
         };
         let mut whole = if of == wanted {
             Matched::always(Vec::new())

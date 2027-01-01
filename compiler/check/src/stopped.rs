@@ -3,9 +3,9 @@ use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ClassId, ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::flow::each_expr;
-use crate::names::{classes, methods};
 use crate::{Checked, Failed};
+use declare::flow::each_expr;
+use declare::names::{classes, methods};
 
 impl FnCx<'_, '_> {
     pub(crate) fn stop_read(&self, of: ast::ExprId, name: &str) -> Option<Name> {

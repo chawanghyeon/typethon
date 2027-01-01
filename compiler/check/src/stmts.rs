@@ -3,11 +3,12 @@ use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name, StmtKind as
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::flow::{each_expr, never_empty};
-use crate::given::stored;
+use crate::flow::never_empty;
 use crate::nested::LAMBDA;
 use crate::sources::Source;
 use crate::{Checked, Failed};
+use declare::flow::each_expr;
+use declare::given::stored;
 
 impl<'a> FnCx<'_, 'a> {
     pub(crate) fn block(&mut self, body: &'a [ast::Stmt]) -> Vec<Stmt> {

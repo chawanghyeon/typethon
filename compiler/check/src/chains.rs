@@ -3,21 +3,11 @@ use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::{ExprId, ExprKind, Handler, Hold, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::flow;
-use crate::names::functions;
-use crate::world::World;
-use crate::world::in_program;
 use crate::{Checked, Failed};
+use declare::names::functions;
+use declare::world::in_program;
 
-const CHAIN: [&str; 3] = ["__cause__", "__context__", "__suppress_context__"];
 const TOLD: usize = 2;
-
-impl World<'_> {
-    pub(crate) fn reads_chains(&self) -> bool {
-        let source = self.input.sources.0.get(large(self.input.program.span.file));
-        source.is_some_and(|source| CHAIN.iter().any(|name| source.text.contains(name)))
-    }
-}
 
 impl FnCx<'_, '_> {
     pub(crate) fn untold(&mut self, span: Span) -> Checked<Vec<ExprId>> {
@@ -86,7 +76,7 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<Vec<Stmt>> {
         let (exprs, mut works) = (self.exprs, false);
-        flow::each_expr(exprs, written, &mut |id| {
+        declare::flow::each_expr(exprs, written, &mut |id| {
             works |= !matches!(
                 exprs[id].kind,
                 types::syntax::ExprKind::Literal(_) | types::syntax::ExprKind::Name(_)
@@ -149,7 +139,7 @@ impl FnCx<'_, '_> {
         args: &[Type],
         span: Span,
     ) -> Checked<()> {
-        let copies = |name| crate::funcs::has(&self.world.units[unit].module.exprs, &func.decorators, name);
+        let copies = |name| declare::funcs::has(&self.world.units[unit].module.exprs, &func.decorators, name);
         if !in_program(unit) && (copies("shares") || copies("separates")) && self.world.holds_open(args) {
             let text = format!("`{}` cannot copy an open file", func.name);
             let fix = Fix::help("hand on the file itself, or open it again");
@@ -172,11 +162,11 @@ impl FnCx<'_, '_> {
         let exprs = &self.world.units[unit].module.exprs;
         if !in_program(unit)
             && self.scope.in_program()
-            && crate::funcs::has(exprs, &func.decorators, "shares")
+            && declare::funcs::has(exprs, &func.decorators, "shares")
         {
             return self.shares_parts(func, args, span);
         }
-        if in_program(unit) || !is_shared || !crate::funcs::has(exprs, &func.decorators, "separates") {
+        if in_program(unit) || !is_shared || !declare::funcs::has(exprs, &func.decorators, "separates") {
             return Ok(());
         }
         let text = format!("`{}` copies one exception at a time, and this value holds some", func.name);

@@ -4,8 +4,8 @@ use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
-use crate::names::{functions, methods};
 use crate::sources::{Gives, Source};
+use declare::names::{functions, methods};
 
 impl FnCx<'_, '_> {
     pub(crate) fn turned(&mut self, call: &ast::Call, span: Span) -> Checked<Source> {

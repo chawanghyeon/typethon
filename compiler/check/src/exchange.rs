@@ -3,8 +3,8 @@ use types::syntax::{self as ast, ExprKind as AstKind};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::names::functions;
 use crate::{Checked, Failed};
+use declare::names::functions;
 
 impl FnCx<'_, '_> {
     fn is_path(&self, id: ast::ExprId) -> bool {

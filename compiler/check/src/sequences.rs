@@ -5,7 +5,7 @@ use types::{ExprId, ExprKind, Type};
 use crate::Checked;
 use crate::context::FnCx;
 use crate::matches::Matched;
-use crate::names::classes;
+use declare::names::classes;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Shape {

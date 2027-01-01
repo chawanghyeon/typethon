@@ -3,8 +3,8 @@ use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::names::classes;
 use crate::{Checked, Failed};
+use declare::names::classes;
 
 impl FnCx<'_, '_> {
     pub(crate) fn deleted(&mut self, targets: &[ast::ExprId], span: Span) -> Checked<Vec<StmtKind>> {

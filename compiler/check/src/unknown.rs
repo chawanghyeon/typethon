@@ -4,9 +4,10 @@ use types::syntax::{self as ast, Name};
 
 use crate::Checked;
 use crate::context::FnCx;
-use crate::names::classes;
+use declare::names::classes;
 
 pub(crate) const TEXTS: [&str; 3] = ["str", "int", "float"];
+
 const HOLDERS: [&str; 4] = ["list", "dict", "set", "tuple"];
 
 impl FnCx<'_, '_> {

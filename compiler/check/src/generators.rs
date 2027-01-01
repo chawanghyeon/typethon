@@ -1,23 +1,21 @@
 use std::sync::Arc;
-
-use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, StmtKind as AstStmt};
 use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::displays::Step;
-use crate::flow::each_expr;
-use crate::names::{classes, functions, methods};
 use crate::paired::{only_returned, waits_for_first};
 use crate::sources::{Gives, Source, wrapped, wrapped_until};
-use crate::world::World;
-use crate::world::in_program;
 use crate::{Checked, Failed};
+use declare::flow::each_expr;
+use declare::names::{functions, methods};
+use declare::world::in_program;
 
 pub(crate) const GENEXPR: &str = "<genexpr>";
+
 const PINNED: &str =
     "an iterator can only be stored in a variable, looped over with `for` or passed to `next`";
-const PIN: &str = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started";
 
 pub(crate) struct Yields {
     pub(crate) gives: Option<Type>,
@@ -29,26 +27,6 @@ impl Yields {
     fn waiting(parts: Option<(Type, Type)>) -> Self {
         let result = parts.map_or(Type::Unknown, |(_, result)| result);
         Self { gives: Some(Type::None), result, delegates: false }
-    }
-}
-
-impl World<'_> {
-    pub(crate) fn iterated(&self, of: &Type) -> Option<(Type, Type)> {
-        let class = of.class().filter(|_| self.classes.is_iterator(of))?;
-        match self.infos[large(class.0)].args.as_slice() {
-            [gives, result] => Some((gives.clone(), result.clone())),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn iterator(&mut self, gives: Type, result: Type) -> Checked<Type> {
-        let decl = self.library_class(classes::GENERATOR).ok_or(Failed)?;
-        Ok(self.class_type(decl, vec![gives, result]))
-    }
-
-    pub(crate) fn pinned<T>(&mut self, span: Span, text: &str) -> Checked<T> {
-        self.error_with(Code::PinnedIterator, span, text, Fix::help(PIN));
-        Err(Failed)
     }
 }
 

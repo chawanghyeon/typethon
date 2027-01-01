@@ -1,123 +1,21 @@
-use std::sync::Arc;
-
 use resolve::Bound;
-use types::syntax::diagnostics::{Code, Fix, Span, large, small};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
-use types::{
-    Class, ClassId, ExprId, ExprKind, Field, FuncId, FuncType, LocalId, Mode, ParamType, StmtKind, Type,
-};
+use types::{ExprId, ExprKind, Field, FuncId, FuncType, LocalId, Mode, StmtKind, Type};
 
 use crate::aims::is_by_name;
-use crate::builtins::Builtin;
-use crate::classes::ClassInfo;
 use crate::context::FnCx;
 use crate::displays::Step;
-use crate::funcs::{Derive, Func, Key, Scope};
-use crate::names::{classes, functions};
 use crate::nested::LAMBDA;
-use crate::world::{LIBRARY, World};
 use crate::{Checked, Failed};
-
-pub(crate) const CALLS: &str = "__call__";
-
-#[derive(Clone)]
-pub(crate) enum Target {
-    Function(FuncId),
-    Class(usize),
-    Builtin(Builtin, Name),
-    Method(Name),
-}
+use declare::builtins::Builtin;
+use declare::functions::{Adapt, CALLS, Target};
+use declare::names::functions;
 
 #[derive(Clone)]
 pub(crate) struct Aim {
     pub(crate) target: Target,
     pub(crate) front: Vec<(ExprId, Mode)>,
-}
-
-#[derive(Clone)]
-pub(crate) struct Adapt {
-    pub(crate) target: Target,
-    pub(crate) pointed: Vec<bool>,
-}
-
-fn param(name: &str, kind: Type, mode: Mode) -> ParamType {
-    ParamType { name: name.into(), kind, mode, passing: ast::Passing::Position, default: None }
-}
-
-impl World<'_> {
-    pub(crate) fn func_type(&self, of: &Type) -> Option<Arc<FuncType>> {
-        match self.infos[large(of.class()?.0)].args.as_slice() {
-            [Type::Func(func)] => Some(func.clone()),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn callable(&mut self, func: FuncType) -> Checked<Type> {
-        let decl = self.library_class(classes::CALLABLE).ok_or(Failed)?;
-        let of = self.class_type(decl, vec![Type::Func(func.into())]);
-        let id = of.class().ok_or(Failed)?;
-        if self.infos[large(id.0)].calls.is_none() {
-            let calls = self.derived(Derive::Call, &of);
-            self.infos[large(id.0)].calls = Some(calls);
-        }
-        Ok(of)
-    }
-
-    pub(crate) fn call_params(&self, own: Type, of: &Type) -> (Vec<ParamType>, Type) {
-        let mut params = vec![param("self", own, Mode::Read)];
-        let Some(func) = self.func_type(of) else {
-            return (params, Type::Unknown);
-        };
-        for (at, (mode, kind)) in func.params.iter().enumerate() {
-            params.push(param(&format!("a{at}"), kind.clone(), *mode));
-        }
-        (params, func.result.clone())
-    }
-
-    fn closure(
-        &mut self,
-        of: &Type,
-        fields: Vec<Field>,
-        adapt: Adapt,
-        at: (Name, Span, FuncId),
-    ) -> Checked<Type> {
-        let id = ClassId(small(self.infos.len()));
-        let shown = Name::from(of.to_string());
-        let decl = self.library_class(classes::CLOSURE).ok_or(Failed)?;
-        let func = self.func_type(of).ok_or(Failed)?;
-        let borrows = fields.iter().any(|field| self.classes.borrows(&field.kind));
-        let (name, base) = (shown.clone(), of.class());
-        self.classes.0.push(Class {
-            name,
-            fields,
-            base,
-            borrows,
-            is_shared: true,
-            counts: Some(0),
-            ..Class::default()
-        });
-        let args = vec![Type::Func(func)];
-        let info = ClassInfo {
-            decl,
-            args,
-            shown: shown.clone(),
-            data: None,
-            rules: Vec::new(),
-            calls: None,
-            members: None,
-        };
-        self.infos.push(info);
-        let own = Type::Class(id, shown);
-        let mut made = Func::new(Scope { unit: LIBRARY, ..Scope::default() }, at.0, at.1);
-        let (params, result) = self.call_params(own.clone(), of);
-        (made.params, made.result) = (Some(params), Some(result));
-        made.adapts = Some(adapt);
-        made.waits = made.result.as_ref().is_some_and(|result| self.waits(result));
-        let calls = self.push(Key::Adapter { owner: at.2, class: id }, made);
-        self.infos[large(id.0)].calls = Some(calls);
-        self.function(calls);
-        Ok(own)
-    }
 }
 
 type Held = (Vec<Field>, Vec<ExprId>, Vec<bool>);
@@ -222,7 +120,7 @@ impl<'a> FnCx<'_, 'a> {
     pub(crate) fn is_named_after(&self, name: &Name, end: u32) -> bool {
         let mut found = false;
         let exprs = self.exprs;
-        crate::flow::each_expr(exprs, self.body, &mut |id| {
+        declare::flow::each_expr(exprs, self.body, &mut |id| {
             let expr = &exprs[id];
             found |= expr.span.start >= end && matches!(&expr.kind, Ast::Name(known) if known == name);
         });
@@ -231,8 +129,8 @@ impl<'a> FnCx<'_, 'a> {
 
     fn is_set_again(&self, name: &Name, at: Span) -> bool {
         let mut found = false;
-        crate::flow::each_stmt(self.body, &mut |stmt| {
-            let sets = crate::given::stored(self.exprs, std::slice::from_ref(stmt)).contains(name);
+        declare::flow::each_stmt(self.body, &mut |stmt| {
+            let sets = declare::given::stored(self.exprs, std::slice::from_ref(stmt)).contains(name);
             let is_loop = matches!(stmt.kind, ast::StmtKind::For { .. } | ast::StmtKind::While(..));
             let holds = stmt.span.start <= at.start && at.end <= stmt.span.end;
             found |= sets && (stmt.span.start >= at.end || (is_loop && holds));

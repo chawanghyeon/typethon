@@ -4,15 +4,15 @@ use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ClassId, ExprId, ExprKind, FuncId, Type};
 
 use crate::args::Sent;
-use crate::builtins::{Builtin, builtin};
 use crate::context::FnCx;
-use crate::funcs::{Derive, has};
-use crate::functions::CALLS;
 use crate::generators::GENEXPR;
 use crate::infer::Maker;
 use crate::keywords::by_place;
-use crate::world::in_program;
 use crate::{Checked, Failed};
+use declare::builtins::{Builtin, builtin};
+use declare::funcs::{Derive, has};
+use declare::functions::CALLS;
+use declare::world::in_program;
 
 impl FnCx<'_, '_> {
     pub(crate) fn is_variable(&self, name: &str) -> bool {

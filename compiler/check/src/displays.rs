@@ -3,10 +3,11 @@ use types::syntax::{self as ast, Binary, ExprKind as Ast, Many};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::given::{given_by, given_by_parts, names_in};
-use crate::names::{classes, display, methods};
+use crate::given::{given_by, given_by_parts};
 use crate::sources::{Around, Gives, Source, wrapped};
 use crate::{Checked, Failed};
+use declare::given::names_in;
+use declare::names::{classes, display, methods};
 
 pub(crate) struct Step {
     pub(crate) around: Vec<Around>,

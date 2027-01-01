@@ -3,10 +3,10 @@ use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::names::functions;
 use crate::sources::{Gives, Source};
 use crate::stores::Given;
 use crate::{Checked, Failed};
+use declare::names::functions;
 
 impl FnCx<'_, '_> {
     pub(crate) fn no_rows_beside(&mut self, id: ast::ExprId) -> Checked<()> {

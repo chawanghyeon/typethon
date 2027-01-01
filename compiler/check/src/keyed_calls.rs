@@ -3,13 +3,13 @@ use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal, Many
 use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::data::word;
-use crate::keyed::Keyed;
-use crate::names::{functions, methods};
 use crate::narrow::Sides;
 use crate::stores::Given;
 use crate::tests::Tested;
 use crate::{Checked, Failed};
+use declare::data::word;
+use declare::keyed::Keyed;
+use declare::names::{functions, methods};
 
 type Pairs = Vec<(ast::ExprId, usize, ast::ExprId)>;
 

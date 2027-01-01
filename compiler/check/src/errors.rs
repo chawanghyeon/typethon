@@ -3,22 +3,13 @@ use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name};
 use types::{ClassId, ExprId, ExprKind, FuncId, Handler, LocalId, Mode, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::flow::each_stmt;
-use crate::given::stored;
-use crate::names::classes;
-use crate::world::World;
 use crate::{Checked, Failed};
+use declare::errors::BASE;
+use declare::flow::each_stmt;
+use declare::given::stored;
+use declare::names::classes;
 
 type ErrorTexts = (Vec<StmtKind>, Option<ExprId>, Option<ExprId>);
-
-const BASE: &str = "BaseException";
-
-impl World<'_> {
-    pub(crate) fn error_type(&mut self) -> Checked<Type> {
-        let decl = self.library_class(BASE).ok_or(Failed)?;
-        Ok(self.class_type(decl, Vec::new()))
-    }
-}
 
 const NOT_CLASSES: &str =
     "`except` takes an exception class or a tuple of them, as in `except (KeyError, IndexError):`";

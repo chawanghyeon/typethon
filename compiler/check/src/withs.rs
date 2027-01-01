@@ -1,20 +1,19 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
-
 use types::syntax::diagnostics::{Code, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name};
 use types::{ExprId, ExprKind, FuncId, Handler, LocalId, Mode, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::given::{names_in, stored};
-use crate::names::{Helper, functions, methods};
 use crate::{Checked, Failed};
-
-pub(crate) const EXIT: &str = "__exit__";
-pub(crate) const EXIT_WAIT: &str = "__aexit__";
+use declare::given::{names_in, stored};
+use declare::names::{Helper, functions, methods};
+use declare::withs::{EXIT, EXIT_WAIT, is_exit};
 
 type Held = (ExprId, FuncId);
+
 type Item = (ast::ExprId, Option<ast::ExprId>);
+
 type Inside<'a> = (&'a [Item], &'a [ast::Stmt], bool);
 
 struct Ends {
@@ -26,10 +25,6 @@ struct Ends {
 
 fn placed(all: Vec<StmtKind>, span: Span) -> Vec<Stmt> {
     all.into_iter().map(|kind| Stmt { kind, span }).collect()
-}
-
-pub(crate) fn is_exit(name: &str) -> bool {
-    matches!(name, EXIT | EXIT_WAIT)
 }
 
 impl<'a> FnCx<'_, 'a> {

@@ -3,9 +3,9 @@ use types::syntax::{self as ast, Binary, Compare, Literal, Unary};
 use types::{ExprId, ExprKind, FuncId, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::funcs::{Derive, SHOWS};
-use crate::names::{classes, functions};
 use crate::{Checked, Failed};
+use declare::funcs::{Derive, SHOWS};
+use declare::names::{classes, functions};
 
 fn special(op: Binary) -> &'static str {
     match op {

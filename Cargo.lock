@@ -111,6 +111,7 @@ dependencies = [
 name = "check"
 version = "0.1.0"
 dependencies = [
+ "declare",
  "resolve",
  "types",
 ]

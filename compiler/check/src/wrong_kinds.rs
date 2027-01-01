@@ -4,7 +4,7 @@ use types::{ExprId, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
-use crate::names::classes;
+use declare::names::classes;
 
 impl FnCx<'_, '_> {
     fn sequence(&self, of: &Type) -> Option<&'static str> {

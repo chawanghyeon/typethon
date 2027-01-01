@@ -1,14 +1,13 @@
 use std::iter::Peekable;
 use std::str::Chars;
-
 use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Shown};
 use types::{ExprId, ExprKind, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
-use crate::names::functions;
 use crate::templates::{Kept, Part};
+use declare::names::functions;
 
 const UNREAD: &str = "not all arguments converted during string formatting";
 

@@ -3,11 +3,12 @@ use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Shown};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::names::{classes, functions, methods};
 use crate::templates::Kept;
 use crate::{Checked, Failed};
+use declare::names::{classes, functions, methods};
 
 const NOT_A_MAPPING: &str = "format requires a mapping";
+
 const NOT_BY_TEXT: &str = "list indices must be integers or slices, not str";
 
 #[derive(Default)]

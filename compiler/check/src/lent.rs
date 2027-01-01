@@ -1,56 +1,12 @@
-use std::sync::Arc;
-
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Name, StmtKind as Written};
 use types::{ClassId, ExprId, ExprKind, FuncId, Hold, LocalId, Mode, ParamType, Type};
 
 use crate::context::FnCx;
-use crate::flow::each_stmt;
-use crate::names::methods;
-use crate::world::World;
 use crate::{Checked, Failed};
-
-pub(crate) fn inside(of: &Type) -> &Type {
-    of.lent().unwrap_or(of)
-}
-
-impl World<'_> {
-    pub(crate) fn lented(&self, of: &Type) -> Type {
-        if self.classes.is_shared(of) || self.classes.is_iterator(of) {
-            return of.clone();
-        }
-        Type::Lent(Arc::new(of.clone()))
-    }
-
-    pub(crate) fn pointed(&self, of: &Type) -> Type {
-        let of = inside(of);
-        let all: Vec<&Type> = of.members().iter().filter(|one| **one != Type::None).collect();
-        let is_one = matches!(all.as_slice(), [one] if one.lent().is_none() && self.lented(one) != **one);
-        if is_one { Type::To(Arc::new(of.clone())) } else { self.lented(of) }
-    }
-
-    pub(crate) fn unlent_members(&self, of: &Type) -> Vec<Type> {
-        inside(of).members().iter().map(|one| inside(one).clone()).collect()
-    }
-
-    pub(crate) fn unlent(&mut self, of: &Type) -> Type {
-        if !self.classes.borrows(of) {
-            return of.clone();
-        }
-        match of {
-            Type::Lent(inner) | Type::To(inner) => self.unlent(inner),
-            Type::Tuple(all) => Type::Tuple(all.iter().map(|one| self.unlent(one)).collect()),
-            Type::Union(all) => Type::union(all.iter().map(|one| self.unlent(one)).collect::<Vec<_>>()),
-            Type::Class(id, _) | Type::Bare(id, _) => {
-                let info = &self.infos[large(id.0)];
-                let (decl, args) = (info.decl, info.args.clone());
-                let args = args.iter().map(|one| self.unlent(one)).collect();
-                self.class_type(decl, args)
-            }
-            _ => of.clone(),
-        }
-    }
-}
+use declare::flow::each_stmt;
+use declare::lent::inside;
+use declare::names::methods;
 
 impl FnCx<'_, '_> {
     pub(crate) fn lend(&mut self, made: ExprId) -> ExprId {
@@ -350,7 +306,7 @@ impl FnCx<'_, '_> {
                 && changed.end <= stmt.span.end
             {
                 let mut names = std::collections::BTreeSet::new();
-                crate::given::names_in(self.exprs, *target, &mut names);
+                declare::given::names_in(self.exprs, *target, &mut names);
                 if names.iter().any(|one| **one == *name) {
                     found = Some(self.exprs[*items].span);
                 }

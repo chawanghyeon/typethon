@@ -4,9 +4,9 @@ use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::displays::Step;
-use crate::names::{classes, functions, methods};
 use crate::sources::Source;
 use crate::{Checked, Failed};
+use declare::names::{classes, functions, methods};
 
 pub(crate) fn least(count: usize, star: Option<usize>) -> Checked<i64> {
     Ok(i64::try_from(count).map_err(|_| Failed)? - i64::from(star.is_some()))
@@ -194,7 +194,7 @@ impl FnCx<'_, '_> {
             return !self.changed_inside.contains(&self.locals[large(local.0)].name);
         }
         let mut stays = true;
-        crate::flow::walk(self.exprs, by, &mut |id| {
+        declare::flow::walk(self.exprs, by, &mut |id| {
             stays &= match &self.exprs[id].kind {
                 Ast::Name(name) => self.names.get(name).is_some_and(|local| {
                     self.locals[large(local.0)].kind.is_register()

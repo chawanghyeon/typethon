@@ -3,58 +3,17 @@ use types::syntax::{self as ast, Literal, Name};
 use types::{ExprId, ExprKind, FuncId, Mode, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::flow::each_expr;
 use crate::flow::given_again;
-use crate::funcs::{Derive, has};
-use crate::names::{classes, methods};
 use crate::nested::LAMBDA;
 use crate::sources::{Gives, Source};
-use crate::world::World;
-use crate::world::in_program;
 use crate::{Checked, Failed};
+use declare::awaits::WRAP;
+use declare::funcs::{Derive, has};
+use declare::names::methods;
 
 const AWAIT: &str = "__await__";
+
 const WAITS: &str = "__waits__";
-pub(crate) const WRAP: &str = "__wrap__";
-
-impl World<'_> {
-    pub(crate) fn waits(&self, of: &Type) -> bool {
-        matches!(self.iterated(of), Some((Type::None, _)))
-    }
-
-    pub(crate) fn waited_items(&self, of: &Type) -> Option<Type> {
-        let class = of.class().filter(|_| self.classes.is_iterator(of))?;
-        match self.infos[large(class.0)].args.as_slice() {
-            [gives] => Some(gives.clone()),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn async_iterator(&mut self, gives: Type) -> Checked<Type> {
-        let decl = self.library_class(classes::ASYNC_GENERATOR).ok_or(Failed)?;
-        Ok(self.class_type(decl, vec![gives]))
-    }
-
-    pub(crate) fn has_yield(&self, id: FuncId) -> bool {
-        let func = self.func(id);
-        let exprs = &self.units[func.scope.unit].module.exprs;
-        let mut found = false;
-        each_expr(exprs, func.body, &mut |id| {
-            found |= matches!(exprs[id].kind, ast::ExprKind::Yield(_) | ast::ExprKind::YieldFrom(_));
-        });
-        found
-    }
-
-    pub(crate) fn wrapper(&self, unit: usize, annotation: ast::ExprId) -> Option<usize> {
-        let exprs = &self.units[unit].module.exprs;
-        let of = match &exprs[annotation].kind {
-            ast::ExprKind::Subscript(of, _) => *of,
-            _ => return None,
-        };
-        let decl = self.class_decl(unit, of).filter(|_| !in_program(unit))?;
-        self.class_decls[decl].method(WRAP).is_some().then_some(decl)
-    }
-}
 
 impl FnCx<'_, '_> {
     fn is_async(&self) -> bool {

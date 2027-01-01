@@ -4,10 +4,10 @@ use types::{ClassId, ExprId, ExprKind, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
-use crate::funcs::{Derive, NAMES, NUMBERS};
-use crate::names::functions;
 use crate::narrow::Sides;
 use crate::tests::Tested;
+use declare::funcs::{Derive, NAMES, NUMBERS};
+use declare::names::functions;
 
 impl FnCx<'_, '_> {
     pub(crate) fn asks_type(&self, id: ast::ExprId) -> Option<ast::ExprId> {

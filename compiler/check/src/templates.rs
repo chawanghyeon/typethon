@@ -1,6 +1,5 @@
 use std::iter::Peekable;
 use std::str::Chars;
-
 use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Shown};
 use types::{ExprId, LocalId, StmtKind, Type};
