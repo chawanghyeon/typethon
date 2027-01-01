@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `Shape` has no field `radius`
+  --> isinstance_reassigned.py:23:15
+   |
+23 |         print(s.radius)
+   |               ^^^^^^^^
+
+1 error

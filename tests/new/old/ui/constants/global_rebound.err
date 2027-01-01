@@ -1,0 +1,8 @@
+error[name-conflict]: `ITEMS` is already a module constant
+ --> global_rebound.py:2:1
+  |
+2 | ITEMS = [2]
+  | ^^^^^^^^^^^
+  = help: bind each constant once
+
+1 error

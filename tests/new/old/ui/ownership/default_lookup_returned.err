@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: cannot move out of a field or a list element
+ --> default_lookup_returned.py:9:16
+  |
+9 |         return self.rows.get(key, [])
+  |                ^^^^^^^^^^^^^^^^^^^^^^
+  = help: copy it: `self.rows.get(key, []).copy()` (unsafe fix)
+
+1 error

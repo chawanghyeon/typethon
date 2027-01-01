@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot change `table` while the list `rows` still holds items borrowed from it
+  --> view_slice_table_source_changed.py:13:5
+   |
+13 |     table["c"] = User("c", [])
+   |     ^^^^^
+   = help: finish with the list `rows` first, or fill it with copies
+
+1 error

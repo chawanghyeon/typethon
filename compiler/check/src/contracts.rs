@@ -46,18 +46,8 @@ impl FnCx<'_, '_> {
             return Ok(());
         }
         let text = format!("`{}` changes the module value `{name}`", func.name);
-        let title = format!("declare `global {name}` in it");
-        let fix = match self.body.first() {
-            Some(first) => {
-                let before = Span { start: 0, end: first.span.start, ..first.span };
-                let before = self.world.input.sources.text(before);
-                let indent = before.rsplit('\n').next().unwrap_or("");
-                let edit = Edit { span: first.span.at_start(), text: format!("global {name}\n{indent}") };
-                Fix::safe(title, vec![edit])
-            }
-            None => Fix::help(title),
-        };
-        self.fail_with(Code::ReadonlyGlobal, span, text, fix)
+        self.world.undeclared.push((span, name));
+        self.fail(Code::ReadonlyGlobal, span, text)
     }
 
     fn not_frozen(&mut self, place: ExprId, of: ExprId) -> Checked<()> {
@@ -121,7 +111,7 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn declared_as(&self, name: &Name, how: &str) -> Option<Fix> {
+    pub(crate) fn declared_as(&self, name: &Name, how: &str) -> Option<Fix> {
         let func = self.world.func(self.id);
         let param = func.decl?.params.iter().find(|param| param.name == *name)?;
         let why = "so the caller sees the change";

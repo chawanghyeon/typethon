@@ -137,10 +137,19 @@ pub struct Body {
 
 impl Body {
     pub fn read_at(&self, place: &Place, within: Span) -> Span {
-        let is_inside =
-            |span: &Span| span.file == within.file && within.start <= span.start && span.end <= within.end;
-        let same = self.reads.iter().filter(|(read, span)| read == place && is_inside(span));
-        same.map(|(_, span)| *span).min().unwrap_or(within)
+        self.reads_at(place, within).min().unwrap_or(within)
+    }
+
+    pub fn given_at(&self, place: &Place, within: Span, is_later: bool) -> Span {
+        let last = self.reads_at(place, within).max().filter(|_| is_later);
+        last.unwrap_or_else(|| self.read_at(place, within))
+    }
+
+    fn reads_at(&self, place: &Place, within: Span) -> impl Iterator<Item = Span> {
+        let is_inside = move |span: &Span| {
+            span.file == within.file && within.start <= span.start && span.end <= within.end
+        };
+        self.reads.iter().filter(move |(read, span)| read == place && is_inside(span)).map(|(_, span)| *span)
     }
 
     pub fn hold(&self, local: LocalId) -> Hold {

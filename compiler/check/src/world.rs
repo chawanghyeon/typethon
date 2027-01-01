@@ -63,12 +63,13 @@ pub(crate) struct World<'a> {
     pub(crate) plain: BTreeMap<ClassId, ClassId>,
     pub(crate) has_parts: bool,
     pub(crate) open_fields: Vec<OpenField>,
+    pub(crate) undeclared: Vec<(Span, Name)>,
     pub(crate) stored: BTreeMap<(ClassId, ClassId), Span>,
     library: BTreeMap<Name, (usize, Bound)>,
     pub(crate) modules: BTreeMap<Name, usize>,
 }
 
-pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
+pub fn check(input: Input) -> (Option<Program>, Vec<Diagnostic>) {
     let mut world = World {
         input,
         units: Vec::new(),
@@ -97,6 +98,7 @@ pub fn check(input: Input) -> Result<Program, Vec<Diagnostic>> {
         plain: BTreeMap::new(),
         has_parts: false,
         open_fields: Vec::new(),
+        undeclared: Vec::new(),
         stored: BTreeMap::new(),
         library: BTreeMap::new(),
         modules: BTreeMap::new(),
@@ -284,7 +286,7 @@ impl<'a> World<'a> {
         mut self,
         (entry, starts): (Option<FuncId>, Option<FuncId>),
         own: usize,
-    ) -> Result<Program, Vec<Diagnostic>> {
+    ) -> (Option<Program>, Vec<Diagnostic>) {
         let fails = self.fails();
         if let Ok(fails) = &fails {
             let all = [fails.too_big, fails.int_by_zero, fails.modulo_by_zero, fails.float_by_zero];
@@ -304,16 +306,20 @@ impl<'a> World<'a> {
         self.reach_virtuals();
         self.check_bases();
         self.check_stored();
+        self.declare_globals_together();
+        self.told_unset();
         self.errors.append(&mut self.lasting);
         if let (Some(span), true) = (self.lost, self.errors.is_empty()) {
             self.error(Code::UnsupportedSyntax, span, "typethon cannot compile this yet");
         }
-        let (Ok(fails), Some(error), true) = (fails, error, self.errors.is_empty()) else {
-            self.errors.sort_by_key(|e| (e.span.file, e.span.start));
-            self.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
-            return Err(self.errors);
+        self.errors.sort_by_key(|e| (e.span.file, e.span.start));
+        self.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
+        let (Ok(fails), Some(error)) = (fails, error) else {
+            return (None, self.errors);
         };
         self.erase();
+        let funcs = &self.funcs;
+        self.done.retain(|done| !funcs[large(done.id.0)].is_broken);
         self.drop_unused(&fails);
         let mut signatures = Vec::new();
         for func in &self.funcs {
@@ -331,9 +337,22 @@ impl<'a> World<'a> {
         }
         let values = self.values.iter().map(|value| self.value(value)).collect();
         let copied = self.copied();
-        let (functions, classes) = (self.done, self.classes);
+        let (functions, classes, errors) = (self.done, self.classes, self.errors);
         let ends = Ends::default();
-        Ok(Program { signatures, functions, classes, values, entry, starts, ends, fails, error, own, copied })
+        let program = Program {
+            signatures,
+            functions,
+            classes,
+            values,
+            entry,
+            starts,
+            ends,
+            fails,
+            error,
+            own,
+            copied,
+        };
+        (Some(program), errors)
     }
 
     fn value(&self, global: &Global) -> Value {

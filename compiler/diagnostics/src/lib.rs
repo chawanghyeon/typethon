@@ -107,7 +107,28 @@ pub struct Sources(pub Vec<Source>);
 impl Sources {
     pub fn text(&self, span: Span) -> &str {
         let text = self.0.get(large(span.file)).map_or("", |source| source.text.as_str());
-        text.get(large(span.start)..large(span.end)).unwrap_or("")
+        text.get(large(span.start)..large(span.end).min(text.len())).unwrap_or("")
+    }
+
+    fn line_start(&self, span: Span) -> Span {
+        let before = self.text(Span { start: 0, end: span.start, ..span });
+        let start = before.rfind('\n').map_or(0, |at| at + 1);
+        Span { start: small(start), end: span.start, ..span }
+    }
+
+    pub fn indent(&self, span: Span) -> Option<&str> {
+        Some(self.text(self.line_start(span))).filter(|before| before.trim().is_empty())
+    }
+
+    pub fn line_end(&self, span: Span) -> Span {
+        let after = self.text(Span { start: span.end, end: u32::MAX, ..span });
+        let long = after.find('\n').unwrap_or(after.len());
+        Span { end: span.end + small(long), ..span }.at_end()
+    }
+
+    pub fn whole_lines(&self, span: Span) -> Span {
+        let (start, end) = (self.line_start(span).start, self.line_end(span).end);
+        Span { start, end: end + 1, ..span }
     }
 
     pub fn line(&self, span: Span) -> usize {

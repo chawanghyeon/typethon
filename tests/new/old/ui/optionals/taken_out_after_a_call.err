@@ -1,0 +1,8 @@
+error[optional-value]: `found` may be None, so typethon cannot read `.number`
+  --> taken_out_after_a_call.py:22:16
+   |
+22 |         return found.number
+   |                ^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+1 error

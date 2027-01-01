@@ -4,7 +4,9 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::thread;
 
-use driver::{Checked, Effort, Home, Kind, Refused, build, build_together, check_text, checked};
+use driver::{
+    Applies, Checked, Effort, Home, Kind, Refused, build, build_together, check_text, checked, mended,
+};
 
 use crate::workspace::{Problem, entries, relative};
 use crate::{Failure, Part, part};
@@ -101,8 +103,24 @@ fn shown_name(path: &Path) -> String {
     path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
+fn kind_of(name: &str) -> Kind {
+    if name.starts_with("module_") { Kind::Module } else { Kind::Program }
+}
+
 fn told(home: &Home, path: &Path) -> Result<String, Failure> {
-    Ok(check_text(home, &shown_name(path), &fs::read_to_string(path)?, Kind::Program))
+    let name = shown_name(path);
+    Ok(check_text(home, &name, &fs::read_to_string(path)?, kind_of(&name)))
+}
+
+fn fixed(root: &Path, home: &Home, path: &Path) -> Result<Option<Problem>, Failure> {
+    if again(root, path) == path {
+        return Ok(None);
+    }
+    let (name, text) = (shown_name(path), fs::read_to_string(path)?);
+    let (got, _) = mended(home, (&name, &text), kind_of(&name), Applies::Unsafe);
+    let stored = path.with_extension("fixed");
+    let wanted = if stored.exists() { fs::read_to_string(&stored)? } else { text };
+    Ok(compared(root, (stored, wanted), &got))
 }
 
 fn front(home: &Home, path: &Path, kind: Kind) -> Result<Checked, Failure> {
@@ -113,6 +131,9 @@ fn front(home: &Home, path: &Path, kind: Kind) -> Result<Checked, Failure> {
 fn refused(root: &Path, home: &Home, paths: &[PathBuf]) -> Result<Vec<Problem>, Failure> {
     let told = spread(paths.iter().collect(), |path: &PathBuf| told(home, path));
     let mut found = Vec::new();
+    for problem in spread(paths.iter().collect(), |path: &PathBuf| fixed(root, home, path)) {
+        found.extend(problem?);
+    }
     for (path, text) in paths.iter().zip(told) {
         let written = again(root, path).with_extension("err");
         let wanted = if written.exists() { written } else { path.with_extension("err") };
@@ -217,6 +238,15 @@ pub(crate) fn bless(root: &Path, filter: Option<&str>) -> Result<Vec<Problem>, F
     let new = root.join("tests/new");
     for path in tests.ui.iter().filter(|path| path.starts_with(&new)) {
         fs::write(path.with_extension("err"), told(&home, path)?)?;
+    }
+    for path in tests.ui.iter().filter(|path| !path.starts_with(&new)) {
+        let (stored, text) = (again(root, path).with_extension("err"), told(&home, path)?);
+        if fs::read_to_string(path.with_extension("err"))? != text {
+            fs::create_dir_all(stored.parent().unwrap_or(root))?;
+            fs::write(stored, text)?;
+        } else if stored.exists() {
+            fs::remove_file(stored)?;
+        }
     }
     for path in tests.run.iter().filter(|path| path.starts_with(&new) || !path.with_extension("out").exists())
     {

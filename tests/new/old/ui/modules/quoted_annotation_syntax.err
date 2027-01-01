@@ -1,0 +1,7 @@
+error[invalid-type-form]: unknown type `list[`
+ --> quoted_annotation_syntax.py:1:10
+  |
+1 | def f(x: "list[") -> None:
+  |          ^^^^^^^
+
+1 error

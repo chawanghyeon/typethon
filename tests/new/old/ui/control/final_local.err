@@ -1,0 +1,7 @@
+error[invalid-type-form]: typethon does not have the type `Final` yet
+ --> final_local.py:5:8
+  |
+5 |     n: Final = 3
+  |        ^^^^^
+
+1 error

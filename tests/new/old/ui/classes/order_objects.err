@@ -1,0 +1,7 @@
+error[unsupported-operator]: unsupported comparison for P
+  --> order_objects.py:10:11
+   |
+10 |     print(P(1) < P(2))
+   |           ^^^^^^^^^^^
+
+1 error

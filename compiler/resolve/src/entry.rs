@@ -100,15 +100,10 @@ fn other_way(guard: &Guard) -> Diagnostic {
         .with(Fix::unsafe_one(format!("write the {GUARD}"), vec![edit]))
 }
 
-fn whole_lines(file: &File, span: Span) -> Span {
-    let rest = file.sources.text(Span { start: span.end, end: file.module.span.end, ..span });
-    let blank = rest.len() - rest.trim_start_matches(['\n', ' ']).len();
-    Span { end: span.end + types::syntax::diagnostics::small(blank), ..span }
-}
-
 fn twice(file: &File, first: &Guard, second: &Guard) -> Diagnostic {
     let same = first.body.iter().chain(second.body).all(|s| calls_main(&file.module.exprs, s));
-    let edits = |guard: &Guard| vec![Edit { span: whole_lines(file, guard.stmt.span), text: String::new() }];
+    let edits =
+        |guard: &Guard| vec![Edit { span: file.sources.whole_lines(guard.stmt.span), text: String::new() }];
     if same {
         let text = format!("the {GUARD} appears twice; CPython would run `main` twice");
         let fix = Fix::unsafe_one(format!("remove the second {GUARD}"), edits(second));
@@ -134,7 +129,7 @@ fn misplaced(file: &File, guard: &Guard) -> Option<Diagnostic> {
     );
     let moved = file.sources.text(guard.stmt.span);
     let edits = vec![
-        Edit { span: whole_lines(file, guard.stmt.span), text: String::new() },
+        Edit { span: file.sources.whole_lines(guard.stmt.span), text: String::new() },
         Edit { span: file.module.span.at_end(), text: format!("\n\n{moved}\n") },
     ];
     let fix = Fix::unsafe_one(format!("move the {GUARD} to the end"), edits);

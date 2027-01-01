@@ -1,0 +1,7 @@
+error[invalid-argument-type]: argument 1 of `total` must be dict[str, int], got Point
+  --> typed_dict_dict_parameter.py:15:17
+   |
+15 |     print(total(p))
+   |                 ^
+
+1 error

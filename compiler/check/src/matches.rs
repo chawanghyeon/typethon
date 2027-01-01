@@ -33,7 +33,10 @@ impl<'a> FnCx<'_, 'a> {
         let of = self.of(read);
         for (at, case) in cases.iter().enumerate() {
             if !self.reached {
-                let fix = Fix::safe("remove the case", vec![Edit { span: case.span, text: String::new() }]);
+                let fix = Fix::safe(
+                    "remove the case",
+                    vec![Edit { span: self.world.input.sources.whole_lines(case.span), text: String::new() }],
+                );
                 let text = "this case can never run: the cases before it match all it matches";
                 self.world.error_with(Code::UnreachablePattern, case.pattern.span, text, fix);
                 break;

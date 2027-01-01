@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use resolve::Bound;
-use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span};
 use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Name};
 use types::{Constant, ExprId, ExprKind, Part, Type, Which};
 
@@ -243,7 +243,9 @@ impl FnCx<'_, '_> {
                 let text =
                     format!("{} is not a `{part}`, a type of its own over {}", part.plain(), part.plain());
                 let written = self.world.input.sources.text(span);
-                (text, Fix::help(format!("make it one: `{part}({written})` (unsafe fix)")))
+                let made = format!("{part}({written})");
+                let edit = Edit { span, text: made.clone() };
+                (text, Fix::unsafe_one(format!("make it one: `{made}`"), vec![edit]))
             }
             _ => return None,
         };

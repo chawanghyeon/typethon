@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot change `d` while looping over it
+  --> dict_entry_changed_in_index.py:11:10
+   |
+11 |     d[3][wipe(d)] = 9
+   |          ^^^^^^^
+   = help: gather the changes in a list and make them after the loop, or loop over a copy
+
+1 error

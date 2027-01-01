@@ -3,6 +3,6 @@ error[optional-value]: `box.item.name` may be None, so typethon cannot take its 
    |
 24 |         print(len(box.item.name))
    |               ^^^^^^^^^^^^^^^^^^
-   = help: test it first: `if box.item.name is not None:`
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
 
 1 error

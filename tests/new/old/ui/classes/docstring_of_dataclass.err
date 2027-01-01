@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `Size` has no attribute `__doc__`
+  --> docstring_of_dataclass.py:11:11
+   |
+11 |     print(Size.__doc__)
+   |           ^^^^^^^^^^^^
+
+1 error

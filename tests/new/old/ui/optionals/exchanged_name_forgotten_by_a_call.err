@@ -1,0 +1,15 @@
+error[optional-value]: `node.right` may be None, so typethon cannot read `.n`
+  --> exchanged_name_forgotten_by_a_call.py:19:16
+   |
+19 |         return node.right.n
+   |                ^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[optional-value]: `node.left` may be None, so typethon cannot read `.n`
+  --> exchanged_name_forgotten_by_a_call.py:27:16
+   |
+27 |         return node.left.n
+   |                ^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+2 errors

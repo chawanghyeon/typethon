@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot change `.name` while the list `matching` still holds items borrowed from it
+  --> view_source_item_changed.py:13:5
+   |
+13 |     users[0].name = "z"
+   |     ^^^^^^^^^^^^^^^^^^^
+   = help: finish with the list `matching` first, or fill it with copies
+
+1 error

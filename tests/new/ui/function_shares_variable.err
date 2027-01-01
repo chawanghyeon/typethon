@@ -1,3 +1,10 @@
+error[readonly-parameter]: this keeps `f`, which the caller only lends
+  --> function_shares_variable.py:10:12
+   |
+10 |     return f
+   |            ^
+   = help: declare it `own[...]`, so the caller hands it over
+
 error[shared-reference]: `i` is assigned again, in a loop or by another function, and CPython's function would read its latest value, while `lambda: i` keeps the value `i` has when it is made
   --> function_shares_variable.py:19:20
    |
@@ -12,4 +19,4 @@ error[shared-reference]: `inc` changes `n`, and CPython's function would share t
    |                            ^^^
    = help: use `n` only before `inc` is made, and make `inc` once outside any loop, or call `inc` only where it is written
 
-2 errors
+3 errors

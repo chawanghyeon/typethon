@@ -233,7 +233,10 @@ impl FnCx<'_, '_> {
     pub(crate) fn may_be_none<T>(&mut self, what: &str, of: ExprId, span: Span) -> Checked<T> {
         let shown = self.world.input.sources.text(self.tree[of].span).to_owned();
         let text = format!("`{shown}` may be None, so typethon cannot {what}");
-        let fix = Fix::help(format!("test it first: `if {shown} is not None:`"));
+        let help = || Fix::help(format!("test it first: `if {shown} is not None:`"));
+        let (at, kind) = (self.tree[of].span, self.of(of));
+        let rest = kind.without(|one| *one == Type::None);
+        let fix = self.world.not_none_before(at, self.world.classes.is_shared(&rest)).unwrap_or_else(help);
         self.fail_with(Code::OptionalValue, span, text, fix)
     }
 

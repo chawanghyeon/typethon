@@ -1,0 +1,15 @@
+error[missing-annotation]: parameter `y` needs a type annotation
+ --> changed_by_a_failed_call.py:5:21
+  |
+5 |     def clear(self, y) -> None:
+  |                     ^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> changed_by_a_failed_call.py:10:13
+   |
+10 |             self.x = 5
+   |             ^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+2 errors

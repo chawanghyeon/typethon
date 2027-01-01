@@ -70,6 +70,7 @@ pub(crate) struct Func<'a> {
     pub(crate) captured: usize,
     pub(crate) is_met: bool,
     pub(crate) is_told: bool,
+    pub(crate) is_broken: bool,
     pub(crate) adapts: Option<Adapt>,
 }
 
@@ -93,6 +94,7 @@ impl<'a> Func<'a> {
             captured: 0,
             is_met: false,
             is_told: false,
+            is_broken: false,
             adapts: None,
         }
     }

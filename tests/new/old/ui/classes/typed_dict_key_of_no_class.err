@@ -1,0 +1,20 @@
+error[unsupported-syntax]: typethon does not have `TypedDict` yet
+ --> typed_dict_key_of_no_class.py:3:8
+  |
+3 | Node = TypedDict("Node", {"__typename": str, "id": int})
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: typethon does not have `TypedDict` yet
+ --> typed_dict_key_of_no_class.py:4:8
+  |
+4 | Rule = TypedDict("Rule", {"from": str, "to": str})
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-index]: `Leaf` has no key `__kind`.
+  --> typed_dict_key_of_no_class.py:13:19
+   |
+13 |     leaf: Leaf = {"__kind": "oak", "size": 3}
+   |                   ^^^^^^^^
+   = help: the keys are `_Leaf__kind`, `size`
+
+3 errors

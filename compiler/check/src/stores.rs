@@ -1,9 +1,8 @@
-use types::syntax::diagnostics::{Applies, Code, Edit, Fix, Span, large};
+use types::syntax::diagnostics::{Applies, Code, Fix, Span, large};
 use types::syntax::{self as ast, Binary, ExprKind as AstKind, Name, StmtKind as Ast};
 use types::{ExprId, ExprKind, Hold, LocalId, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::flow::each_expr;
 use crate::kinds::{annotated, iterator};
 use crate::signatures::as_float;
 use crate::{Checked, Failed};
@@ -220,7 +219,11 @@ impl<'a> FnCx<'_, 'a> {
                 let wanted = self.locals[large(local.0)].kind.clone();
                 self.widened_later(local, &wanted, &got)?;
                 self.borrows_later(local, &wanted, given.made)?;
-                (local, self.fits(name, &wanted, given)?)
+                let made = self.fits_local(name, (&wanted, target), given)?;
+                if self.reassigned(name, local, target).is_err() {
+                    self.modes[large(local.0)] = types::Mode::Keep;
+                }
+                (local, made)
             }
             None => {
                 let hint = self.hints.get(&self.exprs[target].span.start).cloned();
@@ -350,6 +353,25 @@ impl<'a> FnCx<'_, 'a> {
         local
     }
 
+    fn fits_local(
+        &mut self,
+        name: &Name,
+        (wanted, target): (&Type, ast::ExprId),
+        given: &Given,
+    ) -> Checked<ExprId> {
+        let before = self.world.errors.len();
+        let made = self.fits(name, wanted, given);
+        let got = self.of(given.made);
+        if self.world.errors[before..].last().is_some_and(|error| error.fix.is_none()) {
+            let fix = self.named_by_type(self.exprs[target].span, &got);
+            self.world.errors[before..].iter_mut().for_each(|error| error.fix = Some(fix.clone()));
+        }
+        if made.is_err() {
+            self.bind(name, Type::Unknown, target);
+        }
+        made
+    }
+
     pub(crate) fn fits(&mut self, name: &Name, wanted: &Type, given: &Given) -> Checked<ExprId> {
         if let Some(made) = self.fitted(given.made, wanted) {
             return Ok(made);
@@ -361,7 +383,7 @@ impl<'a> FnCx<'_, 'a> {
         let fix = match (wanted, &got) {
             (Type::Int, Type::Float) => self.started_as_float(name),
             (Type::Float, Type::Int) => as_float(self.world, self.scope.unit, given.written),
-            _ => self.renamed(name, &got, given.written),
+            _ => None,
         };
         let span = self.exprs[given.written].span;
         if let Some(failed) = self.not_a_part(&self.told_of(given.made), wanted, span) {
@@ -372,31 +394,6 @@ impl<'a> FnCx<'_, 'a> {
             Some(fix) => self.fail_with(Code::InvalidAssignment, span, text, fix),
             None => self.fail(Code::InvalidAssignment, span, text),
         }
-    }
-
-    fn renamed(&self, name: &Name, got: &Type, written: ast::ExprId) -> Option<Fix> {
-        let from = self.exprs[written].span.start;
-        let at =
-            self.body.iter().position(|s| matches!(s.kind, Ast::Assign(_, value) if value == written))?;
-        let stmt = &self.body[at];
-        let new = format!("{name}_{got}");
-        let mut spans = Vec::new();
-        let mut taken = false;
-        each_expr(self.exprs, &self.body[at..], &mut |id| {
-            let expr = &self.exprs[id];
-            if let AstKind::Name(n) = &expr.kind {
-                taken |= **n == *new;
-                if n == name {
-                    spans.push(expr.span);
-                }
-            }
-        });
-        let own_value = spans.iter().any(|s| s.start >= from && s.end <= stmt.span.end);
-        if taken || own_value || self.names.contains_key(new.as_str()) {
-            return None;
-        }
-        let edits = spans.into_iter().map(|span| Edit { span, text: new.clone() }).collect();
-        Some(Fix::safe(format!("a variable keeps one type; name the new value `{new}`"), edits))
     }
 
     fn started_as_float(&self, name: &Name) -> Option<Fix> {

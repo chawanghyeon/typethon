@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot change `groups` while the list `found` still holds items borrowed from it
+ --> default_lookup_conflict.py:7:5
+  |
+7 |     groups["b"] = [2]
+  |     ^^^^^^
+  = help: finish with the list `found` first, or fill it with copies
+
+1 error

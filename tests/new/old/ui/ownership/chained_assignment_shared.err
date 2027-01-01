@@ -1,0 +1,8 @@
+error[shared-reference]: one value cannot have two names that each own it
+ --> chained_assignment_shared.py:2:5
+  |
+2 |     a = b = [1]
+  |     ^^^^^^^^^^^
+  = help: write one assignment for each name
+
+1 error

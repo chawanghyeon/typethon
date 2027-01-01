@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot change `d` while the list `x` still holds items borrowed from it
+ --> dict_get_borrow_then_store.py:4:5
+  |
+4 |     d["a"] = [9]
+  |     ^
+  = help: finish with the list `x` first, or fill it with copies
+
+1 error

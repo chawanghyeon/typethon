@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `Mute` does not fit the protocol `Shape`: `Mute` has no method `area`
+  --> protocol_item_not_fitting.py:23:41
+   |
+23 |     shapes: list[Shape] = [Circle(1.0), Mute("m")]
+   |                                         ^^^^^^^^^
+
+1 error

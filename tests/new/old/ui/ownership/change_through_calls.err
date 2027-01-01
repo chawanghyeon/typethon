@@ -1,0 +1,8 @@
+error[borrow-conflict]: this call changes the module-level `NAMES` while it is still borrowed here
+  --> change_through_calls.py:22:9
+   |
+22 |         visit(name)
+   |         ^^^^^^^^^^^
+   = help: copy what it needs of `NAMES` into a local first
+
+1 error

@@ -1,0 +1,7 @@
+error[unresolved-attribute]: unknown method `values`
+ --> dict_view_on_list.py:3:14
+  |
+3 |     for x in xs.values():
+  |              ^^^^^^^^^
+
+1 error

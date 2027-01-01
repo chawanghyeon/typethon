@@ -422,7 +422,7 @@ impl Loans<'_> {
             self.told_step(place, now, at);
             let base = self.base(place, now);
             let others = args.iter().enumerate().filter(|(other, _)| *other != number);
-            for (_, other) in others {
+            for (index, other) in others {
                 let (Operand::Refer(other, _) | Operand::Peek(other)) = other else { continue };
                 let of = self.body.kind(other, &self.program.classes, &self.program.values);
                 let mut also = self.base(other, now);
@@ -433,7 +433,7 @@ impl Loans<'_> {
                 if is_same && self.program.classes.needs_drop(&of) {
                     let name = shown(self.body, self.program, place);
                     let text = format!("`{name}` is passed as inout and also passed again in this call");
-                    let given = self.body.read_at(other, at.1);
+                    let given = self.body.given_at(other, at.1, index > number);
                     let copied = if given == at.1 {
                         Fix::help(TWO_FIRST)
                     } else {

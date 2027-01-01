@@ -42,6 +42,17 @@ pub(crate) const HOMES: [(&str, &[&str]); 5] = [
 impl World<'_> {
     pub(crate) fn import_edit(&self, unit: usize, line: &str) -> Option<Edit> {
         let module = &self.units[unit].module;
+        if let Some((home, name)) = line.strip_prefix("from ").and_then(|rest| rest.split_once(" import ")) {
+            let listed = module.body.iter().find_map(|stmt| match &stmt.kind {
+                Written::Import(one) if one.level == 0 && one.from.as_deref() == Some(home) => {
+                    one.names.last()
+                }
+                _ => None,
+            });
+            if let Some(last) = listed.filter(|last| &*last.name != "*") {
+                return Some(Edit { span: last.span.at_end(), text: format!(", {name}") });
+            }
+        }
         let is_text = |stmt: &ast::Stmt| {
             matches!(&stmt.kind, Written::Expr(id)
                 if matches!(module.exprs[*id].kind, Ast::Literal(Literal::Str(_))))

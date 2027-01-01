@@ -1,0 +1,7 @@
+error[unsupported-operator]: unsupported operand types str and int
+ --> union_narrowing_ended.py:4:16
+  |
+4 |         return v + 1
+  |                ^^^^^
+
+1 error

@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `show` is Callable[[str], None], but this parameter takes Callable[[str], NoReturn]
+  --> no_return_callable.py:16:20
+   |
+16 |     print(check(1, show))
+   |                    ^^^^
+
+1 error

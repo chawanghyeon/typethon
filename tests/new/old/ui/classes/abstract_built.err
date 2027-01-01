@@ -1,0 +1,15 @@
+error[invalid-call]: `Shape` cannot be made: it leaves `area` abstract
+  --> abstract_built.py:18:11
+   |
+18 |     print(Shape())
+   |           ^^^^^^^
+   = help: make a subclass that defines `area`
+
+error[invalid-call]: `Half` cannot be made: it leaves `name` abstract
+  --> abstract_built.py:19:11
+   |
+19 |     print(Half().area())
+   |           ^^^^^^
+   = help: make a subclass that defines `name`
+
+2 errors

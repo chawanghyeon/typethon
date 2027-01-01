@@ -1,0 +1,15 @@
+error[borrow-conflict]: `through` lends a part of its own `made`, which ends with the call
+  --> lent_local_by_call.py:17:12
+   |
+17 |     return same(made)
+   |            ^^^^^^^^^^
+   = help: return a value of its own: leave out `borrow[...]`, and copy a part with `copy.deepcopy(...)`
+
+error[borrow-conflict]: `direct` lends a value it makes, which ends with the call
+  --> lent_local_by_call.py:21:12
+   |
+21 |     return same(Point(p.x))
+   |            ^^^^^^^^^^^^^^^^
+   = help: return a value of its own: leave out `borrow[...]`, and copy a part with `copy.deepcopy(...)`
+
+2 errors

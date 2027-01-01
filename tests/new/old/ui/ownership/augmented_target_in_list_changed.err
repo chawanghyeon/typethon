@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot change `xs` while looping over it
+  --> augmented_target_in_list_changed.py:18:16
+   |
+18 |     xs[0].n += bump(xs)
+   |                ^^^^^^^^
+   = help: gather the changes in a list and make them after the loop, or loop over a copy
+
+1 error

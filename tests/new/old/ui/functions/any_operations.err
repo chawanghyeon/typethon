@@ -1,0 +1,7 @@
+error[unsupported-operator]: unsupported operand types Any and int
+ --> any_operations.py:5:12
+  |
+5 |     return x + 1
+  |            ^^^^^
+
+1 error

@@ -1,0 +1,7 @@
+error[unsupported-operator]: cannot look for dict[int, int] in dict[int, int]
+ --> chained_in.py:3:11
+  |
+3 |     print(1 in d in d)
+  |           ^^^^^^^^^^^
+
+1 error

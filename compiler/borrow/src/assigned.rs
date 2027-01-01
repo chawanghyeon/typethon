@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large};
+use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large, small};
 use mir::types::{Hold, LocalId, Mode, Program};
 use mir::{
     Assigned, Body, Effect, End, HELD, Inside, MOVED, Paths, Place, Root, StepKind, after, assigned, of_end,
@@ -14,6 +14,7 @@ struct Use {
     span: Span,
     state: u8,
     at: Point,
+    unset: Option<usize>,
 }
 
 struct Moved {
@@ -56,7 +57,13 @@ impl Moves<'_> {
             if let (Root::Local(local), Some(state)) = (place.root, paths.state_of(now, place))
                 && state != HELD
             {
-                self.uses.push(Use { local, span, state, at: (at, step) });
+                let fields = place.whole_local().and_then(|_| self.body.locals[large(local.0)].kind.class());
+                let count = fields.map_or(0, |class| self.program.classes[class].fields.len());
+                let unset = (0..count).find(|field| {
+                    let part = Place { root: place.root, path: vec![Inside::Field(*field)] };
+                    paths.state_of(now, &part) != Some(HELD)
+                });
+                self.uses.push(Use { local, span, state, at: (at, step), unset });
             }
             if let Effect::Move(place) = effect {
                 self.moves.push(Moved { place: (*place).clone(), span, at: (at, step) });
@@ -213,6 +220,24 @@ impl Moves<'_> {
         told.with(self.program.copied.fix((&of, shown), moved.span, "keep a copy"))
     }
 
+    fn never_set(&self, one: &Use) -> Option<Diagnostic> {
+        let signature = &self.program.signatures[large(self.body.id.0)];
+        let (is_start, held) = (signature.name.ends_with("__init__"), &self.body.locals[large(one.local.0)]);
+        if !is_start || large(one.local.0) != self.body.params.len() {
+            return None;
+        }
+        let class = held.kind.class()?;
+        let field = one.unset.and_then(|at| self.program.classes[class].fields.get(at))?;
+        let text = format!("field `self.{}` is not assigned on every path of `__init__`", field.name);
+        let whole = self.sources.text(one.span);
+        let name = whole.find("__init__").filter(|_| one.span == signature.span);
+        let at = name.map_or(one.span, |at| {
+            let start = one.span.start + small(at);
+            Span { start, end: start + small("__init__".len()), ..one.span }
+        });
+        Some(Diagnostic::new(Code::UnboundVariable, at, text))
+    }
+
     fn told(mut self) -> Vec<Diagnostic> {
         self.uses.sort_by_key(|one| one.span);
         let mut seen = BTreeSet::new();
@@ -224,6 +249,10 @@ impl Moves<'_> {
             }
             if one.state & MOVED != 0 {
                 let told = self.told_moved(&one);
+                self.found.push(told);
+                continue;
+            }
+            if let Some(told) = self.never_set(&one) {
                 self.found.push(told);
                 continue;
             }

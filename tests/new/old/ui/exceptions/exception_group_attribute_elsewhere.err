@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `ValueError` has no field `exceptions`
+ --> exception_group_attribute_elsewhere.py:5:19
+  |
+5 |         print(len(e.exceptions))
+  |                   ^^^^^^^^^^^^
+
+1 error

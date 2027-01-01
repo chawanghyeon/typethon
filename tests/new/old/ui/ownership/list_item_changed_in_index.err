@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot change `xs` while looping over it
+  --> list_item_changed_in_index.py:11:17
+   |
+11 |     print(xs[0][shrink(xs)])
+   |                 ^^^^^^^^^^
+   = help: gather the changes in a list and make them after the loop, or loop over a copy
+
+1 error

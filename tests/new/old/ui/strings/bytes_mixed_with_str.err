@@ -1,0 +1,19 @@
+error[unsupported-operator]: unsupported operand types str and bytes
+ --> bytes_mixed_with_str.py:4:11
+  |
+4 |     print(text + data)
+  |           ^^^^^^^^^^^
+
+error[unsupported-operator]: unsupported operand types str and bytes
+ --> bytes_mixed_with_str.py:5:11
+  |
+5 |     print(text == data)
+  |           ^^^^^^^^^^^^
+
+error[unsupported-operator]: cannot look for bytes in str
+ --> bytes_mixed_with_str.py:6:11
+  |
+6 |     print(data in text)
+  |           ^^^^^^^^^^^^
+
+3 errors

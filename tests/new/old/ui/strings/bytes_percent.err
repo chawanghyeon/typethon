@@ -1,0 +1,7 @@
+error[unsupported-operator]: unsupported operand types bytes and int
+ --> bytes_percent.py:3:11
+  |
+3 |     print(head % 3)
+  |           ^^^^^^^^
+
+1 error

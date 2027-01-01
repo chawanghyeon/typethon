@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: this new list only borrows its items, so it stays in the function that made it
+ --> field_of_borrowed_items.py:5:38
+  |
+5 |         self.rows: list[list[str]] = rows[1:]
+  |                                      ^^^^^^^^
+  = help: copy it: `copy.deepcopy(rows[1:])` (unsafe fix)
+
+1 error

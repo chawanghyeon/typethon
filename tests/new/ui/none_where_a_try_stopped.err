@@ -3,27 +3,27 @@ error[optional-value]: `x` may be None, so typethon cannot call `.upper()`
    |
 14 |         return x.upper()
    |                ^^^^^^^^^
-   = help: test it first: `if x is not None:`
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
 
 error[optional-value]: `x` may be None, so typethon cannot call `.upper()`
   --> none_where_a_try_stopped.py:24:15
    |
 24 |         print(x.upper())
    |               ^^^^^^^^^
-   = help: test it first: `if x is not None:`
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
 
 error[optional-value]: `x` may be None, so typethon cannot call `.upper()`
   --> none_where_a_try_stopped.py:42:12
    |
 42 |     return x.upper()
    |            ^^^^^^^^^
-   = help: test it first: `if x is not None:`
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
 
 error[optional-value]: `x` may be None, so typethon cannot call `.upper()`
   --> none_where_a_try_stopped.py:54:12
    |
 54 |     return x.upper()
    |            ^^^^^^^^^
-   = help: test it first: `if x is not None:`
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
 
 4 errors

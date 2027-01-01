@@ -1,0 +1,7 @@
+error[unsupported-operator]: unsupported operand types int | str and int
+ --> union_operand_untested.py:2:12
+  |
+2 |     return x + 1
+  |            ^^^^^
+
+1 error

@@ -300,10 +300,11 @@ impl<'a> FnCx<'_, 'a> {
         let func = self.world.func_mut(self.id);
         let wanted =
             answers.clone().unwrap_or_else(|| func.result.get_or_insert_with(|| got.clone()).clone());
-        if wanted == got || wanted.is_unknown() {
+        let name = func.name.clone();
+        let is_same = wanted == got || wanted.is_unknown();
+        if is_same || (answers.is_none() && self.answers_also(&got)) {
             return Ok(StmtKind::Return(made));
         }
-        let name = func.name.clone();
         self.returning = true;
         let fitted = self.returns(made, &wanted, span);
         self.returning = false;
@@ -315,7 +316,17 @@ impl<'a> FnCx<'_, 'a> {
         {
             return Err(failed);
         }
-        if let (Some(_), Some(Type::None)) = (value, &answers) {
+        self.wrong_result((value, span), &name, &wanted, (&got, answers.is_some()))
+    }
+
+    fn wrong_result(
+        &mut self,
+        (value, span): (Option<ast::ExprId>, Span),
+        name: &str,
+        wanted: &Type,
+        (got, yields): (&Type, bool),
+    ) -> Checked<StmtKind> {
+        if value.is_some() && yields && *wanted == Type::None {
             let text = format!(
                 "generator `{name}` returns a value, and its annotation names none, as `Generator[T, None, R]` does"
             );
@@ -324,7 +335,7 @@ impl<'a> FnCx<'_, 'a> {
             let span = value.map_or(span, |id| self.exprs[id].span);
             return self.fail_with(Code::InvalidGenerator, span, text, fix);
         }
-        let text = match (value, &wanted) {
+        let text = match (value, wanted) {
             (None, _) => format!("`{name}` must return {wanted}"),
             (_, Type::None) => format!("`{name}` returns None and cannot return a value"),
             _ => format!("`{name}` must return {wanted}, got {got}"),

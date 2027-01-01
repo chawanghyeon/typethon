@@ -1,6 +1,6 @@
 use types::Type;
 use types::syntax::diagnostics::{Edit, Fix};
-use types::syntax::{ExprId, ExprKind, Exprs, Literal, Stmt, StmtKind};
+use types::syntax::{ExprId, ExprKind, Exprs, Literal, Stmt, StmtKind, Unary};
 
 use crate::flow::{each_expr, each_stmt};
 use crate::signatures::literal_type;
@@ -17,8 +17,13 @@ pub(crate) fn for_param(world: &World, at: usize, index: usize) -> Fix {
         return Fix::help(format!("write its type after the name, as `{}: TYPE{none}`{used}", param.name));
     };
     let text = format!(": {shown}");
-    let edit = Edit { span: param.span.at_end(), text: text.clone() };
-    Fix::safe(format!("write the type its calls pass: `{text}`"), vec![edit])
+    let mut edits = vec![Edit { span: param.span.at_end(), text: text.clone() }];
+    let exprs = &world.units[world.funcs[at].scope.unit].module.exprs;
+    if let Some(start) = param.default.map(|id| exprs[id].span.at_start()) {
+        edits[0].span.end = start.start;
+        edits[0].text.push_str(" = ");
+    }
+    Fix::safe(format!("write the type its calls pass: `{text}`"), edits)
 }
 
 pub(crate) fn passed(world: &World, at: usize, index: usize) -> Option<String> {
@@ -64,15 +69,25 @@ pub(crate) fn shown_result(world: &World, at: usize) -> Option<Type> {
     literal_result(&world.units[func.scope.unit].module.exprs, func.body, true)
 }
 
+fn plain_type(exprs: &Exprs, id: ExprId) -> Option<Type> {
+    match &exprs[id].kind {
+        ExprKind::Literal(Literal::HugeInt) => None,
+        ExprKind::Literal(value) => Some(literal_type(value)),
+        ExprKind::Text(_) => Some(Type::Str),
+        ExprKind::Unary(how, of) if *how != Unary::Not => plain_type(exprs, *of),
+        ExprKind::Tuple(all) if !all.is_empty() => {
+            let parts: Option<Vec<Type>> = all.iter().map(|id| plain_type(exprs, *id)).collect();
+            parts.filter(|parts| !parts.contains(&Type::None)).map(|parts| Type::Tuple(parts.into()))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn literal_result(exprs: &Exprs, body: &[Stmt], whole: bool) -> Option<Type> {
     let mut kinds: Vec<Option<Type>> = Vec::new();
     each_stmt(body, &mut |stmt| {
         if let StmtKind::Return(value) = &stmt.kind {
-            kinds.push(value.map_or(Some(Type::None), |id| match &exprs[id].kind {
-                ExprKind::Literal(Literal::HugeInt) => None,
-                ExprKind::Literal(value) => Some(literal_type(value)),
-                _ => None,
-            }));
+            kinds.push(value.map_or(Some(Type::None), |id| plain_type(exprs, id)));
         }
     });
     if whole && kinds.contains(&None) {

@@ -1,0 +1,8 @@
+error[optional-value]: `holder.state.user` may be None, so typethon cannot read `.name`
+  --> narrowing_ended_by_lent_object.py:34:15
+   |
+34 |         print(holder.state.user.name)
+   |               ^^^^^^^^^^^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+1 error

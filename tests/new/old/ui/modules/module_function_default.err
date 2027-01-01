@@ -1,0 +1,7 @@
+error[invalid-constant]: a default value is built from literals, operators, tuples and earlier module constants
+ --> module_function_default.py:8:35
+  |
+8 | def use(f: Callable[[int], int] = twice) -> int:
+  |                                   ^^^^^
+
+1 error

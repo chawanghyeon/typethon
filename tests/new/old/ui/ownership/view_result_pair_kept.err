@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: this new list only borrows its items, so it stays in the function that made it
+  --> view_result_pair_kept.py:12:12
+   |
+12 |     return [u for u in users if u.active], len(users)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: copy it: `copy.deepcopy([u for u in users if u.active])` (unsafe fix)
+
+1 error

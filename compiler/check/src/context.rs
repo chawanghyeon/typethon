@@ -64,7 +64,7 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) reads_mixed: bool,
     pub(crate) yields: Option<Yields>,
     pub(crate) before: Vec<Stmt>,
-    made: Option<LocalId>,
+    pub(crate) made: Option<LocalId>,
     pub(crate) told: Option<[ExprId; 2]>,
     pub(crate) known: BTreeMap<ExprId, Type>,
     pub(crate) tested: BTreeMap<ExprId, Type>,
@@ -72,6 +72,7 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) active: BTreeSet<Name>,
     pub(crate) past: BTreeMap<Name, LocalId>,
     pub(crate) leaves: Option<(LocalId, ExprId)>,
+    pub(crate) answer: Option<Type>,
 }
 
 impl<'w, 'a> FnCx<'w, 'a> {
@@ -136,15 +137,17 @@ impl<'w, 'a> FnCx<'w, 'a> {
             active: BTreeSet::new(),
             past: BTreeMap::new(),
             leaves: None,
+            answer: None,
         }
     }
 
     pub(crate) fn checked(world: &mut World<'a>, id: FuncId) -> Option<Function> {
         let (before, result) = (world.errors.len(), world.func(id).result.clone());
         let lost = world.lost;
-        let (mut hints, mut lost_over) = (Hints::new(), LostOver::new());
+        let (mut hints, mut lost_over, mut answer) = (Hints::new(), LostOver::new(), result);
         loop {
             let mut cx = FnCx::new(world, id);
+            cx.answer.clone_from(&answer);
             cx.hints = std::mem::take(&mut hints);
             cx.lost_over = std::mem::take(&mut lost_over);
             cx.yields = cx.generator();
@@ -152,6 +155,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             cx.apart = apart(cx.exprs, cx.body, &cx.inside);
             cx.params();
             let body = cx.whole();
+            cx.falls_off();
             let is_again = cx.world.again.remove(&id);
             let is_whole = !cx.learned && !is_again && cx.world.errors.len() == before;
             if !cx.learned && !is_again && !(is_whole && cx.settles_empty()) {
@@ -159,13 +163,14 @@ impl<'w, 'a> FnCx<'w, 'a> {
                     cx.still_open();
                 }
                 let result = cx.settled();
+                cx.note_broken(before);
                 return cx.finished(before, body, result);
             }
-            (hints, lost_over) = (cx.hints, cx.lost_over);
+            (hints, lost_over, answer) = (cx.hints, cx.lost_over, cx.answer);
             world.errors.truncate(before);
             world.lost = lost;
             world.forget_nested(id);
-            world.func_mut(id).result.clone_from(&result);
+            world.func_mut(id).result.clone_from(&answer);
         }
     }
 

@@ -1,0 +1,7 @@
+error[invalid-return-type]: `stop` must return NoReturn
+ --> no_return_returns.py:6:9
+  |
+6 |         return
+  |         ^^^^^^
+
+1 error

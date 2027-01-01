@@ -1,7 +1,8 @@
 use check::Input;
-use diagnostics::{Diagnostic, Sources};
+use diagnostics::{Code, Diagnostic, Fix, Sources, Span};
 use mir::Body;
-use types::Program;
+use syntax::Module;
+use types::{FuncId, Program, Type};
 
 use crate::Home;
 
@@ -62,15 +63,34 @@ pub(crate) fn stages(
         is_program,
         home_of: &home_of,
     };
-    let mut program = check::check(input)?;
+    let (program, mut errors) = check::check(input);
+    let Some(mut program) = program else {
+        return Err(errors);
+    };
     let bodies: Vec<Body> = program.functions.iter().map(|function| mir::build(&program, function)).collect();
-    let (order, mut errors) = borrow::check(&bodies, &program, sources);
+    let (order, wrong) = borrow::check(&bodies, &program, sources);
+    errors.extend(wrong);
     if errors.is_empty() {
         program.ends = order;
         let (classes, values) = (&program.classes, program.values.as_slice());
         let bodies = bodies.into_iter().map(|body| mir::elaborate(body, classes, values)).collect();
         return Ok((program, bodies));
     }
+    for error in errors.iter_mut().filter(|e| e.code == Code::UnboundVariable && e.fix.is_none()) {
+        error.fix = starts_none(&module, sources, &program, error.span);
+    }
     errors.sort_by_key(|error| error.span);
     Err(errors)
+}
+
+fn starts_none(module: &Module, sources: &Sources, program: &Program, span: Span) -> Option<Fix> {
+    let start = |id: FuncId| program.signatures.get(diagnostics::large(id.0)).map(|one| one.span);
+    let around = |id| start(id).filter(|one| one.file == span.file && one.start <= span.start);
+    let function = program.functions.iter().filter(|one| around(one.id).is_some());
+    let function = function.max_by_key(|one| start(one.id).map(|span| span.start))?;
+    let name = sources.text(span);
+    let mut kinds = function.locals.iter().filter(|local| *local.name == *name).map(|local| &local.kind);
+    let kind = kinds.next().filter(|kind| !kind.members().contains(&Type::None))?;
+    let is_one = kinds.all(|other| other == kind);
+    is_one.then(|| check::started(module, sources, (name, &kind.to_string()), span)).flatten()
 }

@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot change `users` while the list `other` still holds items borrowed from it
+  --> view_moved.py:14:5
+   |
+14 |     users.clear()
+   |     ^^^^^^^^^^^^^
+   = help: finish with the list `other` first, or fill it with copies
+
+1 error

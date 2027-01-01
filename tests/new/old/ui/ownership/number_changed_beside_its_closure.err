@@ -1,0 +1,29 @@
+error[borrow-conflict]: `n` is borrowed by another argument of this call
+  --> number_changed_beside_its_closure.py:29:23
+   |
+29 |     print(both(count, bump), n)
+   |                       ^^^^
+   = help: work out one of the two in a variable first
+
+error[borrow-conflict]: `n` is borrowed by another argument of this call
+  --> number_changed_beside_its_closure.py:40:33
+   |
+40 |     print(shown(lambda: n * 10, bump()))
+   |                                 ^^^^^^
+   = help: work out one of the two in a variable first
+
+error[borrow-conflict]: `level` is borrowed by another argument of this call
+  --> number_changed_beside_its_closure.py:45:33
+   |
+45 |     print(shown(lambda: level, (level := level + 1)))
+   |                                 ^^^^^^^^^^^^^^^^^^
+   = help: work out one of the two in a variable first
+
+error[borrow-conflict]: cannot change `ready` while iterator `it` borrows it
+  --> number_changed_beside_its_closure.py:52:5
+   |
+52 |     ready = 2
+   |     ^^^^^^^^^
+   = help: finish with `it` first, or give it a copy
+
+4 errors

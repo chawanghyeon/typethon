@@ -14,7 +14,7 @@ fn starts_at(exprs: &ast::Exprs, id: ast::ExprId, name: &Name) -> bool {
 }
 
 impl FnCx<'_, '_> {
-    fn is_walked(&self, name: &Name) -> bool {
+    pub(crate) fn is_walked(&self, name: &Name) -> bool {
         let (exprs, mut walks, mut other) = (self.exprs, 0, 0);
         flow::each_stmt(self.body, &mut |stmt| {
             let (targets, value) = match &stmt.kind {

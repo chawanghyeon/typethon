@@ -1,0 +1,7 @@
+error[invalid-type-form]: typethon does not have the type `Awaitable[int]` yet
+ --> awaitable_outside_callable.py:9:28
+  |
+9 | async def total(jobs: list[Awaitable[int]]) -> int:
+  |                            ^^^^^^^^^^^^^^
+
+1 error

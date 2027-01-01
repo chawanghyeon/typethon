@@ -1,0 +1,7 @@
+error[invalid-arguments]: `ExceptionGroup` is missing argument `exceptions`
+ --> exception_group_without_list.py:3:15
+  |
+3 |         raise ExceptionGroup("m")
+  |               ^^^^^^^^^^^^^^^^^^^
+
+1 error

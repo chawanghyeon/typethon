@@ -19,7 +19,7 @@ def is_odd(n: int) -> bool:
     return False if n == 0 else is_even(n - 1)
 
 
-def collatz(n: int):
+def collatz(n: int) -> int:
     steps = 0
     while n != 1:
         n = n // 2 if n % 2 == 0 else 3 * n + 1

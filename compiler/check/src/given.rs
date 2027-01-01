@@ -19,29 +19,33 @@ pub(crate) fn given_by(exprs: &ast::Exprs, whole: &[ast::ExprId]) -> Vec<Name> {
 pub(crate) fn stored(exprs: &ast::Exprs, body: &[ast::Stmt]) -> BTreeSet<Name> {
     let mut found = BTreeSet::new();
     each_expr(exprs, body, &mut |id| given_in(exprs, id, &mut found));
-    each_stmt(body, &mut |stmt| {
-        let targets = match &stmt.kind {
-            Ast::Assign(targets, _) => targets.clone(),
-            Ast::Annotated { target, .. } | Ast::Augmented(target, ..) | Ast::For { target, .. } => {
-                vec![*target]
-            }
-            _ => Vec::new(),
-        };
-        targets.into_iter().for_each(|target| names_in(exprs, target, &mut found));
-        match &stmt.kind {
-            Ast::Try(tried) => {
-                found.extend(tried.handlers.iter().filter_map(|handler| handler.name.clone()));
-            }
-            Ast::Match(_, cases) => {
-                cases.iter().for_each(|case| captures(&case.pattern, &mut found));
-            }
-            Ast::With { items, .. } => {
-                let targets = items.iter().filter_map(|(_, target)| *target);
-                targets.for_each(|target| names_in(exprs, target, &mut found));
-            }
-            _ => {}
+    each_stmt(body, &mut |stmt| found.extend(stored_here(exprs, stmt)));
+    found
+}
+
+pub(crate) fn stored_here(exprs: &ast::Exprs, stmt: &ast::Stmt) -> BTreeSet<Name> {
+    let mut found = BTreeSet::new();
+    let targets = match &stmt.kind {
+        Ast::Assign(targets, _) => targets.clone(),
+        Ast::Annotated { target, .. } | Ast::Augmented(target, ..) | Ast::For { target, .. } => {
+            vec![*target]
         }
-    });
+        _ => Vec::new(),
+    };
+    targets.into_iter().for_each(|target| names_in(exprs, target, &mut found));
+    match &stmt.kind {
+        Ast::Try(tried) => {
+            found.extend(tried.handlers.iter().filter_map(|handler| handler.name.clone()));
+        }
+        Ast::Match(_, cases) => {
+            cases.iter().for_each(|case| captures(&case.pattern, &mut found));
+        }
+        Ast::With { items, .. } => {
+            let targets = items.iter().filter_map(|(_, target)| *target);
+            targets.for_each(|target| names_in(exprs, target, &mut found));
+        }
+        _ => {}
+    }
     found
 }
 

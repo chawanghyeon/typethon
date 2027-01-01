@@ -303,7 +303,7 @@ pub(crate) fn missing(world: &mut World) {
         let Some(decl) = func.decl.filter(|decl| func.scope.unit == 0 && !decl.name.starts_with('<')) else {
             continue;
         };
-        let (makes, skipped) = (func.makes(), usize::from(func.home.is_some()));
+        let skipped = usize::from(func.home.is_some());
         let open = decl.params.iter().skip(skipped).any(|p| p.annotation.is_none());
         for (index, param) in decl.params.iter().enumerate().skip(skipped) {
             if param.annotation.is_none() {
@@ -313,7 +313,7 @@ pub(crate) fn missing(world: &mut World) {
             }
         }
         let shown = if open { world.shown_result(id) } else { asked_result(world, at) };
-        if let (None, Some(result), false) = (decl.result, shown, makes) {
+        if let (None, Some(result)) = (decl.result, shown) {
             let span = world.func(id).span;
             let text = format!("function `{}` needs a return annotation", decl.name);
             world.error_with(Code::MissingAnnotation, span, text, result_fix(decl.signature_end, &result));
@@ -323,9 +323,13 @@ pub(crate) fn missing(world: &mut World) {
 
 fn asked_result(world: &World, at: usize) -> Option<Type> {
     let func = &world.funcs[at];
-    let result = func.result.clone().filter(|r| *r != Type::Unknown)?;
-    let is_main = &*func.name == "main" && result != Type::None;
-    (is_main || !world.input.is_program).then_some(result)
+    if func.makes() {
+        return Some(Type::None);
+    }
+    if func.is_broken {
+        return evidence::shown_result(world, at);
+    }
+    func.result.clone().filter(|r| *r != Type::Unknown)
 }
 
 pub(crate) fn result_fix(after: Span, result: &Type) -> Fix {
