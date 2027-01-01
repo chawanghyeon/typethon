@@ -29,7 +29,12 @@ impl<'a> Builder<'a> {
     pub(crate) fn while_stmt(&mut self, test: ExprId, body: &'a [Stmt], other: &'a [Stmt]) {
         let span = self.tree[test].span;
         let (head, inside, ended, after) = (self.block(), self.block(), self.block(), self.block());
-        self.end_into(End::Goto(head), span, head);
+        if std::mem::take(&mut self.enters) {
+            self.branch(test, inside, inside);
+            self.enter(head);
+        } else {
+            self.end_into(End::Goto(head), span, head);
+        }
         self.branch(test, inside, ended);
         self.looped(inside, body, (head, after));
         self.otherwise(head, (ended, other, after), span);
@@ -64,7 +69,8 @@ impl<'a> Builder<'a> {
         self.set(at, Value::Use(first), span);
         let (head, inside, next) = (self.block(), self.block(), self.block());
         let (ended, after) = (self.block(), self.block());
-        self.end_into(End::Goto(head), span, head);
+        let first = if std::mem::take(&mut self.enters) { inside } else { head };
+        self.end_into(End::Goto(first), span, head);
         let going = self.hidden(Type::Bool, span);
         self.set(going, Value::Compare(test, peek(at), limit), span);
         self.end_into(End::Branch(peek(going), inside, ended), span, inside);

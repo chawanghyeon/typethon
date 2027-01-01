@@ -14,6 +14,7 @@ use crate::nested::{Nested, changed_outside, nested_in, told_inside};
 use crate::protocols::is_empty;
 use crate::regions::apart;
 use crate::signatures::{QUOTED, TOLD, result_fix};
+use crate::sources::Reading;
 use crate::turns::{LostOver, Turns};
 use crate::world::World;
 use crate::{Checked, Failed};
@@ -40,6 +41,7 @@ pub(crate) struct FnCx<'w, 'a> {
     pub(crate) guards: Vec<Narrowed>,
     pub(crate) turns: Vec<Turns>,
     pub(crate) lost_over: LostOver,
+    pub(crate) reading: Reading,
     pub(crate) reached: bool,
     pub(crate) wanted: Option<Type>,
     pub(crate) hints: Hints,
@@ -108,6 +110,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             guards: Vec::new(),
             turns: Vec::new(),
             lost_over: LostOver::new(),
+            reading: Reading::default(),
             reached: true,
             wanted: None,
             hints: Hints::new(),
@@ -151,10 +154,12 @@ impl<'w, 'a> FnCx<'w, 'a> {
         let (before, result) = (world.errors.len(), world.func(id).result.clone());
         let lost = world.lost;
         let (mut hints, mut lost_over, mut answer) = (Hints::new(), LostOver::new(), result);
+        let mut keeps = false;
         loop {
             let mut cx = FnCx::new(world, id);
             cx.answer.clone_from(&answer);
             cx.hints = std::mem::take(&mut hints);
+            cx.reading.keeps = keeps;
             cx.lost_over = std::mem::take(&mut lost_over);
             cx.yields = cx.generator();
             cx.inside = told_inside(cx.exprs, cx.body);
@@ -164,6 +169,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             let body = cx.whole();
             cx.falls_off();
             let is_again = cx.world.again.remove(&id);
+            keeps |= cx.keeps_read(before);
             let is_whole = !cx.learned && !is_again && cx.world.errors.len() == before;
             if !cx.learned && !is_again && !(is_whole && cx.settles_empty()) {
                 if cx.world.errors.len() == before {
@@ -179,6 +185,12 @@ impl<'w, 'a> FnCx<'w, 'a> {
             world.forget_nested(id);
             world.func_mut(id).result.clone_from(&answer);
         }
+    }
+
+    fn keeps_read(&mut self, before: usize) -> bool {
+        let is_lost = !self.learned && self.reading.is_used && self.world.errors.len() > before;
+        self.learned |= is_lost;
+        is_lost
     }
 
     fn whole(&mut self) -> Vec<Stmt> {

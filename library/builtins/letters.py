@@ -83,24 +83,26 @@ def str_rsplit(text: str, sep: str | None = None, maxsplit: int = -1) -> list[st
     return made
 
 
-def cut_between(text: str, start: int, stop: int) -> str | None:
+def cut_between(text: str, start: int | None, stop: int | None) -> str | None:
     size = len(text)
-    first = max(start + size, 0) if start < 0 else start
-    last = max(stop + size, 0) if stop < 0 else min(stop, size)
+    first = 0 if start is None else start
+    last = size if stop is None else stop
+    first = max(first + size, 0) if first < 0 else first
+    last = max(last + size, 0) if last < 0 else min(last, size)
     return None if first > last else text[first:last]
 
 
-def str_count__2(text: str, part: str, start: int) -> int:
+def str_count__2(text: str, part: str, start: int | None) -> int:
     cut = cut_between(text, start, len(text))
     return 0 if cut is None else cut.count(part)
 
 
-def str_count__3(text: str, part: str, start: int, stop: int) -> int:
+def str_count__3(text: str, part: str, start: int | None, stop: int | None) -> int:
     cut = cut_between(text, start, stop)
     return 0 if cut is None else cut.count(part)
 
 
-def str_rindex(text: str, part: str, start: int = 0, stop: int = 9223372036854775807) -> int:
+def str_rindex(text: str, part: str, start: int | None = None, stop: int | None = None) -> int:
     at = str_rfind(text, part, start, stop)
     if at < 0:
         raise ValueError("substring not found")
@@ -120,7 +122,7 @@ def str_startswith__1(text: str, part: str | tuple[str, ...]) -> bool:
     return any_stands(text, part, False)
 
 
-def str_startswith(text: str, part: str | tuple[str, ...], start: int, stop: int = 9223372036854775807) -> bool:
+def str_startswith(text: str, part: str | tuple[str, ...], start: int | None, stop: int | None = None) -> bool:
     cut = cut_between(text, start, stop)
     return False if cut is None else any_stands(cut, part, False)
 
@@ -129,7 +131,7 @@ def str_endswith__1(text: str, part: str | tuple[str, ...]) -> bool:
     return any_stands(text, part, True)
 
 
-def str_endswith(text: str, part: str | tuple[str, ...], start: int, stop: int = 9223372036854775807) -> bool:
+def str_endswith(text: str, part: str | tuple[str, ...], start: int | None, stop: int | None = None) -> bool:
     cut = cut_between(text, start, stop)
     return False if cut is None else any_stands(cut, part, True)
 

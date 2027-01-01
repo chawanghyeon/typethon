@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
 use types::syntax::{self as ast, ExprId, ExprKind, Name, Stmt, StmtKind};
 use types::{LocalId, Mode, Type};
@@ -6,6 +8,7 @@ use crate::Checked;
 use crate::ahead::{path_to, within};
 use crate::context::FnCx;
 use crate::flow::{each_expr, each_stmt};
+use crate::given::names_in;
 use crate::owning::OWN;
 use crate::unset::is_docstring;
 
@@ -52,6 +55,31 @@ impl<'a> FnCx<'_, 'a> {
             ExprKind::Attribute(of, _) | ExprKind::Subscript(of, _) => self.rooted_at(*of),
             _ => None,
         }
+    }
+
+    pub(crate) fn changes_items(&self, target: ExprId, body: &[Stmt]) -> bool {
+        let mut names = BTreeSet::new();
+        names_in(self.exprs, target, &mut names);
+        let is_part = |id: ExprId| {
+            matches!(self.exprs[id].kind, ExprKind::Attribute(..) | ExprKind::Subscript(..))
+                && self.rooted_at(id).is_some_and(|name| names.contains(name))
+        };
+        let mut changes = false;
+        each_stmt(body, &mut |stmt| match &stmt.kind {
+            StmtKind::Assign(all, _) | StmtKind::Delete(all) => changes |= all.iter().any(|id| is_part(*id)),
+            StmtKind::Augmented(into, ..) | StmtKind::Annotated { target: into, .. } => {
+                changes |= self.rooted_at(*into).is_some_and(|name| names.contains(name));
+            }
+            _ => {}
+        });
+        each_expr(self.exprs, body, &mut |id| {
+            if let ExprKind::Call(call) = &self.exprs[id].kind
+                && let ExprKind::Attribute(_, name) = &self.exprs[call.callee].kind
+            {
+                changes |= CHANGING.contains(&&**name) && is_part(call.callee);
+            }
+        });
+        changes
     }
 
     pub(crate) fn reassigned(&mut self, name: &Name, local: LocalId, target: ExprId) -> Checked<()> {

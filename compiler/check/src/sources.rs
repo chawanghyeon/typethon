@@ -1,9 +1,19 @@
+use std::collections::BTreeSet;
+
 use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal};
 use types::{ExprId, ExprKind, FuncId, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
+
+#[derive(Default)]
+pub(crate) struct Reading {
+    pub(crate) displays: BTreeSet<u32>,
+    pub(crate) keeps: bool,
+    pub(crate) is_used: bool,
+    pub(crate) changed: Option<ast::ExprId>,
+}
 
 pub(crate) enum Gives {
     One(ExprId),
@@ -125,8 +135,23 @@ impl FnCx<'_, '_> {
         if let Ast::Many { how: ast::Many::Each, made, over, .. } = &self.exprs[id].kind {
             return self.expressed(*made, over, span);
         }
+        if self.reading.changed != Some(id) {
+            self.only_reads(id);
+        }
         let made = self.iterating(id)?;
         self.drained(made, span)
+    }
+
+    fn only_reads(&mut self, id: ast::ExprId) {
+        match &self.exprs[id].kind {
+            Ast::List(_) if !self.reading.keeps => {
+                self.reading.displays.insert(self.exprs[id].span.start);
+            }
+            Ast::Binary(Binary::Add, left, right) => {
+                [*left, *right].into_iter().for_each(|id| self.only_reads(id))
+            }
+            _ => {}
+        }
     }
 
     fn called_source(&mut self, name: &str, call: &ast::Call, span: Span) -> Checked<Source> {

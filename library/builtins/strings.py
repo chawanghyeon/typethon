@@ -203,16 +203,19 @@ def str_slice(text: str, start: int | None, stop: int | None, step: int | None) 
     return str_cut(text, at, slice_count(at, slice_stop(stop, by, size), by), by)
 
 
-def str_find(text: str, part: str, start: int = 0, stop: int = 9223372036854775807) -> int:
-    return str_first(text, part, start, stop)
+END: int = 9223372036854775807
 
 
-def str_rfind(text: str, part: str, start: int = 0, stop: int = 9223372036854775807) -> int:
-    return str_last(text, part, start, stop)
+def str_find(text: str, part: str, start: int | None = None, stop: int | None = None) -> int:
+    return str_first(text, part, 0 if start is None else start, END if stop is None else stop)
 
 
-def str_index(text: str, part: str, start: int = 0, stop: int = 9223372036854775807) -> int:
-    at = str_first(text, part, start, stop)
+def str_rfind(text: str, part: str, start: int | None = None, stop: int | None = None) -> int:
+    return str_last(text, part, 0 if start is None else start, END if stop is None else stop)
+
+
+def str_index(text: str, part: str, start: int | None = None, stop: int | None = None) -> int:
+    at = str_first(text, part, 0 if start is None else start, END if stop is None else stop)
     if at < 0:
         raise ValueError("substring not found")
     return at

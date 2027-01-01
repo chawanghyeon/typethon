@@ -85,7 +85,7 @@ impl FnCx<'_, '_> {
         if let Some(rest) = rest {
             let given = written.iter().zip(sent.made.iter().copied().chain(std::iter::repeat(None)));
             let given = given.filter(|((at, _), _)| *at == rest).map(|((_, id), made)| (*id, made)).collect();
-            made.push((rest + first, self.packed(&params[rest + first].kind, given, span)?));
+            made.push((rest + first, self.packed(&params[rest + first], given, span)?));
             made.sort_by_key(|(at, _)| *at);
         }
         let result = self.result_of(id, span)?;
@@ -137,11 +137,11 @@ impl FnCx<'_, '_> {
 
     fn packed(
         &mut self,
-        many: &Type,
+        param: &ParamType,
         given: Vec<(ast::ExprId, Option<ExprId>)>,
         span: Span,
     ) -> Checked<ExprId> {
-        let of = self.world.many_of(many).ok_or(Failed)?;
+        let of = self.world.many_of(&param.kind).ok_or(Failed)?;
         let mut steps = Vec::new();
         for (id, made) in given {
             steps.push(match (&self.exprs[id].kind, made) {
@@ -154,8 +154,10 @@ impl FnCx<'_, '_> {
                 _ => Step::of(self.expected(id, Some(&of))?),
             });
         }
+        let (before, of) = self.lent_steps(&mut steps, param.mode, of);
         let list = self.filled(ast::Many::List, steps, vec![of], span)?;
-        self.many_from(list, span)
+        let made = self.many_from(list, span)?;
+        Ok(if before.is_empty() { made } else { self.blocked(before, made, span) })
     }
 
     fn argument(&mut self, id: FuncId, given: ast::ExprId, param: Option<&ParamType>) -> Checked<ExprId> {

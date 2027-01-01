@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use resolve::Bound;
-use types::syntax::diagnostics::{Code, Edit, Fix, Span};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
 use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Name};
 use types::{Constant, ExprId, ExprKind, Part, Type, Which};
 
@@ -187,7 +187,10 @@ impl FnCx<'_, '_> {
         let (of, all) = match self.constants_in(right) {
             Some(all) => (left, all),
             None if is_open => return None,
-            None => (right, self.constants_in(left)?),
+            None => match self.constants_in(left) {
+                Some(all) => (right, all),
+                None => return self.members_shared(left, op, right),
+            },
         };
         if !matches!(self.exprs[of].kind, Ast::Name(_) | Ast::Attribute(..)) || all.is_empty() {
             return None;
@@ -199,6 +202,18 @@ impl FnCx<'_, '_> {
         Some(if matches!(op, Compare::Eq | Compare::In) { (yes, no) } else { (no, yes) })
     }
 
+    fn members_shared(&mut self, left: ast::ExprId, op: Compare, right: ast::ExprId) -> Option<Sides> {
+        if !matches!(self.exprs[left].kind, Ast::Name(_)) || !matches!(self.exprs[right].kind, Ast::Name(_)) {
+            return None;
+        }
+        let errors = self.world.errors.len();
+        let (one, other) = (self.expr(left).ok(), self.expr(right).ok());
+        self.world.errors.truncate(errors);
+        let (one, other) = (one?, other?);
+        let shared = self.world.shared_members(&self.of(one), &self.of(other))?;
+        let yes = vec![(self.tested_spot(one)?, shared)];
+        Some(if op == Compare::Eq { (yes, Known::new()) } else { (Known::new(), yes) })
+    }
     fn other_parts(&mut self, got: &Type, wanted: &Type, span: Span) -> Option<Failed> {
         let plain = self.world.erased(wanted);
         let is_same =
@@ -251,5 +266,23 @@ impl FnCx<'_, '_> {
         };
         self.world.error_with(Code::InvalidAssignment, span, text, fix);
         Some(Failed)
+    }
+}
+
+impl World<'_> {
+    fn shared_members(&self, of: &Type, by: &Type) -> Option<Type> {
+        let is_number = |one: &Type| one.is_number() || *one == Type::Bool;
+        let bytes = self.library_class("bytes");
+        let is_bytes =
+            |one: &Type| one.class().is_some_and(|class| Some(self.infos[large(class.0)].decl) == bytes);
+        let is_plain = |one: &Type| is_number(one) || matches!(one, Type::Str | Type::None) || is_bytes(one);
+        let is_alike = |one: &Type| {
+            by.members().iter().any(|by| by == one || !is_plain(by) || is_number(by) && is_number(one))
+        };
+        let shared = of.without(|one| !is_alike(one));
+        if shared == *of || shared == Type::Never || !of.members().iter().all(is_plain) {
+            return None;
+        }
+        Some(shared)
     }
 }

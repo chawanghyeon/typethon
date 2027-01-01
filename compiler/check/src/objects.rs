@@ -194,11 +194,8 @@ impl FnCx<'_, '_> {
         {
             return self.parts_equal(op, (left, all), (right, others), span);
         }
-        let sides = match (self.fitted(left, &b), self.fitted(right, &a)) {
-            _ if a == b => (left, right),
-            (_, Some(right)) => (left, right),
-            (Some(left), _) => (left, right),
-            _ => return self.incomparable(op, (&a, &b), span),
+        let Some(sides) = self.sides_alike(op, left, right) else {
+            return self.incomparable(op, (&a, &b), span);
         };
         let found = match op {
             Compare::Eq => self.equal(sides.0, sides.1, span)?,
@@ -209,6 +206,28 @@ impl FnCx<'_, '_> {
             Some(made) => Ok(made),
             None => self.incomparable(op, (&a, &b), span),
         }
+    }
+
+    fn sides_alike(&mut self, op: Compare, left: ExprId, right: ExprId) -> Option<(ExprId, ExprId)> {
+        let (a, b) = (self.of(left), self.of(right));
+        if a == b {
+            return Some((left, right));
+        }
+        match (self.fitted(left, &b), self.fitted(right, &a)) {
+            (_, Some(right)) => Some((left, right)),
+            (Some(left), _) => Some((left, right)),
+            _ => self.both_wider(op, left, right),
+        }
+    }
+
+    fn both_wider(&mut self, op: Compare, left: ExprId, right: ExprId) -> Option<(ExprId, ExprId)> {
+        let (a, b) = (self.of(left), self.of(right));
+        let shares = a.members().iter().any(|one| b.members().contains(one));
+        if !shares || !matches!(op, Compare::Eq | Compare::NotEq) {
+            return None;
+        }
+        let both = Type::union([a, b]);
+        Some((self.fitted(left, &both)?, self.fitted(right, &both)?))
     }
 
     fn in_order(&mut self, op: Compare, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {

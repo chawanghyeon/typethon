@@ -9,8 +9,8 @@ use crate::{Checked, Failed};
 
 pub(crate) struct Step {
     pub(crate) around: Vec<Around>,
-    made: Vec<ExprId>,
-    is_whole: bool,
+    pub(crate) made: Vec<ExprId>,
+    pub(crate) is_whole: bool,
 }
 
 impl Step {
@@ -392,7 +392,9 @@ impl FnCx<'_, '_> {
         }
         for (at, arg) in args.iter_mut().enumerate() {
             let column: Vec<ExprId> = steps.iter().filter_map(|step| step.made.get(at)).copied().collect();
-            *arg = self.lent_arg(arg, &column);
+            let is_read = self.reading.displays.contains(&span.start) && self.holds_places(&column);
+            self.reading.is_used |= is_read;
+            *arg = if is_read { self.world.lented(arg) } else { self.lent_arg(arg, &column) };
         }
         Ok(args)
     }

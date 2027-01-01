@@ -8,6 +8,7 @@ use crate::args::Sent;
 use crate::context::FnCx;
 use crate::flow::{each_expr, each_stmt};
 use crate::funcs::{Func, Key, State};
+use crate::generators::GENEXPR;
 use crate::given::stored;
 use crate::world::World;
 use crate::{Checked, Failed, signatures};
@@ -158,6 +159,7 @@ impl<'a> FnCx<'_, 'a> {
         let mut found: Vec<(Name, Type, Mode)> = Vec::new();
         for nested in self.reached_from(wanted) {
             let changed = changed_by(exprs, nested.decl);
+            self.changes_no_global(&nested, &changed, wanted.span)?;
             for name in free_names(exprs, nested.decl) {
                 let local = self.names.get(&name).filter(|_| self.nested_named(&name).is_none());
                 let Some(local) = local else { continue };
@@ -174,6 +176,18 @@ impl<'a> FnCx<'_, 'a> {
             }
         }
         Ok(merged(found))
+    }
+
+    fn changes_no_global(
+        &mut self,
+        nested: &Nested<'a>,
+        changed: &BTreeSet<Name>,
+        span: Span,
+    ) -> Checked<()> {
+        if nested.decl.name.starts_with(GENEXPR) && changed.iter().any(|name| self.globals.contains(name)) {
+            return self.unsupported("a generator expression that changes a module value", span);
+        }
+        Ok(())
     }
 
     fn reached_from(&self, wanted: &Nested<'a>) -> Vec<Nested<'a>> {

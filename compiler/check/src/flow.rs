@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use types::syntax::diagnostics::Span;
-use types::syntax::{ExprId, ExprKind, Exprs, Name, Piece, Stmt, StmtKind};
+use types::syntax::{ExprId, ExprKind, Exprs, Literal, Name, Piece, Stmt, StmtKind, Unary};
 
 pub(crate) fn each_stmt<'a>(body: &'a [Stmt], visit: &mut dyn FnMut(&'a Stmt)) {
     for stmt in body {
@@ -162,4 +162,32 @@ pub(crate) fn unread(exprs: &Exprs, body: &[Stmt]) -> BTreeSet<Name> {
     let names = set.iter().filter_map(|id| name_of(exprs, *id));
     let unread = names.filter(|name| is_plain && !read.contains(*name));
     unread.cloned().collect()
+}
+
+pub(crate) fn never_empty(exprs: &Exprs, items: ExprId) -> bool {
+    match &exprs[items].kind {
+        ExprKind::Tuple(all) | ExprKind::List(all) | ExprKind::Set(all) => {
+            all.iter().any(|id| !matches!(exprs[*id].kind, ExprKind::Star(_)))
+        }
+        ExprKind::Literal(Literal::Str(text)) => !text.is_empty(),
+        ExprKind::Call(call) if matches!(&exprs[call.callee].kind, ExprKind::Name(name) if &**name == "range") =>
+        {
+            let ends: Option<Vec<i64>> = call.args.iter().map(|arg| number(exprs, *arg)).collect();
+            match ends.as_deref() {
+                Some([stop]) => *stop > 0,
+                Some([start, stop]) => start < stop,
+                Some([start, stop, step]) => *step > 0 && start < stop || *step < 0 && start > stop,
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+fn number(exprs: &Exprs, id: ExprId) -> Option<i64> {
+    match &exprs[id].kind {
+        ExprKind::Literal(Literal::Int(n)) => Some(*n),
+        ExprKind::Unary(Unary::Neg, of) => number(exprs, *of).and_then(i64::checked_neg),
+        _ => None,
+    }
 }

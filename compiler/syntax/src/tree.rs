@@ -342,7 +342,7 @@ impl Stmt {
 }
 
 impl Exprs {
-    pub fn iter(&self) -> impl Iterator<Item = &Expr> {
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Expr> {
         self.0.iter()
     }
 

@@ -1,0 +1,16 @@
+[4, 6] [4, 4]
+name|size
+a|b
+ccc|dddddd
+name|size
+list index out of range
+z none 1
+0 x 1 z 2 y 3 x 
+x last z y 
+3 True 6
+x []
+y ['u', 'v']
+z ['t']
+['front', 'back'] ['name', 'size'] last
+[[1, 2], [3]] [3, 3]
+['x', 'last']

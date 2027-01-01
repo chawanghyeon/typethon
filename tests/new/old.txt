@@ -414,6 +414,7 @@ run/control/range_step_of_zero.py
 run/control/reversed_in_enumerate_and_zip.py
 run/control/targets_keep_earlier_values.py
 run/control/targets_left_to_right.py
+run/control/variable_after_a_loop_that_runs.py
 run/control/walrus.py
 run/control/while_until_none.py
 run/control/with_class_exits.py
@@ -463,6 +464,7 @@ run/exceptions/finalized_once.py
 run/exceptions/finally.py
 run/exceptions/generator_exit_caught.py
 run/exceptions/generators.py
+run/exceptions/handler_name_assigned.py
 run/exceptions/index_missing.py
 run/exceptions/iterator_closed_before_handler.py
 run/exceptions/last_failure_as_cause.py
@@ -597,6 +599,7 @@ run/functions/new_types.py
 run/functions/next_default_first.py
 run/functions/none_call_returned.py
 run/functions/nonlocal_variables.py
+run/functions/packed_arguments_in_order.py
 run/functions/params_from_calls.py
 run/functions/params_from_calls_body_uses.py
 run/functions/params_from_calls_chain.py
@@ -636,6 +639,7 @@ run/functions/tuple_into_outer_variables.py
 run/functions/typed_key_removed_in_async_generator.py
 run/functions/typed_keys_exchanged_across_yield.py
 run/functions/views_as_iterables.py
+run/functions/walrus_in_generator_value.py
 run/functions/yield_from_added_to_module_value.py
 run/functions/yield_from_closed.py
 run/modules/all_in_program.py
@@ -725,6 +729,7 @@ run/optionals/swapped_with_a_tested_name.py
 run/optionals/taken_out_after_a_test.py
 run/optionals/tested_name_as_key.py
 run/optionals/truth.py
+run/optionals/truth_after_member_left.py
 run/optionals/truthiness.py
 run/optionals/tuple_assignment_narrows.py
 run/optionals/tuple_beside_optional_tuple.py
@@ -740,6 +745,7 @@ run/optionals/union_truth.py
 run/optionals/unions.py
 run/optionals/unpack_into_optional.py
 run/optionals/use_optional_after_move.py
+run/optionals/variables_that_become_optional.py
 run/optionals/walrus_ends_narrowing.py
 run/optionals/walrus_right_of_comparison.py
 run/ownership/append_of_a_shown_object.py
@@ -783,6 +789,7 @@ run/ownership/inferred_modes.py
 run/ownership/inout_changes_caller.py
 run/ownership/inout_temporary.py
 run/ownership/joined_copied_lists.py
+run/ownership/joined_lists_that_are_read.py
 run/ownership/joined_slices_that_are_only_read.py
 run/ownership/keys_changing_their_object.py
 run/ownership/learned_optional.py
@@ -884,6 +891,7 @@ run/strings/int_base.py
 run/strings/int_digit_limit.py
 run/strings/int_long_invalid.py
 run/strings/join_generator.py
+run/strings/none_arguments_in_order.py
 run/strings/percent_character.py
 run/strings/percent_keys_and_no_fields.py
 run/strings/percent_mapping.py

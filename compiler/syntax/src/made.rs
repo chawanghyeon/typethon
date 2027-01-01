@@ -2,7 +2,7 @@ use diagnostics::Span;
 
 use crate::Reader;
 use crate::tree::{
-    Call, ExprId, ExprKind, Function, Literal, Loop, Many, Name, Over, Param, Passing, Stmt, StmtKind,
+    Call, Expr, ExprId, ExprKind, Function, Literal, Loop, Many, Name, Over, Param, Passing, Stmt, StmtKind,
 };
 
 const READERS: [&str; 6] = ["iter", "map", "filter", "zip", "enumerate", "reversed"];
@@ -25,6 +25,7 @@ impl Reader<'_> {
         }
         let name = Name::from(format!("<genexpr>{}", span.start));
         let callee = self.exprs.add(ExprKind::Name(name.clone()), span);
+        let outer = self.named_inside(span, stmt.span);
         let made = self.exprs.swap(value, ExprKind::Ellipsis);
         let mut given = Vec::new();
         let (made, over) = match made {
@@ -45,17 +46,41 @@ impl Reader<'_> {
         };
         let params = given.iter().enumerate().map(|(at, id)| self.param_for(at, *id)).collect();
         self.exprs.swap(value, ExprKind::Call(Call { callee, args: given, keywords: Vec::new() }));
+        let mut body = self.looped(made, over, span);
+        if !outer.is_empty() {
+            body.insert(0, Stmt { kind: StmtKind::Nonlocal(outer), span: span.at_start() });
+        }
         let decl = Function {
             name,
             signature_end: span.at_start(),
             params,
             result: None,
-            body: self.looped(made, over, span),
+            body,
             decorators: Vec::new(),
             vars: Vec::new(),
             is_async: false,
         };
         Some(Stmt { kind: StmtKind::Function(decl), span })
+    }
+
+    fn named_inside(&self, span: Span, whole: Span) -> Vec<Name> {
+        let near = self.exprs.iter().rev().take_while(|one| one.span.end > whole.start);
+        let inside: Vec<&Expr> =
+            near.filter(|one| span.start <= one.span.start && one.span.end <= span.end).collect();
+        let hides = |one: &Expr| {
+            let holds = |by: &&Expr| by.span.start <= one.span.start && one.span.end <= by.span.end;
+            inside.iter().any(|by| matches!(by.kind, ExprKind::Lambda(_)) && holds(by))
+        };
+        let mut names = Vec::new();
+        for one in inside.iter().filter(|one| !hides(one)) {
+            if let ExprKind::Named(target, _) = one.kind
+                && let Some(name) = self.exprs[target].name()
+                && !names.contains(name)
+            {
+                names.push(name.clone());
+            }
+        }
+        names
     }
 
     pub(crate) fn apart(&mut self, stmt: Stmt, out: &mut Vec<Stmt>) {

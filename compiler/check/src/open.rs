@@ -85,6 +85,49 @@ impl FnCx<'_, '_> {
         if self.learn(at, both) { Err(Failed) } else { Ok(()) }
     }
 
+    pub(crate) fn widens(&mut self, held: &Type, made: ExprId, given: ExprId) -> Checked<()> {
+        if *held == Type::None && self.holds_more(made, given) { Err(Failed) } else { Ok(()) }
+    }
+
+    fn holds_more(&mut self, held: ExprId, value: ExprId) -> bool {
+        let (ExprKind::Local(local), got) = (&self.tree[held].kind, self.slot(value)) else {
+            return false;
+        };
+        let info = self.of(held).class().map(|class| &self.world.infos[large(class.0)]);
+        let Some((decl, mut args)) = info.map(|info| (info.decl, info.args.clone())) else {
+            return false;
+        };
+        if self.written.contains(local) || args.pop() != Some(Type::None) || got.members() == [Type::None] {
+            return false;
+        }
+        let at = self.locals[large(local.0)].span;
+        args.push(Type::union([got, Type::None]));
+        let wider = self.world.class_type(decl, args);
+        self.learn(at, wider)
+    }
+
+    pub(crate) fn told_by_side(&mut self, targets: &[ast::ExprId], value: ast::ExprId) {
+        let ([target], ast::ExprKind::Choice { then, other, .. }) = (targets, &self.exprs[value].kind) else {
+            return;
+        };
+        let Some(name) = self.exprs[*target].name() else { return };
+        self.forget(std::slice::from_ref(name));
+        let local = self.names.get(name).copied();
+        let Some(local) = local.filter(|local| self.locals[large(local.0)].kind == Type::None) else {
+            return;
+        };
+        let before = self.world.errors.len();
+        for side in [*then, *other] {
+            if let Ok(made) = self.expr(side) {
+                let got = self.slot(made);
+                if self.widened_later(local, &Type::None, &got).is_err() {
+                    break;
+                }
+            }
+        }
+        self.world.errors.truncate(before);
+    }
+
     pub(crate) fn learn_from(&mut self, made: ExprId, wanted: &Type) -> bool {
         let of = self.of(made);
         if !self.is_open_type(&of) {

@@ -91,6 +91,7 @@ pub enum StmtKind {
     Store(ExprId, ExprId),
     Return(Option<ExprId>),
     If(ExprId, Vec<Stmt>, Vec<Stmt>),
+    Enters,
     While(ExprId, Vec<Stmt>, Vec<Stmt>),
     For(Range, Vec<Stmt>, Vec<Stmt>),
     Try(Vec<Stmt>, Vec<Handler>, Vec<Stmt>),

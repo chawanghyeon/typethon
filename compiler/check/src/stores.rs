@@ -74,8 +74,11 @@ impl<'a> FnCx<'_, 'a> {
         }
         self.unpacks = matches!(targets, [target] if self.is_parts(*target))
             && matches!(self.exprs[value].kind, AstKind::Await(of) if matches!(self.exprs[of].kind, AstKind::Call(_)));
-        let made = self.expected(value, wanted.as_ref())?;
-        let made = self.given_value(targets, value, made)?;
+        let made = self.expected(value, wanted.as_ref());
+        if made.is_err() {
+            self.told_by_side(targets, value);
+        }
+        let made = self.given_value(targets, value, made?)?;
         self.unpacks = false;
         if let [target] = targets {
             return self.set(*target, &Given { made, written: value });
@@ -282,6 +285,7 @@ impl<'a> FnCx<'_, 'a> {
         let [_, key, item] = params.as_slice() else {
             return Err(Failed);
         };
+        self.widens(&item.kind, made, given.made)?;
         let shown = self.world.text(self.scope.unit, of).into();
         let index = self.expected(at, Some(&key.kind))?;
         let index = self.fits(&shown, &key.kind, &Given { made: index, written: at })?;

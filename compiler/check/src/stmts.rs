@@ -3,7 +3,7 @@ use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name, StmtKind as
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::flow::each_expr;
+use crate::flow::{each_expr, never_empty};
 use crate::given::stored;
 use crate::sources::Source;
 use crate::{Checked, Failed};
@@ -219,6 +219,7 @@ impl<'a> FnCx<'_, 'a> {
             Ast::For { target, items, inside, is_async }
                 if *is_async || !self.is_counted(*target, *items) =>
             {
+                self.reading.changed = self.changes_items(*target, &inside.body).then_some(*items);
                 let source = self.looped_source(*items, *is_async, &inside.body);
                 self.for_each(stmt, (*target, *items, source), inside)
             }
@@ -257,8 +258,33 @@ impl<'a> FnCx<'_, 'a> {
         if let Some(kind) = self.counts_in_module(target, range.target) {
             body.insert(0, Stmt { kind, span: stmt.span });
         }
+        if self.always_enters(items) && self.read_after(stmt) {
+            out.push(StmtKind::Enters);
+        }
         out.push(StmtKind::For(range, body, other));
         Ok(out)
+    }
+
+    fn read_after(&self, stmt: &ast::Stmt) -> bool {
+        let (names, mut is_read) = (stored(self.exprs, std::slice::from_ref(stmt)), false);
+        each_expr(self.exprs, self.body, &mut |id| {
+            let expr = &self.exprs[id];
+            is_read |=
+                expr.span.start >= stmt.span.end && expr.name().is_some_and(|name| names.contains(name));
+        });
+        is_read
+    }
+
+    fn always_enters(&self, items: ast::ExprId) -> bool {
+        let AstKind::Name(name) = &self.exprs[items].kind else {
+            return never_empty(self.exprs, items);
+        };
+        let found = &self.world.units[self.scope.unit].found;
+        let value = found.value(name).filter(|_| !self.names.contains_key(name)).map(|at| &found.values[at]);
+        value.is_some_and(|value| {
+            let is_tuple = matches!(self.exprs[value.written].kind, AstKind::Tuple(_));
+            is_tuple && !value.changes && never_empty(self.exprs, value.written)
+        })
     }
 
     fn for_each(
@@ -284,6 +310,9 @@ impl<'a> FnCx<'_, 'a> {
         }
         let first = if other.is_empty() { Vec::new() } else { all(after.clone()).collect::<Vec<_>>() };
         let other = first.into_iter().chain(other).collect();
+        if self.always_enters(items) && self.read_after(stmt) {
+            out.push(StmtKind::Enters);
+        }
         out.push(StmtKind::While(test, inner, other));
         out.extend(after);
         Ok(out)

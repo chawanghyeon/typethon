@@ -1,0 +1,21 @@
+1 x 2 x 9
+50 x 3 x 9
+{'width': 50, 'height': 4}
+noted 1
+noted 2
+noted 3
+noted 4
+1 (2, 3) 4
+noted 5
+noted 6
+noted 7
+1 (5, 6) 7
+noted 8
+noted 9
+a 9 {'depth': 8}
+noted 10
+b 10 {'width': 50, 'height': 4}
+0 (4,) 9
+5
+noted 11
+5

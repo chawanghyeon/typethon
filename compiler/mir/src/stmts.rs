@@ -84,16 +84,11 @@ impl<'a> Builder<'a> {
     fn nested(&mut self, stmt: &'a Stmt) {
         match &stmt.kind {
             StmtKind::If(test, then, other) => self.if_stmt(*test, then, other),
+            StmtKind::Enters => self.enters = true,
             StmtKind::While(test, body, other) => self.while_stmt(*test, body, other),
             StmtKind::For(range, body, other) => self.for_stmt(range, (body, other), stmt.span),
             StmtKind::Try(body, handlers, other) => self.try_stmt(body, handlers, other, stmt.span),
-            StmtKind::Raise(id) => {
-                let error = match self.tree[*id].kind {
-                    ExprKind::Local(local) if self.is_hidden(local) => Operand::Move(Place::local(local)),
-                    _ => self.given(*id, types::Mode::Keep),
-                };
-                self.leave(End::Raise(error, self.unwind), stmt.span);
-            }
+            StmtKind::Raise(id) => self.raise(*id, stmt.span),
             StmtKind::RaiseAgain(local) => {
                 let error = Operand::Move(Place::local(*local));
                 self.leave(End::Raise(error, self.unwind), crate::build::NOWHERE);
@@ -101,6 +96,14 @@ impl<'a> Builder<'a> {
             StmtKind::Finally(body, last) => self.finally(body, last, stmt.span),
             _ => {}
         }
+    }
+
+    fn raise(&mut self, id: ExprId, span: Span) {
+        let error = match self.tree[id].kind {
+            ExprKind::Local(local) if self.is_hidden(local) => Operand::Move(Place::local(local)),
+            _ => self.given(id, types::Mode::Keep),
+        };
+        self.leave(End::Raise(error, self.unwind), span);
     }
 
     fn is_hidden(&self, local: LocalId) -> bool {

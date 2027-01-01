@@ -1,0 +1,14 @@
+start 0
+end 6
+start 2
+end 6
+1 3
+end 6
+end 2
+end 5
+1
+table True
+drop b'n'
+table False
+drop b'b'
+b'baaa' b'onono'

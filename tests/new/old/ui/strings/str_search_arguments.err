@@ -1,4 +1,4 @@
-error[invalid-argument-type]: argument 2 of `find` must be int, got str
+error[invalid-argument-type]: argument 2 of `find` must be int | None, got str
  --> str_search_arguments.py:2:24
   |
 2 |     return s.find("a", "b")

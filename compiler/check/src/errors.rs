@@ -3,6 +3,8 @@ use types::syntax::{self as ast, ExprKind as AstKind, Literal, Name};
 use types::{ClassId, ExprId, ExprKind, FuncId, Handler, LocalId, Mode, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::flow::each_stmt;
+use crate::given::stored;
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -190,11 +192,14 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn handles(&mut self, handler: &'a ast::Handler, caught: LocalId) -> Checked<Vec<Stmt>> {
-        let outer = handler.name.as_ref().and_then(|name| self.names.insert(name.clone(), caught));
+        let named = self.named_apart(handler, caught);
+        let held = named.as_ref().map_or(caught, |(local, _)| *local);
+        let outer = handler.name.as_ref().and_then(|name| self.names.insert(name.clone(), held));
         let outer = outer.filter(|outer| large(outer.0) >= self.modes.len() || !self.is_borrowed(*outer));
         self.caught.push(caught);
         let gone = outer.map(|outer| Stmt { kind: StmtKind::Delete(outer), span: handler.span });
-        let body: Vec<Stmt> = gone.into_iter().chain(self.block(&handler.body)).collect();
+        let first = gone.into_iter().chain(named.map(|(_, kind)| Stmt { kind, span: handler.span }));
+        let body: Vec<Stmt> = first.chain(self.block(&handler.body)).collect();
         self.caught.pop();
         let body = self.chained((caught, body), &handler.body, handler.span)?;
         if let Some(name) = &handler.name {
@@ -202,6 +207,29 @@ impl<'a> FnCx<'_, 'a> {
             self.names.extend(outer.map(|outer| (name.clone(), outer)));
         }
         Ok(body)
+    }
+
+    fn named_apart(&mut self, handler: &ast::Handler, caught: LocalId) -> Option<(LocalId, StmtKind)> {
+        let name = handler.name.as_ref()?;
+        let (mut is_raised, mut is_gone) = (false, stored(self.exprs, &handler.body).contains(name));
+        each_stmt(&handler.body, &mut |stmt| match &stmt.kind {
+            ast::StmtKind::Raise(None, _) => is_raised = true,
+            ast::StmtKind::Delete(all) => {
+                let is_it =
+                    |id: &ast::ExprId| matches!(&self.exprs[*id].kind, AstKind::Name(one) if one == name);
+                is_gone |= all.iter().any(is_it);
+            }
+            _ => {}
+        });
+        if !is_raised || !is_gone {
+            return None;
+        }
+        let known = &mut self.locals[large(caught.0)];
+        known.name = Name::from("");
+        let of = known.kind.clone();
+        let named = self.local(name, of, handler.span);
+        let read = self.local_read(caught, handler.span);
+        Some((named, StmtKind::Set(named, read)))
     }
 
     fn named_error(&mut self, id: ast::ExprId) -> Checked<ClassId> {
