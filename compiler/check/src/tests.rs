@@ -302,9 +302,6 @@ impl FnCx<'_, '_> {
         if self.world.is_any(&of) {
             return self.any_tested(made, wanted, span);
         }
-        if let Some(second) = wanted.iter().find(|one| self.world.is_mixin(one)) {
-            return self.unsupported(&format!("a test for `{second}`, a second base of a class,"), span);
-        }
         let matching = |one: &Type| self.world.is_wholly(one, wanted);
         let above = self.members_above(&of, wanted);
         if !above.is_empty() {

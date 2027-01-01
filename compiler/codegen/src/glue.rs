@@ -287,7 +287,7 @@ impl Out<'_> {
         let mut out = String::new();
         let classes = self.kinds.classes;
         for (at, class) in classes.0.iter().enumerate() {
-            if !class.is_open && class.base.is_none() && class.fits.is_empty() {
+            if !class.is_open && class.base.is_none() && class.fits.is_empty() && class.mixes.is_empty() {
                 continue;
             }
             let id = ClassId(mir::types::syntax::diagnostics::small(at));

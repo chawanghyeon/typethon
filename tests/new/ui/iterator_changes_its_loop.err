@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot change `LOG` while looping over it
+  --> iterator_changes_its_loop.py:26:20
+   |
+26 |         print(one, next(it))
+   |                    ^^^^^^^^
+   = help: gather the changes in a list and make them after the loop, or loop over a copy
+
+1 error

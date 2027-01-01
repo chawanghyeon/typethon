@@ -50,13 +50,49 @@ impl World<'_> {
 }
 
 impl FnCx<'_, '_> {
+    fn line_of(&self, decl: usize) -> Option<ClassId> {
+        let own = self.scope.own.as_ref().and_then(Type::class)?;
+        let above = self.world.classes.lines_above(own);
+        above.into_iter().find(|id| self.world.infos[large(id.0)].decl == decl)
+    }
+
     fn class_here(&self) -> Option<ClassId> {
-        let home = self.world.func(self.id).home?;
-        let mut at = self.scope.own.as_ref().and_then(Type::class)?;
-        while self.world.infos[large(at.0)].decl != home {
-            at = self.world.classes[at].base?;
+        self.line_of(self.world.func(self.id).home?)
+    }
+
+    fn base_built(&mut self, named: Option<ClassId>, span: Span) -> Checked<Option<ClassId>> {
+        let own = self.scope.own.as_ref().and_then(Type::class).ok_or(Failed)?;
+        let home = self.class_here().map(|class| self.world.infos[large(class.0)].decl);
+        let lineage = self.world.lineage(self.world.infos[large(own.0)].decl);
+        let builds = |decl: &usize| {
+            let class = &self.world.class_decls[*decl];
+            self.world.is_data_class(*decl) || class.method("__init__").is_some()
+        };
+        let after = lineage.into_iter().skip_while(|decl| Some(*decl) != home).skip(1);
+        let mut inits = after.filter(builds);
+        let next = inits.next();
+        let direct = self.class_here().map(|class| self.world.classes.direct(class)).unwrap_or_default();
+        let through = |found: ClassId| {
+            let holds = |one: &ClassId| self.world.classes.lines_above(*one).contains(&found);
+            direct.into_iter().find(holds).unwrap_or(found)
+        };
+        let Some(found) = named.or_else(|| self.line_of(next?).map(through)) else {
+            return Ok(None);
+        };
+        let calls_on = |decl: usize| {
+            let class = &self.world.class_decls[decl];
+            let exprs = &self.world.units[class.unit].module.exprs;
+            class
+                .method("__init__")
+                .is_some_and(|(_, init, _)| init.body.iter().any(|stmt| starts_above(exprs, stmt)))
+        };
+        let decl = next.unwrap_or(self.world.infos[large(found.0)].decl);
+        let beside = |other: usize| !self.world.lineage(decl).contains(&other);
+        if named.is_none() && calls_on(decl) && inits.any(beside) {
+            return self
+                .unsupported("a `super().__init__()` that goes on to the next of several bases", span);
         }
-        Some(at)
+        Ok(Some(found))
     }
 
     fn base_here(&mut self, span: Span) -> Checked<ClassId> {
@@ -70,14 +106,19 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn above(&mut self, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
-        let base = self.base_here(span)?;
-        let own = self.scope.own.as_ref().and_then(Type::class).ok_or(Failed)?;
+        let Some(own) = self.scope.own.as_ref().and_then(Type::class) else {
+            self.base_here(span)?;
+            return Err(Failed);
+        };
         if &**name == "__init__" {
             return self.unsupported("`super().__init__()` inside an expression", span);
         }
         let at = match self.next_method(own, name) {
             Some(at) => at,
-            None => self.known_method(base, name, span)?,
+            None => {
+                let base = self.base_here(span)?;
+                self.known_method(base, name, span)?
+            }
         };
         let func = self.world.method_at(own, at, Vec::new())?;
         let own = self.own_name().ok_or(Failed)?;
@@ -121,14 +162,14 @@ impl FnCx<'_, '_> {
         let ast::ExprKind::Call(call) = &exprs[id].kind else {
             return Ok(None);
         };
-        let Some(call) = self.asks_base(call) else {
+        let Some((call, named)) = self.asks_base(call) else {
             return Ok(None);
         };
-        let own = self.class_here();
-        if call.args.is_empty() && own.is_some_and(|own| self.world.classes[own].base.is_none()) {
-            return Ok(Some(Vec::new()));
-        }
-        let base = self.base_here(span)?;
+        let base = match self.base_built(named, span)? {
+            Some(base) => base,
+            None if call.args.is_empty() => return Ok(Some(Vec::new())),
+            None => self.base_here(span)?,
+        };
         let Some(init) = self.world.method(base, "__init__") else {
             if self.world.infos[large(base.0)].data.is_none() && call.args.is_empty() {
                 return Ok(Some(Vec::new()));
@@ -146,7 +187,7 @@ impl FnCx<'_, '_> {
         self.filled_from(base, boxed, span).map(Some)
     }
 
-    fn asks_base(&mut self, call: &ast::Call) -> Option<ast::Call> {
+    fn asks_base(&mut self, call: &ast::Call) -> Option<(ast::Call, Option<ClassId>)> {
         let exprs = self.exprs;
         let ast::ExprKind::Attribute(of, name) = &exprs[call.callee].kind else {
             return None;
@@ -155,7 +196,9 @@ impl FnCx<'_, '_> {
             return None;
         }
         match &exprs[*of].kind {
-            ast::ExprKind::Call(inner) if self.is_builtin(inner.callee, "super") => Some(call.clone()),
+            ast::ExprKind::Call(inner) if self.is_builtin(inner.callee, "super") => {
+                Some((call.clone(), None))
+            }
             ast::ExprKind::Name(home) => {
                 let own = self.own_name()?;
                 let is_own =
@@ -164,7 +207,8 @@ impl FnCx<'_, '_> {
                 let own = self.scope.own.as_ref().and_then(Type::class)?;
                 let is_base = own != class && self.world.classes.is_below(own, class);
                 let (_, rest) = call.args.split_first().filter(|(first, _)| is_base && is_own(first))?;
-                Some(ast::Call { callee: call.callee, args: rest.to_vec(), keywords: call.keywords.clone() })
+                let args = rest.to_vec();
+                Some((ast::Call { callee: call.callee, args, keywords: call.keywords.clone() }, Some(class)))
             }
             _ => None,
         }
@@ -191,10 +235,14 @@ impl FnCx<'_, '_> {
         let own = self.named(&own, span)?;
         let (local, read) = self.kept(made);
         out.push(types::StmtKind::Set(local, made));
+        let class = self.of(own).class().ok_or(Failed)?;
+        let names: Vec<Name> = self.world.classes[class].fields.iter().map(|one| one.name.clone()).collect();
         for (at, field) in self.world.classes[base].fields.clone().into_iter().enumerate() {
             let from = self.add(ExprKind::Field(read, at), field.kind.clone(), span);
-            let into = self.add(ExprKind::Field(own, at), field.kind, span);
-            out.push(types::StmtKind::Store(into, from));
+            if let Some(at) = names.iter().position(|name| *name == field.name) {
+                let into = self.add(ExprKind::Field(own, at), field.kind, span);
+                out.push(types::StmtKind::Store(into, from));
+            }
         }
         Ok(out)
     }

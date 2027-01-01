@@ -209,7 +209,7 @@ impl Loans<'_> {
                 place.whole_local().and_then(|local| now.remove(&local));
             }
         }
-        if !held.places.is_empty() || !held.copied.is_empty() {
+        if held.holds() {
             now.insert(local, held);
         }
     }

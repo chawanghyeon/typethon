@@ -225,6 +225,8 @@ pub struct Class {
     pub is_iterator: bool,
     pub is_function: bool,
     pub is_protocol: bool,
+    pub is_mixed: bool,
+    pub mixes: Vec<ClassId>,
     pub fits: Vec<ClassId>,
     pub borrows: bool,
     pub ends: Option<FuncId>,
@@ -440,19 +442,8 @@ impl Classes {
 
     pub fn protocol_fields(&self) -> Vec<(ClassId, usize)> {
         let ids = (0..self.0.len()).map(|at| ClassId(syntax::diagnostics::small(at)));
-        let protocols = ids.filter(|id| self[*id].is_protocol);
+        let protocols = ids.filter(|id| self.is_spread(*id));
         protocols.flat_map(|id| (0..self[id].fields.len()).map(move |at| (id, at))).collect()
-    }
-
-    pub fn is_below(&self, class: ClassId, base: ClassId) -> bool {
-        let mut at = Some(class);
-        while let Some(one) = at {
-            if one == base || self[one].fits.contains(&base) {
-                return true;
-            }
-            at = self[one].base;
-        }
-        false
     }
 
     fn holds(&self, of: &Type, wanted: &Type, seen: &mut Vec<ClassId>) -> bool {

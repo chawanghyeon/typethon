@@ -1,0 +1,4 @@
+api http://a/items/pen fetches http://a
+http://b/items/cup in 3 fetches 3
+ANN bob
+['api p/x', 'q/x in 1', 'GET r/x']

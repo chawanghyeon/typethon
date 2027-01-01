@@ -106,15 +106,13 @@ impl Binding<'_> {
 
     fn args_of(&self, world: &World, name: &Name, got: &Type) -> Vec<Type> {
         let wanted = world.class_named(self.unit, name);
-        let mut at = got.class();
-        while let Some(id) = at {
-            let info = &world.infos[large(id.0)];
-            if Some(info.decl) == wanted {
-                return info.args.clone();
-            }
-            at = world.classes[id].base;
-        }
-        Vec::new()
+        let above = got.class().map(|class| world.classes.lines_above(class)).unwrap_or_default();
+        let infos = above.into_iter().map(|id| &world.infos[large(id.0)]);
+        infos
+            .filter(|info| Some(info.decl) == wanted)
+            .map(|info| info.args.clone())
+            .next()
+            .unwrap_or_default()
     }
 
     fn inside(&mut self, world: &World, name: &Name, inside: AstId, got: &Type) {

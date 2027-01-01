@@ -1,4 +1,5 @@
 mod kind;
+mod lineage;
 mod part;
 mod typed;
 

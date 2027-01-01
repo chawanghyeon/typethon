@@ -14,6 +14,8 @@ pub(crate) struct ClassDecl<'a> {
     setters: Vec<usize>,
 }
 
+type Property<'a> = (ast::ExprId, &'a Name, (ExprId, types::FuncId));
+
 pub(crate) fn setter(name: &str) -> Name {
     format!("{name}=").into()
 }
@@ -49,7 +51,7 @@ impl<'a> ClassDecl<'a> {
     }
 }
 
-impl FnCx<'_, '_> {
+impl<'a> FnCx<'_, 'a> {
     pub(crate) fn made_first(&mut self, value: ExprId, out: &mut Vec<StmtKind>) -> ExprId {
         let (local, read) = self.kept(value);
         out.push(StmtKind::Set(local, value));
@@ -61,22 +63,36 @@ impl FnCx<'_, '_> {
         target: ast::ExprId,
         given: &Given,
     ) -> Checked<Option<Vec<StmtKind>>> {
-        let Ast::Attribute(of, name) = &self.exprs[target].kind else {
+        let Some((of, _, (own, func))) = self.property_set(target)? else {
             return Ok(None);
         };
-        let Some((own, func)) = self.setter(*of, name)? else {
-            return Ok(None);
-        };
+        let mut out = Vec::new();
+        let made = if self.runs(of) { self.made_first(given.made, &mut out) } else { given.made };
+        let given = Given { made, written: given.written, at: given.at };
+        out.push(self.sent_to_setter((own, func), target, &given)?);
+        Ok(Some(out))
+    }
+
+    fn sent_to_setter(
+        &mut self,
+        (own, func): (ExprId, types::FuncId),
+        target: ast::ExprId,
+        given: &Given,
+    ) -> Checked<StmtKind> {
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
         let [_, param] = params.as_slice() else {
             return Err(Failed);
         };
         let shown = self.world.text(self.scope.unit, target).into();
         let made = self.fits(&shown, &param.kind, given)?;
-        let mut out = Vec::new();
-        let made = if self.runs(*of) { self.made_first(made, &mut out) } else { made };
-        out.push(StmtKind::Expr(self.send(func, own, vec![made], self.exprs[target].span)?));
-        Ok(Some(out))
+        self.send(func, own, vec![made], self.exprs[target].span).map(StmtKind::Expr)
+    }
+
+    fn property_set(&mut self, target: ast::ExprId) -> Checked<Option<Property<'a>>> {
+        let Ast::Attribute(of, name) = &self.exprs[target].kind else {
+            return Ok(None);
+        };
+        Ok(self.setter(*of, name)?.map(|set| (*of, name, set)))
     }
 
     pub(crate) fn setter(
@@ -103,21 +119,16 @@ impl FnCx<'_, '_> {
         (to, op, by): (ast::ExprId, Binary, ast::ExprId),
         span: Span,
     ) -> Checked<Option<Vec<StmtKind>>> {
-        let Ast::Attribute(of, name) = &self.exprs[to].kind else {
+        let Some((_, name, (own, func))) = self.property_set(to)? else {
             return Ok(None);
         };
-        if self.setter(*of, name)?.is_none() {
-            return Ok(None);
-        }
-        if self.runs(*of) {
-            return self.unsupported("a property changed in place on a value that a call gives", span);
-        }
-        let read = self.expr(to)?;
-        let mut out = Vec::new();
+        let (local, own_read) = self.lent(own);
+        let mut out = vec![self.starts(local, own)];
+        let read = self.part_of(own_read, name, Vec::new(), self.exprs[to].span)?;
         let kept = self.made_first(read, &mut out);
         let made = self.updated(op, (kept, by), &mut out, span)?;
         let given = Given { made: made.unwrap_or(kept), written: by, at: None };
-        out.extend(self.set_property(to, &given)?.unwrap_or_default());
+        out.push(self.sent_to_setter((own_read, func), to, &given)?);
         Ok(Some(out))
     }
 }

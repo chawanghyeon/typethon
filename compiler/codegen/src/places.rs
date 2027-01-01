@@ -17,7 +17,7 @@ impl FuncOut<'_, '_> {
             let of = self.kind(&so_far);
             let is_pointer = matches!((step, &of), (Inside::Lent, Type::To(_)));
             let is_pointed = std::mem::replace(&mut opens, is_pointer);
-            if matches!(step, Inside::Open(_)) && self.is_protocol(&of) {
+            if matches!(step, Inside::Open(_)) && self.is_spread(&of) {
                 info = self.loaded(&at);
             }
             at = match step {
@@ -49,14 +49,14 @@ impl FuncOut<'_, '_> {
     }
 
     fn field(&mut self, (at, info): (&str, &str), (of, held): (&Type, &str), field: usize) -> String {
-        if self.is_protocol(of) {
+        if !info.is_empty() && self.is_spread(of) {
             return self.offset_of((at, info), of, field);
         }
         self.line(&format!("getelementptr {held}, ptr {at}, i32 0, i32 {field}"))
     }
 
-    fn is_protocol(&self, of: &Type) -> bool {
-        of.class().is_some_and(|class| self.out.kinds.classes[class].is_protocol)
+    fn is_spread(&self, of: &Type) -> bool {
+        of.class().is_some_and(|class| self.out.kinds.classes.is_spread(class))
     }
 
     fn offset_of(&mut self, (data, info): (&str, &str), of: &Type, field: usize) -> String {
@@ -229,8 +229,14 @@ impl FuncOut<'_, '_> {
         found
     }
 
-    pub(crate) fn is_class(&mut self, info: &str, class: ClassId) -> String {
-        self.line(&format!("call i1 @is_class(ptr {info}, ptr {})", self.out.kinds.info(class)))
+    pub(crate) fn is_class(&mut self, from: &str, class: ClassId) -> String {
+        let mut found = String::new();
+        for one in self.out.kinds.classes.tests_of(class) {
+            let info = self.out.kinds.info(one);
+            let is = self.line(&format!("call i1 @is_class(ptr {from}, ptr {info})"));
+            found = if found.is_empty() { is } else { self.line(&format!("or i1 {found}, {is}")) };
+        }
+        found
     }
 
     pub(crate) fn raised_class(&mut self, classes: &[ClassId]) -> String {

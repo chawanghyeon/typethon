@@ -1,0 +1,5 @@
+['box of 1 opened 0', "box of 'a' opened 0", 'box of 2 opened 0']
+[1, 1, 1]
+box of 1 box of 'a' False
+z/1 z/2 box of 'z' opened 2
+[Box(value=1, opened=0), Box(value='a', opened=0), Box(value=2, opened=0)]

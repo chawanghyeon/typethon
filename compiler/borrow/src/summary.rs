@@ -66,7 +66,9 @@ impl<'a> Summaries<'a> {
                     own.closes |= called.closes;
                     own.changes.extend(&called.changes);
                     own.late.extend(&called.late);
-                    own.lends.extend(&called.lends);
+                    own.lends.extend(
+                        called.lends.iter().filter(|_| called_id.is_some_and(|id| self.hands_out(id))),
+                    );
                     own.reads.extend(&called.reads);
                     let is_wide = |slot: &&Slot| !matches!(slot, Slot::Param(_));
                     let is_start = called_id == self.program.starts;
@@ -92,6 +94,11 @@ impl<'a> Summaries<'a> {
                 self.known.insert(id, own);
             }
         }
+    }
+
+    fn hands_out(&self, id: FuncId) -> bool {
+        let signature = &self.program.signatures[large(id.0)];
+        signature.yields || signature.lends || self.program.classes.borrows(&signature.result)
     }
 
     fn of_body(&self, body: &Body) -> Summary {

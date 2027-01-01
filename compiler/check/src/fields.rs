@@ -22,14 +22,8 @@ impl World<'_> {
     }
 
     pub(crate) fn order_home(&self, of: &Type) -> Option<ClassId> {
-        let mut at = of.class();
-        while let Some(class) = at {
-            if self.infos[large(class.0)].data.is_some_and(|data| data.orders) {
-                return Some(class);
-            }
-            at = self.classes[class].base;
-        }
-        None
+        let orders = |class: &ClassId| self.infos[large(class.0)].data.is_some_and(|data| data.orders);
+        self.classes.lines_above(of.class()?).into_iter().find(orders)
     }
 
     pub(crate) fn never_ordered(&self, of: &Type, how: &str) -> bool {

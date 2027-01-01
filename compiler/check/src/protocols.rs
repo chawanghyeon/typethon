@@ -63,8 +63,7 @@ impl World<'_> {
     }
 
     pub(crate) fn abstract_method(&self, id: ClassId) -> Option<Name> {
-        let mut at = Some(id);
-        while let Some(class) = at {
+        for class in self.classes.lines_above(id) {
             let home = &self.class_decls[self.infos[large(class.0)].decl];
             let exprs = &self.units[home.unit].module.exprs;
             for stmt in &home.decl.body {
@@ -77,7 +76,6 @@ impl World<'_> {
                     return Some(decl.name.clone());
                 }
             }
-            at = self.classes[class].base;
         }
         None
     }
@@ -110,11 +108,7 @@ impl World<'_> {
     }
 
     fn is_kind_of(&self, one: ClassId, above: ClassId) -> bool {
-        let mut at = Some(one);
-        while let Some(id) = at.filter(|id| *id != above) {
-            at = self.classes[id].base;
-        }
-        at.is_some()
+        self.classes.lines_above(one).contains(&above)
     }
 
     pub(crate) fn is_wholly(&self, one: &Type, wanted: &[Type]) -> bool {
@@ -131,7 +125,10 @@ impl World<'_> {
             ids.any(|id| self.classes.is_below(id, a) && self.classes.is_below(id, b))
         };
         self.fits(one, of)
-            || one.class().zip(of.class()).is_some_and(|pair| self.classes[pair.1].is_protocol && both(pair))
+            || one.class().zip(of.class()).is_some_and(|pair| {
+                let is_spread = |class| self.classes.is_spread(class);
+                (is_spread(pair.0) || is_spread(pair.1)) && both(pair)
+            })
     }
 
     pub(crate) fn is_shown(&self, class: ClassId) -> bool {

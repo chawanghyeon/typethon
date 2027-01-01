@@ -174,14 +174,12 @@ impl<'a> World<'a> {
 
     pub(crate) fn scope_of(&self, id: ClassId, home: usize) -> Scope {
         let own = Some(self.own_type(id));
-        let mut at = Some(id);
-        while let Some(class) = at {
+        for class in self.classes.lines_above(id) {
             let info = &self.infos[large(class.0)];
             if info.decl == home {
                 let vars = self.class_vars(home).into_iter().zip(info.args.iter().cloned()).collect();
                 return Scope { unit: self.class_decls[home].unit, vars, own };
             }
-            at = self.classes[class].base;
         }
         Scope { unit: self.class_decls[home].unit, vars: Vec::new(), own }
     }
@@ -244,32 +242,6 @@ impl<'a> World<'a> {
     pub(crate) fn class_above(&mut self, scope: &Scope, base: ast::ExprId) -> Option<ClassId> {
         self.class_decl(scope.unit, base)?;
         kinds::annotated(self, scope, base).ok()?.class()
-    }
-
-    fn shape_base(&mut self, id: ClassId, scope: &Scope, bases: &[ast::ExprId]) {
-        for base in bases {
-            if let Some(above) = self.class_above(scope, *base) {
-                if self.classes[id].base.is_some() {
-                    self.mixed_in(id, above);
-                    continue;
-                }
-                let above_info = &self.infos[large(above.0)];
-                let (rules, data) = (above_info.rules.clone(), above_info.data);
-                self.classes.0[large(id.0)].base = Some(above);
-                self.classes.0[large(id.0)].fields = self.classes[above].fields.clone();
-                let info = &mut self.infos[large(id.0)];
-                (info.rules, info.data) = (rules, data);
-            }
-        }
-    }
-
-    pub(crate) fn mixed_in(&mut self, id: ClassId, above: ClassId) {
-        let rules = self.infos[large(above.0)].rules.clone();
-        for (field, rule) in self.classes[above].fields.clone().into_iter().zip(rules) {
-            if !self.classes[id].fields.iter().any(|known| known.name == field.name) {
-                self.field(id, &field.name, field.kind, rule);
-            }
-        }
     }
 
     pub(crate) fn is_shared_value(&self, unit: usize, annotation: ast::ExprId) -> bool {

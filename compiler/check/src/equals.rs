@@ -16,13 +16,8 @@ impl World<'_> {
     }
 
     pub(crate) fn compares_with(&self, class: ClassId) -> Type {
-        let (mut top, mut at) = (class, self.classes[class].base);
-        while let Some(above) = at {
-            if self.is_comparable(above) {
-                top = above;
-            }
-            at = self.classes[above].base;
-        }
+        let above = self.classes.lines_above(class);
+        let top = above.into_iter().rfind(|one| self.is_comparable(*one)).unwrap_or(class);
         boxed(&self.own_type(top))
     }
 }

@@ -274,11 +274,11 @@ impl FnCx<'_, '_> {
         if !vars.is_empty() {
             let known = wanted.iter().flat_map(|wanted| wanted.members()).filter_map(Type::class);
             let known = known.map(|id| &self.world.infos[types::syntax::diagnostics::large(id.0)]);
-            args = known
-                .filter(|info| info.decl == decl)
-                .map(|info| info.args.clone())
-                .next()
-                .unwrap_or_default();
+            let known: Vec<Vec<Type>> =
+                known.filter(|info| info.decl == decl).map(|info| info.args.clone()).collect();
+            if let [only] = known.as_slice() {
+                args.clone_from(only);
+            }
             if args.is_empty() {
                 (args, made) = self.args_of_class(decl, call, span)?;
             }

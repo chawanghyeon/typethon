@@ -1,0 +1,7 @@
+key 'apple' | shop Missing('apple') True False | again 'apple'
+value pear True | shop Unknown('pear') False False | again pear
+system not you False True | shop Refused('not you') False True | ann
+system code 5 True False | failure 5 True False | outer code 5
+system code 6 True False | failure 6 True False | outer code 6
+other Failure code 7 | failure 7 False False | outer code 7
+other ShopError closed | shop ShopError('closed') False False | again closed

@@ -15,6 +15,10 @@ pub(crate) struct Held {
 }
 
 impl Held {
+    pub(crate) fn holds(&self) -> bool {
+        self.closes || [&self.places, &self.copied, &self.changed].into_iter().any(|one| !one.is_empty())
+    }
+
     pub(crate) fn add(&mut self, more: &Self) {
         for place in &more.places {
             if !self.places.contains(place) {

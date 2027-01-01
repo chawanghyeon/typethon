@@ -318,6 +318,7 @@ impl<'a> World<'a> {
         }
         self.reach_virtuals();
         self.check_bases();
+        self.told_other_fields();
         self.check_stored();
         self.declare_globals_together();
         self.told_unset();

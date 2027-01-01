@@ -315,14 +315,10 @@ impl FnCx<'_, '_> {
     }
 
     fn common_base(&self, one: &Type, other: &Type) -> Option<Type> {
-        let (mut at, other) = (one.class(), other.class()?);
-        while let Some(class) = at {
-            if self.world.classes.is_below(other, class) {
-                return Some(self.world.type_of(class));
-            }
-            at = self.world.classes[class].base;
-        }
-        None
+        let (classes, other) = (&self.world.classes, other.class()?);
+        let found =
+            classes.lines_above(one.class()?).into_iter().find(|class| classes.is_below(other, *class));
+        found.map(|class| self.world.type_of(class))
     }
 
     fn choice(

@@ -1,0 +1,7 @@
+error[invalid-syntax]: Unexpected indentation
+ --> field_of_two_bases.py:1:1
+  |
+1 |     def __init__(self) -> None:
+  | ^^^^
+
+1 error

@@ -81,6 +81,7 @@ run/classes/generic_bound_base.py
 run/classes/generic_class_features.py
 run/classes/generic_class_makers.py
 run/classes/generic_classes.py
+run/classes/generic_copies_in_a_union.py
 run/classes/generic_dataclass_defaults.py
 run/classes/generic_fits_protocol.py
 run/classes/generic_inheritance.py
@@ -125,6 +126,8 @@ run/classes/method_named_setdefault.py
 run/classes/method_second_name.py
 run/classes/methods.py
 run/classes/methods_named_like_dict_views.py
+run/classes/mixin_before_built_base.py
+run/classes/multiple_bases.py
 run/classes/mutable_mapping_base.py
 run/classes/mutable_mapping_of_lists.py
 run/classes/named_tuple_methods.py
@@ -145,6 +148,7 @@ run/classes/polymorphism.py
 run/classes/polymorphism_structures.py
 run/classes/post_init_of_second_base.py
 run/classes/print_objects.py
+run/classes/property_augmented.py
 run/classes/property_gives_a_function.py
 run/classes/property_named_like_field.py
 run/classes/property_names.py
@@ -478,6 +482,7 @@ run/exceptions/exception_objects.py
 run/exceptions/exception_parameter.py
 run/exceptions/exception_parameter_kept.py
 run/exceptions/exception_values.py
+run/exceptions/exceptions_of_two_kinds.py
 run/exceptions/exit_and_quit.py
 run/exceptions/exit_subclasses.py
 run/exceptions/exit_with_a_number.py
@@ -556,6 +561,7 @@ run/functions/async_shared_methods.py
 run/functions/async_shared_objects.py
 run/functions/async_stop_iteration_leaves.py
 run/functions/async_task_handles_kept.py
+run/functions/async_task_without_optional.py
 run/functions/async_tasks.py
 run/functions/async_timeout.py
 run/functions/async_timeout_object.py
@@ -671,6 +677,7 @@ run/functions/task_group_in_timeout.py
 run/functions/task_in_dataclass.py
 run/functions/task_in_field.py
 run/functions/task_results.py
+run/functions/task_results_end.py
 run/functions/text_read_in_place_ended.py
 run/functions/timeout_kept_in_a_name.py
 run/functions/tuple_into_outer_variables.py

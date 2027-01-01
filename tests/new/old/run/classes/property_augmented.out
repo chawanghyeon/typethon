@@ -1,0 +1,20 @@
+read ann
+write ann 5
+read ann
+amount 2
+write ann 3
+read ann
+write ann 7
+read ann
+write ann 14
+15 anne
+read x
+write x 1
+index 1
+read z
+amount 7
+write z 7
+amount 8
+index 0
+write y 8
+1 [8, 7] ['y', 'zz']
