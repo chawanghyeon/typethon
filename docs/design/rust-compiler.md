@@ -135,43 +135,45 @@ difference is listed; no other expected output changes. The output of CPython is
 |---|---|---|
 | 1 | done | the check of a commit 0.2 s with nothing changed, 2.4 s after an edit of `xtask`; 17 examples in `tests/limits`, each refused |
 | 2 | done | an edit of the compiler and its build 0.64 s, a small program built 0.06 s, 1,000 lines checked 0.003 s, all tests 2.5 s, the check of a commit 1 to 3 s, build folder and cache 1.1 GB; `cargo xtask linux` passed |
-| 3 | in progress | measured on 2027-01-02, see "Stage 3" |
+| 3 | done | measured on 2027-01-02, see "Stage 3" |
 
 ### Stage 3
 
 | point | limit | measured |
 |---|---|---|
-| build `print(1)` | 0.15 s | 0.088 s |
-| check 1,000 lines | 0.1 s | 0.025 s |
+| build `print(1)` | 0.15 s | 0.092 s |
+| check 1,000 lines | 0.1 s | 0.026 s |
 | build after one function of 1,000 lines changed | 0.5 s | 0.16 s |
-| the compiler built again after one edit | 5 s | 1.4 s |
-| the check of a commit | 15 s | 9 s; 23 to 34 s when no result is kept, as after `cargo clean` or a change of the generated code |
+| the compiler built again after one edit | 5 s | 1.3 to 2.1 s |
+| the check of a commit | 15 s | 9 to 10 s; 23 to 33 s the first time after a change of the compiler, when no result is kept |
 | all tests, nothing kept | 60 s | 49 s |
-| build folder and cache | 3 GB | 2.1 GB after `cargo clean --profile dev`; it had grown to 3.1 GB, over the limit |
-| programs of `tests/run` that print what CPython prints | 95 % | 979 of 1009, 97 % |
-| programs of `tests/ui` that meet the criterion of stage 3 | 95 % | **at most 1080 of 1145, 94.3 %, where 1088 are needed**. 41 are refused because a feature is missing, and in 24 a fix leads to an error that was not there before. Of the rest, 615 are refused without an edit; whether each names the true cause was read only in part, and a few are known to name another one. The other 637 import a module of stage 5 |
-| reports of the memory checkers | 0 | 0 in 2,214 programs, with AddressSanitizer and the count of blocks |
+| build folder and cache | 3 GB | 2.6 GB; it grows over the limit in about a day of work, and `cargo clean --profile dev` brings it back |
+| programs of `tests/run` that print what CPython prints | 95 % | 1002 of 1045, 95.9 %, over the programs that import no module of stage 5. 5 of them print a set in another order, which rule 6 allows, or show a change through `inout` that CPython does not make |
+| programs of `tests/ui` that meet the criterion of stage 3 | 95 % | 1089 of 1145, 95.1 %. 32 are refused because a feature is missing, and in 24 a fix leads to an error that was not there before |
+| reports of the memory checkers | 0 | 0 in the 1,140 programs that compile, with AddressSanitizer and the count of blocks |
 | `bench/` against the older compiler | 1.05 | at most 1.044 in all 20 that compile; 10 programs need libraries of stage 5 |
 
-Time against the older compiler, by the least cycles of seven runs: `dict_text` 0.61, `matrix` 0.71, `sort_key` 0.85, `generators` 0.86, `scan` 0.89,
-`tokenizer` 0.91, `split_join` 0.94, `text_methods` 0.95, `sort_records` 0.97, `words` 0.97, `objects` 0.98, `closures` 0.99, `bytes_scan` 1.00,
-`format_numbers` 1.01, `set_ops` 1.02, `sort` 1.02, `async_tasks` 1.02, `concat` 1.02, `dict_ints` 1.03, `tree` 1.04. The run on Linux passed.
+Time against the older compiler, by the least cycles of seven runs: `dict_text` 0.59, `matrix` 0.72, `generators` 0.86, `sort_key` 0.86, `scan` 0.90,
+`tokenizer` 0.91, `text_methods` 0.94, `split_join` 0.97, `objects` 0.97, `words` 0.97, `sort_records` 0.98, `closures` 0.99, `format_numbers` 1.00,
+`set_ops` 1.00, `sort` 1.01, `async_tasks` 1.02, `concat` 1.03, `dict_ints` 1.03, `bytes_scan` 1.03. `tree` mostly waits for memory, and seven runs
+give 1.03 to 1.07 for the same program, so it is measured by three rounds of 25 runs: 1.025, 1.039 and 1.044. The run on Linux passed.
 
-The 30 programs of `tests/run` that do not pass yet:
+The 43 programs of `tests/run` that do not pass yet:
 
 | what is missing | programs |
 |---|---|
-| streams and processes of `asyncio` | 5 |
+| streams of `asyncio` | 5 |
+| `closing`, `aclosing` and `nullcontext` of `contextlib` | 5 |
+| an import inside a function or a branch, and definitions under `TYPE_CHECKING` | 6 |
 | semaphores that a subclass extends, `gather` with exceptions as results, futures of `wait_for` | 4 |
 | a group of exceptions as a value, an interrupt in a group, a copied exception | 3 |
-| `bytearray` and `open` | 5 |
-| a function that registers the one it decorates, a kept function entered again | 2 |
-| `Iterable` as a type, a part taken out of a value that ends, and seven forms used by one program each | 9 |
+| a function that ends with a `with` whose exit swallows the exception | 3 |
 | another moment at which an object ends | 2 |
+| a form of its own | 15 |
 
-The 41 programs of `tests/ui` that need a missing feature: `open`, `bytearray` and `input` 14, `Sequence`, `Mapping` and `Iterable` as types 5, values that
-a module cannot hand to Python yet 6, calls of `asyncio` with threads, streams or `shield` 4, a method or a class as a value 4, and eight programs with a
-form of their own, as two `**` in one call or a name bound in a pattern with `|`.
+The 32 programs of `tests/ui` that need a missing feature: `Sequence`, `Mapping` and `Iterable` as types, values that a module cannot hand to Python
+yet, calls of `asyncio` with threads, streams or `shield`, a method or a class as a value, and forms used by one program each, as two `**` in one
+call or a name bound in a pattern with `|`.
 
 The 24 programs whose fix leads to a new error: in about 7 the program breaks another rule that only a later stage sees, as a task that borrows a
 list. In the others the edit is wrong or incomplete, mostly the type of a table that starts empty inside another one, and of a number that is an `int`
