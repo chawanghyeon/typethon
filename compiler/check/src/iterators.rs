@@ -1,6 +1,6 @@
-use types::syntax::diagnostics::Span;
+use types::syntax::diagnostics::{Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, StmtKind as AstStmt};
-use types::{ExprId, ExprKind, FuncId, Handler, Stmt, StmtKind, Type};
+use types::{ExprId, ExprKind, FuncId, Handler, Hold, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::given::given_by;
@@ -86,6 +86,12 @@ impl FnCx<'_, '_> {
         Ok(Source::new(before, test, Gives::One(item)))
     }
 
+    fn ends_first(&self, item: LocalId) -> Option<StmtKind> {
+        let held = &self.locals[large(item.0)];
+        let is_own = held.hold == Hold::Own && !self.world.classes.is_shared(&held.kind);
+        is_own.then_some(StmtKind::Delete(item))
+    }
+
     pub(crate) fn until_raised(
         &mut self,
         given: ExprId,
@@ -100,8 +106,42 @@ impl FnCx<'_, '_> {
         let one = |kind| vec![Stmt { kind, span }];
         let handler = Handler { classes: vec![class], caught, body: one(StmtKind::Set(more, no)) };
         let tried = StmtKind::Try(one(StmtKind::Set(item, given)), vec![handler], Vec::new());
-        let test = self.blocked(vec![StmtKind::Set(more, yes), tried], more_read, span);
+        let steps = self.ends_first(item).into_iter().chain([StmtKind::Set(more, yes), tried]).collect();
+        let test = self.blocked(steps, more_read, span);
         Ok((test, item_read))
+    }
+
+    pub(crate) fn unsifted(&mut self, items: ast::ExprId) -> Checked<Source> {
+        let span = self.exprs[items].span;
+        let mut source = self.source(items)?;
+        let Some((mut binds, test)) = source.keeps.take() else {
+            return Ok(source);
+        };
+        let gives = source.taken();
+        let item = self.joined_up(gives, span);
+        let (local, read) = self.item_held(item);
+        let is_every = matches!(self.tree[test].kind, ExprKind::Literal(Literal::Bool(true)));
+        let starts = self.starts(local, item);
+        source.test = if is_every {
+            binds.extend(self.ends_first(local));
+            binds.push(starts);
+            let then = self.blocked(binds, test, span);
+            self.add(ExprKind::And(source.test, then), Type::Bool, span)
+        } else {
+            let ((found, is_found), no, yes) = self.flag(span);
+            let all = |kinds: Vec<StmtKind>| kinds.into_iter().map(|kind| Stmt { kind, span }).collect();
+            let keeps = all(vec![starts, StmtKind::Set(found, yes), StmtKind::Break]);
+            binds.push(StmtKind::If(test, keeps, Vec::new()));
+            let seeks = StmtKind::While(source.test, all(binds), Vec::new());
+            let steps = self.ends_first(local).into_iter().chain([StmtKind::Set(found, no), seeks]).collect();
+            self.blocked(steps, is_found, span)
+        };
+        source.gives = Gives::One(read);
+        Ok(source)
+    }
+
+    pub(crate) fn item_held(&mut self, item: ExprId) -> (LocalId, ExprId) {
+        if self.is_lent_place(item) { self.lent(item) } else { self.kept(item) }
     }
 
     pub(crate) fn expressed(&mut self, made: ast::ExprId, over: &[ast::Over], span: Span) -> Checked<Source> {

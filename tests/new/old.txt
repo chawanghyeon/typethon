@@ -110,6 +110,7 @@ run/classes/iter_method.py
 run/classes/iter_returns_field.py
 run/classes/iter_unannotated_field.py
 run/classes/iterator_base.py
+run/classes/iterator_inheritance.py
 run/classes/iterator_objects.py
 run/classes/iterator_receivers.py
 run/classes/list_of_open_class.py
@@ -286,6 +287,7 @@ run/collections/list_slices.py
 run/collections/list_tools.py
 run/collections/lookup_key_calls.py
 run/collections/map_filter.py
+run/collections/map_filter_leaves.py
 run/collections/membership.py
 run/collections/min_max_default.py
 run/collections/module_table_filled_later.py
@@ -590,6 +592,7 @@ run/functions/generator_cleanup_flags.py
 run/functions/generator_results.py
 run/functions/generator_results_nested.py
 run/functions/generators.py
+run/functions/generators_in_pairs.py
 run/functions/generic_bounds.py
 run/functions/generic_callables.py
 run/functions/generic_generator_arguments.py

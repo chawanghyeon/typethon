@@ -1,0 +1,44 @@
+a
+b
+c
+A
+B
+
+C
+['a', 'b', 'c']
+[1, 1, 1]
+5 ['a', ' b', ' c']
+a,b,c
+x1x1
+x2x2
+y1y1
+y2y2
+0 a
+1 b
+2 
+3 c
+0 a 1
+1 x1
+2 x2
+[(0, 'a'), (1, 'b'), (2, ''), (3, 'c')]
+shout a
+shout b
+{6: 'B'}
+a c
+b d
+give 0
+one 0
+give 1
+two 2
+shout a
+A one
+shout b
+B two
+shout c
+shout one
+shout two
+{'one': 'ONE', 'two': 'TWO'}
+[('one', 3), ('two', 3)]
+give 0
+give 1
+['two']

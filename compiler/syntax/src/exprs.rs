@@ -94,7 +94,9 @@ impl Reader<'_> {
     fn lambda(&mut self, e: &py::ExprLambda) -> ExprKind {
         let params = e.parameters.as_ref().map_or_else(Vec::new, |p| self.params(p));
         let span = self.span(&*e.body);
+        self.nesting.hidden += 1;
         let value = self.expr(&e.body);
+        self.nesting.hidden -= 1;
         ExprKind::Lambda(Box::new(Function {
             name: Name::from("<lambda>"),
             signature_end: span.at_start(),
@@ -130,17 +132,17 @@ impl Reader<'_> {
         made: (&py::Expr, Option<&py::Expr>),
         over: &[py::Comprehension],
     ) -> ExprKind {
-        let over = over
-            .iter()
-            .map(|c| Over {
-                target: self.expr(&c.target),
-                items: self.expr(&c.iter),
-                tests: self.exprs(&c.ifs),
-                is_async: c.is_async,
-            })
-            .collect();
+        let before = self.nesting.hidden;
+        let mut loops = Vec::new();
+        for one in over {
+            let (target, items) = (self.expr(&one.target), self.expr(&one.iter));
+            self.nesting.hidden = before + 1;
+            loops.push(Over { target, items, tests: self.exprs(&one.ifs), is_async: one.is_async });
+        }
         let value = made.1.map(|v| self.expr(v));
-        ExprKind::Many { how, made: self.expr(made.0), value, over }
+        let made = self.expr(made.0);
+        self.nesting.hidden = before;
+        ExprKind::Many { how, made, value, over: loops }
     }
 
     fn pieces(&mut self, value: &py::FStringValue) -> Vec<Piece> {
@@ -241,7 +243,9 @@ impl Reader<'_> {
         let callee = self.expr(&e.func);
         let args = self.exprs(&e.arguments.args);
         let keywords = self.keywords(&e.arguments.keywords);
-        Call { callee, args, keywords }
+        let call = Call { callee, args, keywords };
+        self.hoists(&call, self.span(e));
+        call
     }
 }
 

@@ -17,6 +17,8 @@ pub(crate) struct Nesting {
     pub(crate) outer: Option<Name>,
     pub(crate) found: Vec<Outer>,
     pub(crate) lifted: Vec<Stmt>,
+    pub(crate) hoisted: Vec<Stmt>,
+    pub(crate) hidden: usize,
     pub(crate) bodies: Vec<Range<usize>>,
     pub(crate) reads: BTreeMap<u32, Range<usize>>,
 }

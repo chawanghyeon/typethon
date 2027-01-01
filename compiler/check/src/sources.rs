@@ -176,14 +176,6 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn unsifted(&mut self, items: ast::ExprId) -> Checked<Source> {
-        let source = self.source(items)?;
-        if source.keeps.is_some() {
-            return self.unsupported("a `filter` beside other values", self.exprs[items].span);
-        }
-        Ok(source)
-    }
-
     pub(crate) fn reads_here(&self, id: ast::ExprId) -> bool {
         let is_view = match &self.exprs[id].kind {
             Ast::Call(call) => matches!(&self.exprs[call.callee].kind,

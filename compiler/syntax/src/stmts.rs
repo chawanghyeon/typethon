@@ -12,11 +12,14 @@ use crate::tree::{
 impl Reader<'_> {
     pub(crate) fn block(&mut self, body: &[py::Stmt]) -> Vec<Stmt> {
         let mut out = Vec::new();
+        let before = std::mem::take(&mut self.nesting.hoisted);
         for stmt in body {
             let made = self.stmt(stmt);
+            out.append(&mut self.nesting.hoisted);
             out.extend(self.generated(&made));
             self.lifted(made, &mut out);
         }
+        self.nesting.hoisted = before;
         out
     }
 

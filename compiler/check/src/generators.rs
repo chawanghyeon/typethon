@@ -418,15 +418,20 @@ impl<'a> FnCx<'_, 'a> {
             return self.miscounted("filter", call.args.len(), span);
         };
         let mut source = self.source(items)?;
-        if source.keeps.is_some() {
-            return self.unsupported("`filter` of a `filter`", span);
-        }
+        let before = source.keeps.take();
         let gives = source.taken();
         let item = self.joined_up(gives, span);
-        let (local, read) = self.lent(item);
+        let (local, read) = self.item_held(item);
         let test = if self.is_none(func) { read } else { self.applied(func, read, &mut source, span)? };
         let test = self.truth(test)?;
-        source.keeps = Some((vec![self.starts(local, item)], test));
+        let starts = vec![self.starts(local, item)];
+        source.keeps = Some(match before {
+            None => (starts, test),
+            Some((first, kept)) => {
+                let test = self.blocked(starts, test, span);
+                (first, self.add(ExprKind::And(kept, test), Type::Bool, span))
+            }
+        });
         let some = self.of(read).without(|one| *one == Type::None);
         let read = if self.is_none(func) { self.seen_as(read, some) } else { read };
         source.gives = Gives::One(read);

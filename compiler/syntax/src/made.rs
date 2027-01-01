@@ -14,18 +14,32 @@ impl Reader<'_> {
             StmtKind::Annotated { value: Some(value), .. } => *value,
             _ => return None,
         };
-        let span = self.exprs[value].span;
         let is_reader = match &self.exprs[value].kind {
             ExprKind::Many { how: Many::Each, .. } => true,
             ExprKind::Call(call) => self.is_reader(call),
             _ => false,
         };
-        if !is_reader || !self.is_inside {
-            return None;
+        (is_reader && self.is_inside).then(|| self.as_generator(value, stmt.span))
+    }
+
+    pub(crate) fn hoists(&mut self, call: &Call, whole: Span) {
+        if !self.is_inside || self.nesting.hidden > 0 || !self.is_reader(call) {
+            return;
         }
+        for arg in &call.args {
+            if matches!(&self.exprs[*arg].kind, ExprKind::Many { how: Many::Each, over, .. } if over.len() > 1)
+            {
+                let made = self.as_generator(*arg, whole);
+                self.nesting.hoisted.push(made);
+            }
+        }
+    }
+
+    fn as_generator(&mut self, value: ExprId, whole: Span) -> Stmt {
+        let span = self.exprs[value].span;
         let name = Name::from(format!("<genexpr>{}", span.start));
         let callee = self.exprs.add(ExprKind::Name(name.clone()), span);
-        let outer = self.named_inside(span, stmt.span);
+        let outer = self.named_inside(span, whole);
         let made = self.exprs.swap(value, ExprKind::Ellipsis);
         let mut given = Vec::new();
         let (made, over) = match made {
@@ -60,7 +74,7 @@ impl Reader<'_> {
             vars: Vec::new(),
             is_async: false,
         };
-        Some(Stmt { kind: StmtKind::Function(decl), span })
+        Stmt { kind: StmtKind::Function(decl), span }
     }
 
     fn named_inside(&self, span: Span, whole: Span) -> Vec<Name> {
