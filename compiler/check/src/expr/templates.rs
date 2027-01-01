@@ -58,7 +58,7 @@ fn cut(inside: &str) -> (&str, Option<char>, &str) {
 }
 
 impl FnCx<'_, '_> {
-    pub(super) fn literal_text(&self, id: ast::ExprId) -> Option<String> {
+    pub(crate) fn literal_text(&self, id: ast::ExprId) -> Option<String> {
         match &self.exprs[id].kind {
             Ast::Literal(Literal::Str(text)) => Some(text.to_string()),
             _ => None,

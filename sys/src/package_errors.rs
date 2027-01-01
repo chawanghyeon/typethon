@@ -34,6 +34,16 @@ unsafe extern "C" fn tt_py_error_class(state: &mut State, error: Object, at: i64
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_error_linked(_: *mut State, error: Object, is_cause: bool) -> Object {
+    unsafe { if is_cause { py::PyException_GetCause(error) } else { py::PyException_GetContext(error) } }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_error_hides(_: *mut State, error: Object) -> bool {
+    unsafe { py::PyObject_IsTrue(attribute(error, "__suppress_context__").0) == 1 }
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn tt_py_is_group(_: *mut State, error: Object) -> bool {
     unsafe {
         let builtins = Owned(py::PyImport_ImportModule(c"builtins".as_ptr()));

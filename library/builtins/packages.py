@@ -279,7 +279,25 @@ def error_named(name: str) -> BaseException | None:
             return None
 
 
+def py_error_linked(of: int, is_cause: bool) -> int: ...
+
+
+def py_error_hides(of: int) -> bool: ...
+
+
 def error_from(origin: int) -> BaseException:
+    error = error_read(origin)
+    cause = py_error_linked(origin, True)
+    if cause != 0:
+        error.__cause__ = error_from(cause)
+    context = py_error_linked(origin, False)
+    if context != 0:
+        error.__context__ = error_from(context)
+    error.__suppress_context__ = py_error_hides(origin)
+    return error
+
+
+def error_read(origin: int) -> BaseException:
     kind = py_error_kind(origin)
     if py_is_group(origin):
         return group_read(PackageObject(origin))
@@ -291,7 +309,8 @@ def error_from(origin: int) -> BaseException:
         at += 1
         error = error_named(py_error_class(origin, at))
     error._BaseException__text = py_error_text(origin, False)
-    error._BaseException__quoted = py_error_text(origin, True)
+    quoted = py_error_text(origin, True)
+    error._BaseException__quoted = None if quoted == f"({error._BaseException__text!r},)" else quoted
     error._BaseException__origin = Origin(origin, py_class_name(origin))
     return error
 

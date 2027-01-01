@@ -6,7 +6,7 @@ use crate::context::FnCx;
 use crate::stmt::stores::Given;
 use crate::{Checked, Failed};
 
-const NOTES: &str = "__notes__";
+pub(crate) const NOTES: &str = "__notes__";
 
 impl FnCx<'_, '_> {
     pub(crate) fn by_name(&mut self, how: &str, call: &ast::Call, span: Span) -> Checked<Option<ExprId>> {

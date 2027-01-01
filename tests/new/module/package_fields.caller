@@ -1,0 +1,13 @@
+import contextlib
+import io
+import sys
+
+sys.path.append("tests/packages")
+with contextlib.redirect_stdout(io.StringIO()):
+    import tinypkg
+
+version = tinypkg.VERSION
+import package_fields
+
+package_fields.main()
+tinypkg.VERSION = version

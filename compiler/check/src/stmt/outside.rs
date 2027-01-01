@@ -3,6 +3,7 @@ use types::syntax::{self as ast, Binary, ExprKind as Ast, Name};
 use types::{ExprId, ExprKind, Handler, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::expr::named::NOTES;
 use crate::{Checked, Failed};
 use declare::kind::narrow::Narrowed;
 use declare::name::names::functions;
@@ -16,11 +17,12 @@ enum Spot {
 
 type Place = (ExprId, Spot);
 
-const PYTHONS_OWN: [&str; 21] = [
+const PYTHONS_OWN: [&str; 23] = [
     "abs",
     "all",
     "any",
     "callable",
+    "delattr",
     "dict",
     "divmod",
     "frozenset",
@@ -32,6 +34,7 @@ const PYTHONS_OWN: [&str; 21] = [
     "next",
     "pow",
     "reversed",
+    "setattr",
     "round",
     "set",
     "sorted",
@@ -142,8 +145,7 @@ impl<'a> FnCx<'_, 'a> {
         span: Span,
     ) -> Checked<Option<ExprId>> {
         let is_asked = matches!(&**name, "getattr" | "hasattr" | "isinstance");
-        if !is_asked && !PYTHONS_OWN.contains(&&**name) || !call.args.iter().any(|arg| self.is_outside(*arg))
-        {
+        if !is_asked && !PYTHONS_OWN.contains(&&**name) || !self.asks_outside(name, call) {
             return Ok(None);
         }
         if !is_asked {
@@ -165,6 +167,23 @@ impl<'a> FnCx<'_, 'a> {
             args.push(self.class_or_given(*id)?);
         }
         self.library(helper, args, span).map(Some)
+    }
+
+    fn asks_outside(&mut self, name: &Name, call: &ast::Call) -> bool {
+        call.args.iter().any(|arg| self.is_outside(*arg)) || self.asks_error(name, call)
+    }
+
+    fn asks_error(&mut self, name: &Name, call: &ast::Call) -> bool {
+        let (of, field) = match (&**name, call.args.as_slice()) {
+            ("getattr", [of, field, _]) | ("hasattr", [of, field]) => (*of, *field),
+            _ => return false,
+        };
+        let is_known = self.literal_text(field).is_some_and(|field| field == NOTES);
+        if is_known || self.world.input.is_program || self.exprs[of].name().is_none() {
+            return false;
+        }
+        let of = self.quiet_type(of);
+        self.is_error(&of).unwrap_or(false)
     }
 
     pub(crate) fn pythons_own(&mut self, name: &str, span: Span) -> Checked<ExprId> {

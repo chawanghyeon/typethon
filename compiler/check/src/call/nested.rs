@@ -180,12 +180,35 @@ impl<'a> FnCx<'_, 'a> {
         reached
     }
 
+    fn only_wraps(&mut self, decl: &Function) -> Checked<bool> {
+        let exprs = self.exprs;
+        let [only] = decl.decorators[..] else {
+            return Ok(decl.decorators.is_empty());
+        };
+        let Ast::Call(call) = &exprs[only].kind else {
+            return Ok(false);
+        };
+        let root = ast::root_name(exprs, call.callee);
+        let is_known =
+            root.is_some_and(|root| !self.names.contains_key(root) && self.nested_named(root).is_none());
+        let [of] = call.args[..] else {
+            return Ok(false);
+        };
+        if !is_known
+            || !declare::func::funcs::has(exprs, &[call.callee], "wraps")
+            || exprs[of].name().is_none()
+        {
+            return Ok(false);
+        }
+        self.expr(of).map(|_| true)
+    }
+
     pub(super) fn nested_function(
         &mut self,
         nested: &Nested<'a>,
         given: Option<&FuncType>,
     ) -> Checked<FuncId> {
-        if !nested.decl.decorators.is_empty() {
+        if !self.only_wraps(nested.decl)? {
             return self.unsupported("this kind of function inside a function", nested.span);
         }
         let captures = self.captures(nested)?;

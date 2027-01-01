@@ -1,0 +1,11 @@
+too much 7 Box(8) too much [7]! too much [7]? CodedError too much
+seven ('too much',) CodedError('too much')
+('own went wrong', 3) TinyError False False
+None IndexTiny True False
+7 -1 -1
+IndexTiny: no such axis
+Mine from here from here no code
+CodedError too much too much 7
+lost tuple index out of range
+None IndexTiny True False
+1.2

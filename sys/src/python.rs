@@ -154,6 +154,7 @@ unsafe extern "C" {
     pub(crate) fn PyException_SetCause(of: Object, cause: Object);
     pub(crate) fn PyCallable_Check(of: Object) -> c_int;
     pub(crate) fn PyException_SetContext(of: Object, context: Object);
+    pub(crate) fn PyException_GetCause(of: Object) -> Object;
     pub(crate) fn PyException_GetContext(of: Object) -> Object;
     pub(crate) fn PyObject_IsInstance(of: Object, class: Object) -> c_int;
     pub(crate) fn PyNumber_Negative(of: Object) -> Object;
