@@ -81,8 +81,12 @@ class Link:
         core = raw_at(self.core, 0)
         core.holders -= 1
         if core.holders == 0:
-            raw_drop(self.core, 0)
-            raw_free(self.core)
+            unlinked(self.core)
+
+
+def unlinked(core: Raw[Core]) -> None:
+    raw_drop(core, 0)
+    raw_free(core)
 
 
 class Core:
@@ -93,6 +97,8 @@ class Core:
         self.state: int = WAITING
         self.left: int = 0
         self.requests: int = 0
+        self.place: int = 0
+        self.is_full: bool = False
         self.is_started: bool = False
         self.is_asked: bool = False
         self.throws: bool = False
@@ -106,50 +112,49 @@ class Core:
 
 
 class Work[T](Job):
-    def __init__(self, frame: own[Generator[None, None, T]], answer: Raw[T], is_full: Raw[int]) -> None:
+    def __init__(self, frame: own[Generator[None, None, T]], answer: Raw[T], core: Raw[Core]) -> None:
         self.frame: Generator[None, None, T] = frame
         self.answer: Raw[T] = answer
-        self.is_full: Raw[int] = is_full
+        self.core: Raw[Core] = core
 
     def __del__(self: inout[Self]) -> None:
-        if raw_at(self.is_full, 0) == 1:
+        if raw_at(self.core, 0).is_full:
             raw_drop(self.answer, 0)
         raw_free(self.answer)
-        raw_free(self.is_full)
 
     def step(self: inout[Self]) -> bool:
         if self.frame.step():
             return False
         raw_put(self.answer, 0, self.frame.answer())
-        raw_put(self.is_full, 0, 1)
+        raw_at(self.core, 0).is_full = True
         return True
 
 
 class Collect[T](Job):
-    def __init__(self, make: own[Callable[[], T]], answer: Raw[T], is_full: Raw[int]) -> None:
+    def __init__(self, make: own[Callable[[], T]], answer: Raw[T], core: Raw[Core]) -> None:
         self.make: Callable[[], T] = make
         self.answer: Raw[T] = answer
-        self.is_full: Raw[int] = is_full
+        self.core: Raw[Core] = core
 
     def __del__(self: inout[Self]) -> None:
-        if raw_at(self.is_full, 0) == 1:
+        if raw_at(self.core, 0).is_full:
             raw_drop(self.answer, 0)
         raw_free(self.answer)
-        raw_free(self.is_full)
 
     def step(self: inout[Self]) -> bool:
         raw_put(self.answer, 0, self.make())
-        raw_put(self.is_full, 0, 1)
+        raw_at(self.core, 0).is_full = True
         return True
 
 
 class Loop:
     def __init__(self) -> None:
         self.is_running: bool = False
+        self.throws: bool = False
         self.count: int = 0
         self.current: Link | None = None
         self.ready: list[tuple[int, Link, Link]] = []
-        self.live: dict[int, Link] = {}
+        self.live: list[Link] = []
         self.timers: list[tuple[float, int, Link]] = []
 
 
@@ -158,14 +163,13 @@ LOOP: Loop = Loop()
 
 @handle
 class Task[T]:
-    def __init__(self, link: Link, answer: Raw[T], is_full: Raw[int]) -> None:
+    def __init__(self, link: Link, answer: Raw[T]) -> None:
         self.link: Link = link
         self.answer: Raw[T] = answer
-        self.is_full: Raw[int] = is_full
 
     @inner
     def __share__(self) -> Task[T]:
-        return Task(self.link, self.answer, self.is_full)
+        return Task(self.link, self.answer)
 
     @inner
     @staticmethod
@@ -206,11 +210,11 @@ class Task[T]:
 
     def result(self) -> T:
         settled(self.link)
-        if raw_at(self.is_full, 0) == 1 and raw_shares(self.answer):
+        if raw_at(self.link.core, 0).is_full and raw_shares(self.answer):
             return raw_copy(raw_at(self.answer, 0))
-        if raw_at(self.is_full, 0) == 0:
+        if not raw_at(self.link.core, 0).is_full:
             raise RuntimeError("the result of this task was taken before")
-        raw_put(self.is_full, 0, 0)
+        raw_at(self.link.core, 0).is_full = False
         return raw_take(self.answer, 0)
 
     def exception(self) -> BaseException | None:
@@ -265,6 +269,18 @@ def listen(link: Link, waiter: Link) -> None:
         tell(link, waiter)
 
 
+def left_alone(place: int) -> None:
+    global LOOP
+    last = LOOP.live.pop()
+    if place < len(LOOP.live):
+        raw_at(last.core, 0).place = place
+        LOOP.live[place] = last
+
+
+def living() -> list[Link]:
+    return sorted(LOOP.live, key=lambda link: raw_at(link.core, 0).number)
+
+
 def settle(link: Link, state: int) -> None:
     global LOOP
     core = raw_at(link.core, 0)
@@ -272,7 +288,7 @@ def settle(link: Link, state: int) -> None:
         return
     core.state = state
     if core.kind == TASK:
-        LOOP.live.pop(core.number, link)
+        left_alone(core.place)
     told, core.told = core.told, []
     for waiter in told:
         tell(link, waiter)
@@ -295,6 +311,9 @@ def wait_on(link: Link) -> None:
 
 def woken() -> None:
     global LOOP
+    if not LOOP.throws:
+        return
+    LOOP.throws = False
     current = LOOP.current
     if current is not None:
         core = raw_at(current.core, 0)
@@ -418,6 +437,7 @@ def stepped(link: Link) -> None:
         return settle(link, CANCELLED)
     core.is_started = True
     LOOP.current = link
+    LOOP.throws = core.throws
     state = WAITING
     try:
         if job.step():
@@ -491,13 +511,15 @@ def turn(is_waiting: bool) -> None:
         link = next_timer(LOOP.timers)
         soon(FIRE, link, link)
     ready, LOOP.ready = LOOP.ready, []
-    for what, link, source in ready:
+    LOOP.ready.reserve(len(ready))
+    for at in range(len(ready)):
+        what = ready[at][0]
         if what == STEP:
-            stepped(link)
+            stepped(ready[at][1])
         elif what == TELL:
-            told(link, source)
+            told(ready[at][1], ready[at][2])
         else:
-            fired(link)
+            fired(ready[at][1])
 
 
 def create_task[T](coro: own[Generator[None, None, T]], *, name: str | None = None) -> Task[T]:
@@ -506,13 +528,12 @@ def create_task[T](coro: own[Generator[None, None, T]], *, name: str | None = No
         raise RuntimeError("no running event loop")
     link = made(TASK)
     answer: Raw[T] = raw_new(1)
-    is_full: Raw[int] = raw_new(1)
-    raw_put(is_full, 0, 0)
     core = raw_at(link.core, 0)
-    core.job = Work(coro, answer, is_full)
-    LOOP.live[core.number] = link
+    core.job = Work(coro, answer, link.core)
+    core.place = len(LOOP.live)
+    LOOP.live.append(link)
     soon(STEP, link, link)
-    return Task(link, answer, is_full)
+    return Task(link, answer)
 
 
 @waits
@@ -523,8 +544,8 @@ def run[T](main: own[Generator[None, None, T]]) -> T:
     LOOP.is_running = True
     task = create_task(main)
     until_done(task.link)
-    ended = gathering(list(LOOP.live.values()), True)
-    for link in list(LOOP.live.values()):
+    ended = gathering(living(), True)
+    for link in living():
         cancel(link)
     until_done(ended)
     for _ in range(4):
@@ -532,8 +553,10 @@ def run[T](main: own[Generator[None, None, T]]) -> T:
     LOOP.is_running = False
     LOOP.ready = []
     LOOP.timers = []
-    while LOOP.live:
-        closed(LOOP.live.popitem()[1])
+    left = living()
+    LOOP.live = []
+    while left:
+        closed(left.pop())
     return task.result()
 
 
@@ -557,14 +580,18 @@ def seconds(given: int | float) -> float:
     return given
 
 
+def paused(wait: float) -> Generator[None, None, None]:
+    until = made(FUTURE)
+    later(wait, until)
+    yield from waited(until)
+
+
 def sleep(delay: int | float) -> Generator[None, None, None]:
     wait = seconds(delay)
     if wait <= 0.0:
         yield
         return woken()
-    until = made(FUTURE)
-    later(wait, until)
-    yield from waited(until)
+    yield from paused(wait)
 
 
 def sleep__2[T](delay: int | float, result: own[T]) -> Generator[None, None, T]:
@@ -576,9 +603,11 @@ def gathering(links: list[Link], is_quiet: bool) -> Link:
     outer = made(GATHER)
     whole = raw_at(outer.core, 0)
     whole.requests = 1 if is_quiet else 0
+    newest = 0
     for link in links:
         number = raw_at(link.core, 0).number
-        if all(number != raw_at(known.core, 0).number for known in whole.parts):
+        if number > newest or all(number != raw_at(known.core, 0).number for known in whole.parts):
+            newest = max(newest, number)
             whole.left += 1
             whole.parts.append(link)
             listen(link, outer)
@@ -589,15 +618,13 @@ def gathering(links: list[Link], is_quiet: bool) -> Link:
 
 def gathered[T](links: list[Link], make: own[Callable[[], T]]) -> Task[T]:
     answer: Raw[T] = raw_new(1)
-    is_full: Raw[int] = raw_new(1)
-    raw_put(is_full, 0, 0)
-    job = Collect(make, answer, is_full)
+    outer = gathering(links, False)
+    job = Collect(make, answer, outer.core)
     if not links:
         job.step()
-    outer = gathering(links, False)
     core = raw_at(outer.core, 0)
     core.job = job
-    return Task(outer, answer, is_full)
+    return Task(outer, answer)
 
 
 def nothing() -> None:
