@@ -3,6 +3,7 @@ pub(crate) mod aims;
 pub(crate) mod args;
 pub(crate) mod builtins;
 pub(crate) mod calls;
+mod families;
 pub(crate) mod fit;
 mod frames;
 pub(crate) mod functions;

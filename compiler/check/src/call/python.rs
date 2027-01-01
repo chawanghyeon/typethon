@@ -92,7 +92,7 @@ impl FnCx<'_, '_> {
                 let func = self.world.func(id);
                 let (mut params, waits) = (func.params.clone().unwrap_or_default(), func.is_async());
                 if let Some(own) = params.first_mut()
-                    && let Some(class) = own.kind.class().filter(|_| self.error_goes(&own.kind))
+                    && let Some(class) = own.kind.class().filter(|_| self.is_sent_whole(&own.kind))
                 {
                     own.kind = self.world.type_of(class);
                 }
@@ -323,6 +323,10 @@ impl FnCx<'_, '_> {
         Ok(out)
     }
 
+    fn is_sent_whole(&self, of: &Type) -> bool {
+        matches!(of, Type::Bare(..)) || self.error_goes(of)
+    }
+
     fn is_sent_to(&self, id: FuncId, own: ExprId) -> bool {
         let takes = self.world.func(id).params.as_ref().and_then(|params| params.first());
         self.error_goes(&self.of(own)) && takes.is_some_and(|one| one.kind != self.of(own))
@@ -336,6 +340,11 @@ impl FnCx<'_, '_> {
                     return self.send(*id, own, args, span);
                 }
                 let result = self.result_of(*id, span)?;
+                let first = self.world.func(*id).params.as_ref().and_then(|params| params.first());
+                if let (Some(own), Some(Type::Bare(..))) = (args.first_mut(), first.map(|one| &one.kind)) {
+                    let of = first.map_or(Type::Unknown, |one| one.kind.clone());
+                    *own = self.seen_as(*own, of);
+                }
                 Ok(self.called((*id, false), args, result, span))
             }
             Target::Method(name) => {

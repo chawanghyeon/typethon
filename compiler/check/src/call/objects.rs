@@ -85,16 +85,24 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn object_given(&mut self, made: ExprId, sends: Sends) -> Option<ExprId> {
         let (of, span) = (self.object_type(&self.of(made))?, self.tree[made].span);
-        let number = self.object_number(of.class()?, span);
+        let class = of.class()?;
+        if self.is_in_family(class) {
+            return self.family_given(made, (class, &of), sends);
+        }
+        let number = self.object_number(class, span);
         let made = self.fitted(made, &of)?;
         let Sends::Part(is_part) = sends else {
-            return self.made_by(functions::OUTSIDE_OBJECT, vec![of], vec![made, number], span);
+            let is_part = self.literal(&Literal::Bool(false), span).ok()?;
+            return self.made_by(functions::OUTSIDE_OBJECT, vec![of], vec![made, number, is_part], span);
         };
         let is_part = self.literal(&Literal::Bool(is_part), span).ok()?;
         self.made_by(functions::OUTSIDE_PART, vec![of], vec![made, number, is_part], span)
     }
 
     pub(crate) fn object_read(&mut self, made: ExprId, of: &Type) -> Option<ExprId> {
+        if of.class().is_some_and(|class| self.is_in_family(class)) {
+            return self.family_read(made, of);
+        }
         let (args, of) = self.object_asked(made, of)?;
         self.made_by(functions::OUTSIDE_READ, vec![of], args, self.tree[made].span)
     }
@@ -123,7 +131,8 @@ impl FnCx<'_, '_> {
         let span = self.tree[made].span;
         let (mut args, of) = self.object_asked(made, of)?;
         args.insert(2, self.literal(&Literal::Bool(mode == Mode::Change), span).ok()?);
-        let lending = self.made_by(functions::OUTSIDE_LENDING, vec![of.clone()], args, span)?;
+        let held = self.world.held_as(of.class()?);
+        let lending = self.made_by(functions::OUTSIDE_LENDING, vec![held.clone()], args, span)?;
         let (local, read) = self.kept(lending);
         out.push(StmtKind::Set(local, lending));
         let fields = &self.world.classes[self.of(read).class()?].fields;
@@ -131,8 +140,9 @@ impl FnCx<'_, '_> {
         let kind = fields[at].kind.clone();
         let items = self.add(ExprKind::Field(read, at), kind, span);
         let zero = self.literal_int(0, span);
-        let reads = self.world.library_for(functions::RAW_AT, vec![of.clone()]).ok()?;
-        Some(self.called((reads, false), vec![items, zero], of, span))
+        let reads = self.world.library_for(functions::RAW_AT, vec![held.clone()]).ok()?;
+        let whole = self.called((reads, false), vec![items, zero], held, span);
+        Some(self.seen_as(whole, of))
     }
 
     pub(super) fn object_params(&mut self, class: ClassId) -> Option<Vec<ParamType>> {
@@ -185,9 +195,11 @@ impl FnCx<'_, '_> {
             return self.library(functions::OUTSIDE_ERROR_START, vec![own, made], span);
         }
         let made = self.fitted(made, &of).ok_or(Failed)?;
-        let (mut args, of) = self.object_asked(own, &of).ok_or(Failed)?;
+        let held = self.world.held_as(class);
+        let made = self.fitted(made, &held).ok_or(Failed)?;
+        let (mut args, _) = self.object_asked(own, &of).ok_or(Failed)?;
         args.insert(2, made);
-        self.made_by(functions::OUTSIDE_START, vec![of], args, span).ok_or(Failed)
+        self.made_by(functions::OUTSIDE_START, vec![held], args, span).ok_or(Failed)
     }
 
     pub(super) fn object_field(
@@ -258,15 +270,18 @@ impl FnCx<'_, '_> {
             self.object_methods(shown, parts)?;
             return Ok(how);
         }
+        self.base_told(shown, parts)?;
         self.object_data(shown, parts)?;
-        self.object_part(shown, ("method", "__init__", Target::Start(shown.class)), parts)?;
+        if self.world.abstract_method(shown.class).is_none() {
+            self.object_part(shown, ("method", "__init__", Target::Start(shown.class)), parts)?;
+        }
         self.object_methods(shown, parts)?;
         self.object_fields(shown, parts)?;
         Ok("class".to_owned())
     }
 
     fn object_ends(&mut self, class: ClassId, span: Span) -> Checked<ExprId> {
-        let whole = self.world.type_of(class);
+        let whole = self.world.held_as(class);
         let func = self.world.library_for(functions::OUTSIDE_ENDS, vec![whole])?;
         self.closure_of(func, (Type::Int, Type::Int), span)
     }
@@ -352,6 +367,9 @@ impl FnCx<'_, '_> {
             let func = self.world.method(shown.class, &name).ok_or(Failed)?;
             let params = self.world.func(func).params.clone().unwrap_or_default();
             let word = name.strip_suffix('=');
+            if self.abstract_told((func, &name), shown.span, parts)? {
+                continue;
+            }
             let is_own = |one: &ParamType| self.world.crosses_as_class(&one.kind) == Some(shown.class);
             let exprs = &self.world.units[self.world.func(func).scope.unit].module.exprs;
             let is_read =

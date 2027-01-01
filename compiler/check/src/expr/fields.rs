@@ -41,7 +41,7 @@ impl FnCx<'_, '_> {
         Ok(self.blocked(vec![starts], whole, span))
     }
 
-    pub(super) fn when_class(
+    pub(crate) fn when_class(
         &mut self,
         (read, class): (ExprId, ClassId),
         value: ExprId,

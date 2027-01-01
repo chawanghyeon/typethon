@@ -23,7 +23,7 @@ def tt_class(own, lines, parts):
     name, title, how, *about = lines
     home, known = globals(), own.setdefault("tt_known", {})
     body, kinds, reads, writes, members, data = {}, {}, {}, {}, [], None
-    made = None
+    made, hides = None, False
     def same(part):
         def call(self, other):
             return part(self, other) if type(other) is made else NotImplemented
@@ -41,6 +41,10 @@ def tt_class(own, lines, parts):
             reads[word] = part
         elif kind == "write":
             writes[word] = part
+        elif kind in ("abstract", "hidden"):
+            from abc import abstractmethod
+            hides, left = True, abstractmethod(lambda self, *args, **more: None)
+            body[word] = property(left) if kind == "hidden" else left
         elif kind == "base":
             bases.append(part)
         elif kind == "member":
@@ -55,10 +59,19 @@ def tt_class(own, lines, parts):
                 kinds[word] = ForwardRef(rest[0])
     if "__eq__" in body:
         body.setdefault("__hash__", None)
+    parts = {word: property(part, writes.get(word)) for word, part in reads.items()}
     if how == "class":
-        head = {"__slots__": ("__weakref__",), "__module__": __name__, "__qualname__": title}
-        made = type(name, (own["tt_base"],), head | body | ({"__annotations__": kinds} if kinds else {}))
-        body = {}
+        body |= {word: part for word, part in parts.items() if word not in kinds}
+        if hides:
+            body["__init__"] = lambda self, *args, **more: None
+        slots = () if bases else ("__weakref__",)
+        head = {"__slots__": slots, "__module__": __name__, "__qualname__": title}
+        maker = type
+        if hides:
+            from abc import ABCMeta as maker
+        own["tt_making"] = True
+        made = maker(name, tuple(bases) or (own["tt_base"],), head | body | ({"__annotations__": kinds} if kinds else {}))
+        own["tt_making"], body = False, {}
     elif how == "error":
         made = type(name, tuple(bases), {"__module__": __name__, "__qualname__": title} | body)
         body = {}
@@ -69,10 +82,11 @@ def tt_class(own, lines, parts):
         dataclass(init=False, repr=False, eq=False, frozen=data)(made)
     for word, part in body.items():
         setattr(made, word, part)
-    for word, part in reads.items():
-        setattr(made, word, property(part, writes.get(word)))
+    for word, part in parts.items():
+        setattr(made, word, part)
     def refused(cls, **more):
-        raise TypeError(f"type '{made.__module__}.{title}' is not an acceptable base type")
+        if not own["tt_making"]:
+            raise TypeError(f"type '{made.__module__}.{title}' is not an acceptable base type")
     if how == "class":
         made.__init_subclass__ = classmethod(refused)
     known[title] = made
@@ -243,10 +257,10 @@ def outside_start[T](of: PackageObject, at: int, made: own[T], wanted: str) -> N
         outside_held(answer, of, wanted)
 
 
-def outside_object[T](of: own[T], at: int) -> PackageObject:
+def outside_object[T](of: own[T], at: int, is_part: bool) -> PackageObject:
     held: Raw[T] = raw_new(1)
     raw_put(held, 0, of)
-    return package(py_hold(at, held, False))
+    return package(py_hold(at, held, is_part))
 
 
 def outside_part[T](of: T, at: int, is_part: bool) -> PackageObject:

@@ -37,6 +37,7 @@ pub enum Derive {
     Named,
     Find,
     Offer,
+    Family,
     Fits,
     Sends,
     Reads,
@@ -301,7 +302,7 @@ impl<'a> World<'a> {
         func.result = Some(match how {
             Derive::Equal | Derive::Less | Derive::LessEq => Type::Bool,
             Derive::Same | Derive::SameWithin(_) => Type::Bool,
-            Derive::Hash | Derive::Number | Derive::Offer => Type::Int,
+            Derive::Hash | Derive::Number | Derive::Offer | Derive::Family => Type::Int,
             Derive::Name => Type::Str,
             Derive::Call => self.call_params(self.classes.bare(of), of).1,
             Derive::Show | Derive::Text => Type::None,

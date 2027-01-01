@@ -1,0 +1,16 @@
+TypeError Can't instantiate abstract class Shape with abstract methods area, sides
+Something with an area. True ['Square', 'Box', 'Shape']
+Circle circle 12.0 0 0 circle 2.0 True False
+Square a square 4.0 4 4 square 2.0 True True
+Box box 6.0 4 4 box 2.0 3.0 True True
+14.0 9.0 2.0
+2.0 6.0 a square 18.0 4 square 6.0
+[5, 6] square
+Square renamed! [5, 6]
+True 8.0 a square 64.0 4
+['Circle', 'Box', 'Square'] None 2.0
+{'box': 2.0, 'square': 4.0}
+Square 8.0 circle 1.0
+[Event(at=1, who='nobody'), Click(at=2, who='me', x=7), Key(at=3, who='nobody', code='a')] ["Event(at=1, who='nobody')", 'click 7', "Key(at=3, who='nobody', code='a')"] True
+['at', 'who', 'x'] {'at': 2, 'who': 'me', 'x': 7} True
+False True a

@@ -30,6 +30,7 @@ impl FnCx<'_, '_> {
             Derive::Text => self.text_body(&of, span),
             Derive::Offer => self.offer_body(&of, span),
             Derive::Fits | Derive::Sends | Derive::Reads => self.error_body(how, &of, span),
+            Derive::Family => self.family_body(&of, span),
             Derive::Call => self.never_body(span),
             Derive::Label | Derive::Value | Derive::Named | Derive::Find => self.enum_body(how, &of, span),
             Derive::Part(at) => self.part_body(at, &of, span),

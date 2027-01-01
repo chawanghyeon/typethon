@@ -179,7 +179,8 @@ impl World<'_> {
             let text = format!("`{of}` is an enum whose members call its `__init__`, and {REACHED} one yet");
             return refused(span, text, help);
         }
-        if self.classes[class].is_protocol || (matches!(of, Type::Class(..)) && self.classes[class].is_open) {
+        let is_open = matches!(of, Type::Class(..)) && self.classes[class].is_open;
+        if self.classes[class].is_protocol || (is_open && self.crosses_as_class(of).is_none()) {
             let held = if self.classes[class].is_protocol { "is a protocol" } else { "has subclasses" };
             let text = format!("`{of}` {held}, and {REACHED} an object that may be any of them yet");
             return refused(span, text, OTHERS);
@@ -202,7 +203,7 @@ impl World<'_> {
         }
         let at = self.infos[large(class.0)].decl;
         let (span, name) = (self.class_span(at), &self.class_decls[at].decl.name);
-        if self.abstract_method(class).is_some() {
+        if self.abstract_method(class).is_some() && !self.classes[class].is_open {
             let help = "list in `__all__` only the classes that implement every abstract method";
             return refused(span, format!("`{name}` is abstract, and Python could build one"), help);
         }
@@ -312,7 +313,10 @@ impl World<'_> {
         let class = of.class()?;
         let info = &self.infos[large(class.0)];
         let (decl, known) = (&self.class_decls[info.decl], &self.classes[class]);
-        let is_many = !info.args.is_empty() || known.is_protocol || known.is_open || decl.is_open;
+        let is_open = known.is_open || decl.is_open;
+        let is_lost =
+            is_open && (known.is_mixed || self.is_error_class(info.decl) || !self.is_whole_family(info.decl));
+        let is_many = !info.args.is_empty() || known.is_protocol || is_lost;
         let is_keyed = info.data.is_some_and(|data| data.is_keyed);
         (decl.in_program() && !is_many && !is_keyed && self.is_whole(class)).then_some(class)
     }
@@ -351,7 +355,28 @@ impl World<'_> {
         !self.builds_members(class)
             && self.find_method(class, "__del__").is_none()
             && self.parts_left(class).is_empty()
-            && self.abstract_method(class).is_none()
+            && (self.classes[class].is_open || self.abstract_method(class).is_none())
+    }
+
+    pub fn family_below(&self, decl: usize) -> Vec<usize> {
+        let all = 0..self.class_decls.len();
+        all.filter(|at| self.class_decls[*at].in_program() && self.lineage(*at).contains(&decl)).collect()
+    }
+
+    fn is_whole_family(&self, decl: usize) -> bool {
+        let ends = |at: usize| self.class_decls[at].method_names().iter().any(|name| **name == *"__del__");
+        let is_whole = |at: usize| self.class_vars(at).is_empty() && !self.lineage(at).into_iter().any(ends);
+        self.family_below(decl).into_iter().all(is_whole)
+    }
+
+    pub fn held_as(&self, class: ClassId) -> Type {
+        let mut at = class;
+        while let Some(base) = self.classes[at].base
+            && self.crosses_as_object(&self.own_type(base)).is_some()
+        {
+            at = base;
+        }
+        self.type_of(at)
     }
 
     pub fn offer_number(&mut self, class: ClassId) -> usize {

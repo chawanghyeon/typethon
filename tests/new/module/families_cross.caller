@@ -1,0 +1,42 @@
+import dataclasses
+import gc
+
+import families_cross as m
+
+
+def failed(run):
+    try:
+        print("no error", run())
+    except BaseException as error:
+        print(type(error).__name__, error)
+
+
+failed(lambda: m.Shape("x"))
+print(m.Shape.__doc__, m.Shape.__abstractmethods__ == {"area", "sides"}, [c.__name__ for c in m.Square.__mro__][:3])
+for kind in ("circle", "square", "box"):
+    one = m.made(kind, 2.0)
+    print(type(one).__name__, one.told(), one.sides, m.kind_of(one), isinstance(one, m.Shape), isinstance(one, m.Box))
+box, square = m.Box(1.0, 2.0), m.Square(3.0)
+print(m.total([box, square, m.Circle(1.0)]), m.area_of(square), m.area_of(box))
+m.stretched(box)
+m.stretched(square)
+print(box.w, square.w, square.told(), m.kind_of(square))
+m.marked(square, 5)
+square.mark(6)
+print(square.marks, square.name)
+square.name = "renamed"
+again = m.kept(square)
+print(type(again).__name__, again.name, again.marks)
+bigger = square.grown(2.0)
+print(type(bigger) is m.Square, bigger.w, bigger.told())
+print([type(one).__name__ for one in m.each(["circle", "box", "square"])], m.maybe(0), m.maybe(2).w)
+print({name: one.r for name, one in m.by_name([m.Box(1.0, 2.0), m.Square(2.0)]).items()})
+print(m.told_by(bigger, lambda shape: f"{type(shape).__name__} {shape.w}"), m.told_by(m.Circle(1.0), m.kind_of))
+all_events = m.events(1)
+print(all_events, [m.seen(one) for one in all_events], all_events[1] == m.Click(2, "me", 7))
+print([f.name for f in dataclasses.fields(m.Click)], dataclasses.asdict(all_events[1]), isinstance(all_events[2], m.Event))
+print(m.Event(1) == m.Click(1), m.Event(1) == m.Event(1), m.Key(at=3).code)
+for _ in range(200):
+    m.total([m.Square(1.0), m.Circle(2.0)])
+    m.kept(m.made("square", 1.0)).told()
+gc.collect()

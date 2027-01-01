@@ -140,7 +140,7 @@ unsafe extern "C" fn tt_py_start(state: *mut State, of: Object, at: usize, held:
     unsafe {
         let known = class(state, at);
         let holder = of.cast::<Holder>();
-        if !is_a(of, known.object) {
+        if py::class_of(of) != known.object {
             return OTHER_CLASS;
         }
         if (*holder).marks != 0 {
