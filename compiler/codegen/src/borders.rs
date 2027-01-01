@@ -174,7 +174,7 @@ pub(crate) fn module(out: &mut Out, name: &str) -> String {
     table(out, "functions", FUNCTION, &functions);
     let mut values = Vec::new();
     let program = out.unit.program;
-    for value in program.values.iter().filter(|v| !v.changes && !v.name.starts_with('_')) {
+    for value in program.values.iter().filter(|v| !v.changes && !v.is_library && !v.name.starts_with('_')) {
         let (Some(start), Some(of)) = (&value.start, number(&value.kind)) else {
             continue;
         };

@@ -86,7 +86,7 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn global_value(&mut self, name: &Name, at: usize, span: Span) -> Checked<ExprId> {
+    pub(crate) fn global_value(&mut self, name: &Name, at: usize, span: Span) -> Checked<ExprId> {
         if at >= self.until {
             return self.read_early(name, span);
         }

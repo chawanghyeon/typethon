@@ -1,0 +1,12 @@
+import contextlib
+import io
+import sys
+
+sys.path.append("tests/packages")
+with contextlib.redirect_stdout(io.StringIO()):
+    import tinypkg
+
+import shown_signatures as s
+
+s.main()
+print(s.app is tinypkg.App, type(s.app).__name__, s.kept("py"), s.noted.__name__, s.LEAST, s.RATE)

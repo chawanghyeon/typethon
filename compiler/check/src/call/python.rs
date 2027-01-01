@@ -104,10 +104,14 @@ impl FnCx<'_, '_> {
         if let Target::Builtin(_, name) = &aim.target {
             return self.pythons_own(name, span).map(Some);
         }
+        let func = self.function_aimed(&aim);
         if let Some(made) =
             self.outside_function(aim, (&name, span), |cx, aim| cx.parts_held(aim, id, false))?
         {
-            return Ok(Some(made));
+            return match func {
+                Some(func) => self.shell_around(made, func, &name, span).map(Some),
+                None => Ok(Some(made)),
+            };
         }
         let shown = self.world.text(self.scope.unit, id);
         let text = format!("a Python package cannot be given `{shown}`, because Python would call it");
@@ -123,6 +127,20 @@ impl FnCx<'_, '_> {
             let fields = held.map(|(name, kind)| Field { name: name.into(), kind });
             Ok((fields.to_vec(), vec![cx.literal_int(0, span), made], vec![false]))
         })
+    }
+
+    pub(crate) fn value_offered(&mut self, at: usize) -> Option<Stmt> {
+        let value = &self.world.values[at];
+        let of = value.kind.clone().filter(|of| self.is_package(of))?;
+        let written = &self.world.units[value.unit].found.values[value.at];
+        let (name, span) = (written.name.clone(), self.exprs[written.written].span);
+        if !self.world.is_offered(&name) {
+            return None;
+        }
+        let read = self.add(ExprKind::Global(at), of, span);
+        let name = self.text_literal(&name, span);
+        let made = self.library(functions::OUTSIDE_OFFER, vec![name, read], span).ok()?;
+        Some(Stmt { kind: StmtKind::Expr(made), span })
     }
 
     pub(crate) fn exports_sent(&mut self) -> Vec<Stmt> {

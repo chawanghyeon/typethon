@@ -220,3 +220,19 @@ unsafe extern "C" fn tt_py_argument(_: *mut State, args: *const Object, at: usiz
 unsafe extern "C" fn tt_py_offer(state: *mut State, name: Text, of: Object) -> i64 {
     unsafe { py::PyObject_SetAttrString((*state).module, kept_text(name), of).into() }
 }
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_py_home(state: *mut State, is_hidden: bool) -> Object {
+    unsafe {
+        let at = usize::from(is_hidden);
+        if (&(*state).homes)[at].is_null() {
+            let made = py::PyDict_New();
+            let (module, key) = ((*state).module, c"__name__".as_ptr());
+            let name = Owned(py::PyObject_GetAttrString(module, key));
+            let key = Owned(text_made(Text { start: key.cast(), long: 8 }));
+            py::PyDict_SetItem(made, key.0, name.0);
+            (&mut (*state).homes)[at] = made;
+        }
+        shared((&(*state).homes)[at])
+    }
+}

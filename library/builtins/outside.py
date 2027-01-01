@@ -14,6 +14,9 @@ def py_function(about: str, held: Raw[Callable[[int], int]]) -> int: ...
 def py_offer(name: str, of: int) -> int: ...
 
 
+def py_home(is_hidden: bool) -> int: ...
+
+
 def outside_call(held: Raw[Callable[[int], int]], args: int) -> int:
     return raw_at(held, 0)(args)
 
@@ -61,3 +64,27 @@ def outside_back_other(args: int, at: int, now: PackageObject) -> None:
     none: list[PackageObject] = []
     package_call(package_read(of, "clear"), none, "")
     package_call(package_read(of, "update"), [now], "")
+
+
+def outside_run(source: str, home: PackageObject, names: PackageObject) -> None:
+    package_call(package_part("builtins", "builtins", "exec"), [package_of_str(source), home, names], "")
+
+
+def outside_shell(about: list[str], values: list[PackageObject], lasts: bool) -> PackageObject:
+    home, hidden = package(py_home(False)), package(py_home(True))
+    key = package_of_str(about[0])
+    if not package_holds(key, hidden):
+        names = about[3].split()
+        start = len(values) - len(names)
+        for at, name in enumerate(names):
+            package_put(home, package_of_str(name), values[start + at])
+        outside_run(about[1], home, home)
+        outside_run(about[2], home, hidden)
+        made = package_call(package_read(hidden, "pop"), [package_of_str("tt_make")], "")
+        if lasts:
+            made = package_call(made, values[:start], "")
+        package_put(hidden, key, made)
+    made = package_call(package_read(hidden, "get"), [key], "")
+    if lasts:
+        return made
+    return package_call(made, values[: len(values) - len(about[3].split())], "")

@@ -1,0 +1,20 @@
+[]
+double(n: int) -> int 'Twice "n".' {'n': 'int', 'return': 'int'} double shown_signatures
+greet(name: str, times: int = 2, *rest: str, loud: bool = False, **more: int) -> str 'Says hello.\n\n    Many times.' {'name': 'str', 'times': 'int', 'rest': 'str', 'loud': 'bool', 'more': 'int', 'return': 'str'} greet shown_signatures
+placed(a: int, b: float = 1.5, /, c: str = 'ü', *, d: 'Size' = 4, e: list[str] | None = None) -> str None {'c': 'str', 'a': 'int', 'b': 'float', 'd': 'Size', 'e': 'list[str] | None', 'return': 'str'} placed shown_signatures
+leveled(level: typing.Annotated[int, Mark('level')], note: typing.Annotated[str, Mark('of 2')] = 'x', many: list[typing.Annotated[int, Mark('level')]] = [1, 2]) -> None None {'level': 'Annotated', 'note': 'Annotated', 'many': 'list', 'return': 'None'} leveled shown_signatures
+rated(rate: typing.Annotated[float, Mark('rate')], size: typing.Annotated[int, Mark('hidden')] = 1) -> typing.Annotated[int, Mark('hidden')] None {'rate': 'Annotated', 'size': 'Annotated', 'return': 'Annotated'} rated shown_signatures
+<lambda>() None {} main.<locals>.<lambda> shown_signatures
+typing.Annotated[int, Mark('hidden')] typing.Annotated[float, Mark('rate')] typing.Annotated[int, Mark('hidden')]
+True True
+True yes 1 2.5 x 3 None
+HELLO BOB AND ALL x=1 y=2 hello ann hello ann
+level 4 y [1, 2]
+add(m: int, k: int = 1) -> int 'Adds.' {'m': 'int', 'k': 'int', 'return': 'int'} _adder.<locals>.add shown_signatures <lambda>(a, b) None {} _adder.<locals>.<lambda> shown_signatures
+8
+["Command(first, [], kept(name: str, times: int = 2) -> list[str] 'Says a name.' {'name': 'str', 'times': 'int', 'return': 'list'} kept shown_signatures)", "Command(kept, [('pick', '<lambda> it')], kept(name: str, times: int = 2) -> list[str] 'Says a name.' {'name': 'str', 'times': 'int', 'return': 'list'} kept shown_signatures)", 'noted']
+run first ('z',)
+run kept ('w', 1)
+['z', 'z'] ['w'] 3
+run kept ('py',)
+False App ['py', 'py'] noted 2 Mark('rate')

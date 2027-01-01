@@ -1,0 +1,3 @@
+import typed_commands
+
+typed_commands.main()

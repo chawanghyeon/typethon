@@ -20,7 +20,10 @@ impl<'a> FnCx<'_, 'a> {
         let loads = std::mem::take(&mut self.world.units[PROGRAM].found.loads);
         for load in &loads {
             match load {
-                Load::Value(at) => out.extend(self.value_loaded(*at)),
+                Load::Value(at) => {
+                    out.extend(self.value_loaded(*at));
+                    out.extend(self.value_offered(*at));
+                }
                 Load::Run(stmt, gives) => {
                     let made = self.run_loaded(stmt, gives);
                     let found = made.unwrap_or_default().into_iter();

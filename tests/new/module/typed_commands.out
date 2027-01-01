@@ -1,0 +1,21 @@
+show a 2
+hide none 3
+Usage: root show [OPTIONS]
+
+  Show a key.
+
+Options:
+  --key <str>             The key.  [required]
+  -s, --size <int range>  With low or high.  [default: 2; x>=1]
+  --help                  Show this message and exit.
+Usage: root hide [OPTIONS]
+
+  Hide a key.
+
+Options:
+  --key <str>             The key.  [default: none]
+  -s, --size <int range>  With low or high.  [default: 1; x>=1]
+  --help                  Show this message and exit.
+0 show k 4
+0 hide none 1
+2 

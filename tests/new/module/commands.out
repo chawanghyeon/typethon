@@ -1,0 +1,27 @@
+Usage: cli [OPTIONS] COMMAND [ARGS]...
+
+  Keep short notes.
+
+Options:
+  --version  Show the version and exit.
+  --help     Show this message and exit.
+
+Commands:
+  greet     Greet someone.
+  show-all  Show every note.
+
+Usage: cli greet [OPTIONS]
+
+  Greet someone.
+
+Options:
+  --name TEXT          Who to greet.
+  -n, --times INTEGER  How often.
+  --loud               Use capitals.
+  --help               Show this message and exit.
+
+notes, version 1.2.0
+HELLO ANN
+HELLO ANN
+no notes
+2

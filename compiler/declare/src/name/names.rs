@@ -144,6 +144,7 @@ names! {
     OUTSIDE_FUNCTION = "outside_function",
     OUTSIDE_OFFER = "outside_offer",
     OUTSIDE_RESULT = "outside_result",
+    OUTSIDE_SHELL = "outside_shell",
     PACKAGE_CALL = "package_call",
     PACKAGE_CALL_SPREAD = "package_call_spread",
     PACKAGE_CATCHES = "package_catches",

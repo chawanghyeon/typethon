@@ -29,7 +29,7 @@ fn refused<T>(span: Span, text: impl Into<String>, help: impl Into<String>) -> R
 }
 
 impl World<'_> {
-    fn is_offered(&self, name: &str) -> bool {
+    pub fn is_offered(&self, name: &str) -> bool {
         let listed = &self.units[PROGRAM].found.exported;
         if listed.is_empty() { !name.starts_with('_') } else { listed.contains(name) }
     }

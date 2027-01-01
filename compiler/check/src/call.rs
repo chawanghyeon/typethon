@@ -18,5 +18,6 @@ pub(crate) mod protocols;
 pub(crate) mod python;
 pub(crate) mod sent;
 pub(crate) mod setters;
+pub(crate) mod shells;
 pub(crate) mod signatures;
 pub(crate) mod supers;
