@@ -100,7 +100,8 @@ A stage starts when the one before it meets every point.
 2. **The smallest language.** Functions, `int`, `float`, `bool`, `if`, loops, `print`, a program and a module that Python imports. The way to
    machine code is chosen by its measured build and run time.
 3. **The language.** Classes, `T | None`, unions, enums, `match`, ownership, borrows, generics, exceptions, generators, closures, `async`, and
-   lists, dicts, sets and texts in `library/`. Errors and `--fix` as today.
+   lists, dicts, sets and texts in `library/`. Errors and `--fix` as today: a program of `tests/ui` passes when the same codes stand at the same
+   places and `--fix` leaves the same program. The wording of a message may differ, because it makes no program safer or faster.
 4. **Python packages.** A module calls installed packages such as numpy, and checks each value that comes back.
 5. **Libraries.** The standard modules that today's compiler has, in `library/`, the ones most programs use first. Writing code from a class, as
    pydantic and FastAPI need, changes the language: its design with examples goes under Questions, and the user decides before it is built.
@@ -227,6 +228,4 @@ rule 6 lets the two differ, and `module` with the Python code that imports it in
 
 ## Questions
 
-- `cargo xtask times` holds its run with an empty store to the limit of a commit (15 s), though that run is the point "all tests, nothing kept"
-  with a limit of 60 s. It takes 22 s and is refused, while a commit takes 7 s. May the tool use the limit of 60 s there?
-- `cargo xtask times` does not measure "build after one function changed". May it be added, though the tools have not changed since the tag `limits`?
+None is open.

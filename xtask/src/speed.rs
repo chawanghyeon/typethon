@@ -47,18 +47,33 @@ impl Speed {
         })
     }
 
-    fn check_lines(&self) -> Result<f64, Failure> {
+    fn long(&self, first: &str) -> Result<PathBuf, Failure> {
         let file = self.folder.join("long.py");
         let mut text = String::new();
         for at in 0..FUNCTIONS {
+            let start = if at == 0 { first.to_owned() } else { at.to_string() };
             text.push_str(&format!(
-                "def step{at}(n: int, rate: float) -> int:\n    total = {at}\n    for i in range(n):\n        \
+                "def step{at}(n: int, rate: float) -> int:\n    total = {start}\n    for i in range(n):\n        \
                  if i % 3 == 0 and total < 1000:\n            total += i * 2\n        else:\n            \
                  total -= round(rate * i)\n    return total\n\n\n"
             ));
         }
-        fs::write(&file, text + "if __name__ == \"__main__\":\n    print(step0(3, 1.5))\n")?;
+        text.push_str("if __name__ == \"__main__\":\n");
+        for at in 0..FUNCTIONS {
+            text.push_str(&format!("    print(step{at}(3, 1.5))\n"));
+        }
+        fs::write(&file, text)?;
+        Ok(file)
+    }
+
+    fn check_lines(&self) -> Result<f64, Failure> {
+        let file = self.long("0")?;
         middle(|_| done(Command::new(&self.typethon).arg("check").arg(&file)))
+    }
+
+    fn build_again(&self) -> Result<f64, Failure> {
+        done(Command::new(&self.typethon).arg("build").arg(self.long("0")?))?;
+        middle(|_| done(Command::new(&self.typethon).arg("build").arg(self.long(&stamp())?)))
     }
 }
 
@@ -79,7 +94,7 @@ fn all_tests(root: &Path) -> Result<f64, Failure> {
     for folder in ["fresh", "run", "modules", "passed"] {
         let _ = fs::remove_dir_all(root.join("target/xtask").join(folder));
     }
-    let took = done(Command::new(std::env::current_exe()?).env("TYPETHON_CACHE", &cache))?;
+    let took = done(Command::new(std::env::current_exe()?).arg("tests").env("TYPETHON_CACHE", &cache))?;
     fs::remove_dir_all(cache)?;
     Ok(took)
 }
@@ -107,6 +122,7 @@ pub(crate) fn problems(root: &Path, limits: &Limits) -> Result<Vec<Problem>, Fai
         ("compiler_again", again),
         ("build_small", speed.build_small()?),
         ("check_1000_lines", speed.check_lines()?),
+        ("build_again", speed.build_again()?),
         ("all_tests", all_tests(root)?),
     ];
     let mut found = Vec::new();

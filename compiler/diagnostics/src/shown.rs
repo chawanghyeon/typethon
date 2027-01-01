@@ -2,15 +2,15 @@ use std::fmt::Write;
 
 use crate::{Applies, Diagnostic, Source, Sources, Span, large};
 
-struct Place<'a> {
-    number: usize,
-    column: usize,
+pub(crate) struct Place<'a> {
+    pub(crate) number: usize,
+    pub(crate) column: usize,
     line: &'a str,
     before: &'a str,
     marked: &'a str,
 }
 
-fn place(source: &Source, span: Span) -> Place<'_> {
+pub(crate) fn place(source: &Source, span: Span) -> Place<'_> {
     let start = large(span.start).min(source.text.len());
     let end = large(span.end).min(source.text.len());
     let head = source.text.get(..start).unwrap_or("");

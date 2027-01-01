@@ -1,7 +1,9 @@
 mod code;
+mod json;
 mod shown;
 
 pub use code::Code;
+pub use json::json;
 pub use shown::shown;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

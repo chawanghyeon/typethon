@@ -17,19 +17,38 @@ pub struct Checked {
     pub(crate) sources: Sources,
 }
 
-pub fn checked(home: &Home, path: &str, text: &str, kind: Kind) -> Result<Checked, String> {
+pub struct Refused {
+    errors: Vec<Diagnostic>,
+    sources: Sources,
+}
+
+impl Refused {
+    pub fn text(&self) -> String {
+        diagnostics::shown(&self.errors, &self.sources)
+    }
+
+    pub fn json(&self) -> String {
+        diagnostics::json(&self.errors, &self.sources)
+    }
+}
+
+pub fn checked(home: &Home, path: &str, text: &str, kind: Kind) -> Result<Checked, Refused> {
     let mut sources = home.sources(path, text);
     match stages(home, &mut sources, kind) {
         Ok((program, bodies)) => Ok(Checked { program, bodies, sources }),
-        Err(errors) => Err(diagnostics::shown(&errors, &sources)),
+        Err(errors) => Err(Refused { errors, sources }),
     }
 }
 
 pub fn check_text(home: &Home, path: &str, text: &str, kind: Kind) -> String {
-    checked(home, path, text, kind).err().unwrap_or_default()
+    checked(home, path, text, kind).err().map_or_else(String::new, |refused| refused.text())
 }
 
-fn stages(home: &Home, sources: &mut Sources, kind: Kind) -> Result<(Program, Vec<Body>), Vec<Diagnostic>> {
+pub(crate) fn stages(
+    home: &Home,
+    sources: &mut Sources,
+    kind: Kind,
+) -> Result<(Program, Vec<Body>), Vec<Diagnostic>> {
     let text = sources.0.first().map_or("", |source| source.text.as_str());
     let module = syntax::read(0, text).map_err(|error| vec![error])?;
     let modules = home.imported(&module, sources).map_err(|error| vec![error])?;

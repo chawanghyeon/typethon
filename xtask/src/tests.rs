@@ -4,7 +4,7 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::thread;
 
-use driver::{Checked, Effort, Home, Kind, build, build_together, check_text, checked};
+use driver::{Checked, Effort, Home, Kind, Refused, build, build_together, check_text, checked};
 
 use crate::workspace::{Problem, entries, relative};
 use crate::{Failure, Part, part};
@@ -106,7 +106,8 @@ fn told(home: &Home, path: &Path) -> Result<String, Failure> {
 }
 
 fn front(home: &Home, path: &Path, kind: Kind) -> Result<Checked, Failure> {
-    checked(home, &shown_name(path), &fs::read_to_string(path)?, kind).map_err(Failure::new)
+    checked(home, &shown_name(path), &fs::read_to_string(path)?, kind)
+        .map_err(|refused: Refused| Failure::new(refused.text()))
 }
 
 fn refused(root: &Path, home: &Home, paths: &[PathBuf]) -> Result<Vec<Problem>, Failure> {

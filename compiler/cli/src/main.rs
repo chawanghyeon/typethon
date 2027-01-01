@@ -2,9 +2,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use driver::{Home, Kind, build, checked};
+use driver::{Applies, Home, Kind, build, checked, mended};
 
-const USAGE: &str = "usage: typethon check FILE [--module]
+const USAGE: &str = "usage: typethon check FILE [--module] [--fix [--unsafe-fixes]] [--json]
        typethon build FILE [--module] [-o OUT]
        typethon run FILE
 ";
@@ -14,15 +14,21 @@ struct Asked {
     file: PathBuf,
     out: Option<PathBuf>,
     kind: Kind,
+    mends: Option<Applies>,
+    is_json: bool,
 }
 
 fn asked() -> Option<Asked> {
     let mut words = std::env::args().skip(1);
     let command = words.next()?;
-    let mut found = Asked { command, file: PathBuf::new(), out: None, kind: Kind::Program };
+    let (kind, mends) = (Kind::Program, None);
+    let mut found = Asked { command, file: PathBuf::new(), out: None, kind, mends, is_json: false };
     while let Some(word) = words.next() {
         match word.as_str() {
             "--module" => found.kind = Kind::Module,
+            "--json" => found.is_json = true,
+            "--fix" => found.mends = found.mends.or(Some(Applies::Safe)),
+            "--unsafe-fixes" => found.mends = Some(Applies::Unsafe),
             "-o" => found.out = Some(PathBuf::from(words.next()?)),
             _ if word.starts_with('-') || !found.file.as_os_str().is_empty() => return None,
             _ => found.file = PathBuf::from(word),
@@ -36,11 +42,31 @@ fn told(text: &str) {
     let _ = std::io::stderr().write_all(text.as_bytes());
 }
 
+fn mend(home: &Home, asked: &Asked, (shown, text): (&str, String)) -> Result<String, String> {
+    let Some(most) = asked.mends.filter(|_| asked.command == "check") else {
+        return Ok(text);
+    };
+    let (fixed, count) = mended(home, (shown, &text), asked.kind, most);
+    if count > 0 {
+        std::fs::write(&asked.file, &fixed).map_err(|e| format!("cannot write {shown}: {e}\n"))?;
+        told(&format!("fixed {count} error{} in {shown}\n", if count == 1 { "" } else { "s" }));
+    }
+    Ok(fixed)
+}
+
 fn done(asked: &Asked) -> Result<ExitCode, String> {
     let shown = asked.file.display().to_string();
     let text = std::fs::read_to_string(&asked.file).map_err(|e| format!("cannot read {shown}: {e}\n"))?;
     let home = Home::find().map_err(|e| format!("{e}\n"))?;
-    let program = checked(&home, &shown, &text, asked.kind)?;
+    let text = mend(&home, asked, (&shown, text))?;
+    let program = match checked(&home, &shown, &text, asked.kind) {
+        Ok(program) => program,
+        Err(refused) if asked.is_json => {
+            print!("{}", refused.json());
+            return Ok(ExitCode::FAILURE);
+        }
+        Err(refused) => return Err(refused.text()),
+    };
     if asked.command == "check" {
         return Ok(ExitCode::SUCCESS);
     }

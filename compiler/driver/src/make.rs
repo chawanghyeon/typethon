@@ -5,6 +5,7 @@ use std::process::Command;
 use codegen::{Entry, Unit, chooser, emit};
 use store::{Store, key};
 
+use crate::joined::joined;
 use crate::{Checked, Home, Kind};
 
 const OPTIONS: [&str; 3] = ["-fPIC", "-Wno-override-module", "-c"];
@@ -97,14 +98,14 @@ pub fn build(home: &Home, checked: &Checked, out: &Path, kind: Kind) -> io::Resu
 pub fn build_together(home: &Home, programs: &[&Checked], out: &Path, effort: Effort) -> io::Result<()> {
     let store = Store::open(&home.cache)?;
     let mut names = Vec::new();
-    let mut objects = Vec::new();
+    let mut codes = Vec::new();
     for program in programs {
         let text = program.sources.0.first().map_or("", |source| source.text.as_str());
         let name = format!("main_{}", key(&[text]));
-        objects.push(object(&store, &emit(&unit(program), &Entry::Named(&name)), effort)?);
+        codes.push(emit(&unit(program), &Entry::Named(&name)));
         names.push(name);
     }
-    objects.push(object(&store, &chooser(&names), effort)?);
+    let objects = [object(&store, &joined(&codes), effort)?, object(&store, &chooser(&names), effort)?];
     let shown: Vec<String> = objects.iter().map(|path| path.display().to_string()).collect();
     let runtime = std::fs::metadata(&home.runtime)?.modified()?;
     let made_of = format!("{} {runtime:?}", shown.join(" "));
