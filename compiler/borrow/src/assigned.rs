@@ -137,8 +137,14 @@ impl Moves<'_> {
         line.rsplit_once("for ").is_some_and(|(_, targets)| !targets.contains(" in "))
     }
 
+    fn is_base_made(&self, place: &Place) -> bool {
+        let is_hidden =
+            matches!(place.root, Root::Local(at) if self.body.locals[large(at.0)].name.is_empty());
+        is_hidden && self.program.signatures[large(self.body.id.0)].name.ends_with("__init__")
+    }
+
     fn ends_whole(&self, place: &Place) -> bool {
-        if matches!(place.root, Root::Local(local) if self.body.locals[large(local.0)].name.is_empty()) {
+        if self.is_base_made(place) {
             return false;
         }
         (0..place.path.len()).any(|long| {

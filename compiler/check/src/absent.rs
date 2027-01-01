@@ -1,9 +1,12 @@
+use resolve::Bound;
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large, small};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, StmtKind as Written};
 
 use types::{ClassId, Copied, Type};
 
 use crate::world::World;
+
+const FUTURE: &str = "from __future__ ";
 
 pub(crate) const HOMES: [(&str, &[&str]); 5] = [
     ("dataclasses", &["asdict", "astuple", "dataclass", "field", "fields", "is_dataclass", "replace"]),
@@ -42,22 +45,27 @@ pub(crate) const HOMES: [(&str, &[&str]); 5] = [
 impl World<'_> {
     pub(crate) fn import_edit(&self, unit: usize, line: &str) -> Option<Edit> {
         let module = &self.units[unit].module;
+        let is_text = |stmt: &ast::Stmt| {
+            matches!(&stmt.kind, Written::Expr(id)
+                if matches!(module.exprs[*id].kind, Ast::Literal(Literal::Str(_))))
+        };
+        let from = |stmt: &ast::Stmt, home: &str| matches!(&stmt.kind, Written::Import(one) if one.level == 0 && one.from.as_deref() == Some(home));
         if let Some((home, name)) = line.strip_prefix("from ").and_then(|rest| rest.split_once(" import ")) {
-            let listed = module.body.iter().find_map(|stmt| match &stmt.kind {
-                Written::Import(one) if one.level == 0 && one.from.as_deref() == Some(home) => {
-                    one.names.last()
-                }
+            let top = module
+                .body
+                .iter()
+                .take_while(|stmt| matches!(stmt.kind, Written::Import(_)) || is_text(stmt));
+            let listed = top.filter(|stmt| from(stmt, home)).find_map(|stmt| match &stmt.kind {
+                Written::Import(one) => one.names.last(),
                 _ => None,
             });
             if let Some(last) = listed.filter(|last| &*last.name != "*") {
                 return Some(Edit { span: last.span.at_end(), text: format!(", {name}") });
             }
         }
-        let is_text = |stmt: &ast::Stmt| {
-            matches!(&stmt.kind, Written::Expr(id)
-                if matches!(module.exprs[*id].kind, Ast::Literal(Literal::Str(_))))
-        };
-        let first = module.body.iter().find(|stmt| !is_text(stmt))?;
+        let is_first = line.starts_with(FUTURE);
+        let is_above = |stmt: &&ast::Stmt| is_text(stmt) || !is_first && from(stmt, "__future__");
+        let first = module.body.iter().find(|stmt| !is_above(stmt))?;
         Some(Edit { span: first.span.at_start(), text: format!("{line}\n") })
     }
 
@@ -129,22 +137,50 @@ impl World<'_> {
     }
 
     pub(crate) fn decorator_imports(&mut self) {
-        let unit = &self.units[0];
-        let classes = unit.found.classes.iter().map(|(class, _)| *class);
-        let inside = classes.clone().flat_map(|class| &class.body);
-        let functions = unit.module.body.iter().chain(inside).filter_map(|stmt| match &stmt.kind {
-            Written::Function(function) => Some(&function.decorators),
-            _ => None,
-        });
-        let all: Vec<ast::ExprId> =
-            classes.map(|class| &class.decorators).chain(functions).flatten().copied().collect();
+        let mut all = Vec::new();
+        decorators_of(&self.units[0].module.body, &mut all);
         for id in all {
             let exprs = &self.units[0].module.exprs;
             let named = match &exprs[id].kind {
                 Ast::Call(call) => call.callee,
                 _ => id,
             };
-            self.absent_name(named);
+            if !self.absent_name(named) {
+                self.not_applied(id);
+            }
+        }
+    }
+
+    fn not_applied(&mut self, id: ast::ExprId) {
+        let unit = &self.units[0];
+        let exprs = &unit.module.exprs;
+        let Some(name) = ast::decorator_name(exprs, id) else {
+            return;
+        };
+        let is_mark = match unit.found.bound(name) {
+            Some(Bound::From(..) | Bound::Module(_)) => true,
+            Some(_) => false,
+            None => ["property", "staticmethod", "classmethod"].contains(&&**name),
+        };
+        if is_mark {
+            return;
+        }
+        let (span, text) = (exprs[id].span, format!("`{name}` decorates a method or a class"));
+        let fix =
+            Fix::help(format!("decorate a function of the top level, or call `{name}` on the function"));
+        self.error_with(Code::UnsupportedSyntax, span, text, fix);
+    }
+}
+
+fn decorators_of(body: &[ast::Stmt], all: &mut Vec<ast::ExprId>) {
+    for stmt in body {
+        match &stmt.kind {
+            Written::Function(one) => all.extend(&one.decorators),
+            Written::Class(one) => {
+                all.extend(&one.decorators);
+                decorators_of(&one.body, all);
+            }
+            _ => {}
         }
     }
 }

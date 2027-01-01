@@ -1,0 +1,14 @@
+error[unsupported-syntax]: `loud` decorates a method or a class
+  --> decorated_where_not_applied.py:11:6
+   |
+11 |     @loud
+   |      ^^^^
+   = help: decorate a function of the top level, or call `loud` on the function
+
+error[unsupported-syntax]: typethon does not have this kind of function inside a function yet
+  --> decorated_where_not_applied.py:17:5
+   |
+17 |     @loud
+   |     ^^^^^
+
+2 errors

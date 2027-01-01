@@ -1,0 +1,15 @@
+error[forward-reference]: `Late` is defined below `Pair`, which CPython builds when the module loads
+ --> inner_class_named_early.py:3:14
+  |
+3 | Pair = tuple[Late, int]
+  |              ^^^^
+  = help: define `Late` above `Pair`
+
+error[forward-reference]: `Color` is not defined yet where CPython evaluates this annotation
+ --> inner_class_named_early.py:7:28
+  |
+7 |     def paint(self, color: Color) -> str:
+  |                            ^^^^^
+  = help: add `from __future__ import annotations`, so CPython does not evaluate annotations (safe fix)
+
+2 errors

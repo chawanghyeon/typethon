@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use resolve::Bound;
 use types::syntax::diagnostics::{Code, Diagnostic, Fix, Span};
 use types::syntax::{self as ast, ExprId, ExprKind as Ast, Name, StmtKind as Written};
 
@@ -74,6 +75,12 @@ impl Loading<'_, '_> {
         crate::builtins::builtin(name).is_some() || self.world.library_class(name).is_some()
     }
 
+    fn is_inner_later(&self, name: &Name, used: Span) -> bool {
+        let is_bare = name.contains('.') && !self.world.input.sources.text(used).contains('.');
+        let found = &self.world.units[0].found;
+        is_bare && found.classes.iter().any(|(class, span)| class.name == *name && span.start > used.start)
+    }
+
     fn is_quoted(&self, span: Span) -> bool {
         let before = Span { start: span.start.saturating_sub(1), end: span.start, ..span };
         matches!(self.world.input.sources.text(before), "\"" | "'")
@@ -86,11 +93,13 @@ impl Loading<'_, '_> {
         }
         if let Ast::Name(name) = &expr.kind {
             let state = match names.0.get(name).or_else(|| self.given.get(name)) {
+                _ if self.is_inner_later(name, expr.span) => "is not defined yet".to_owned(),
                 None if names.1.contains(name) && !self.is_builtin(name) => "is not defined yet".to_owned(),
                 Some(Some(line)) if is_used => format!("is the function of line {line}"),
                 _ => return None,
             };
-            let text = format!("`{name}` {state} where CPython evaluates this annotation");
+            let shown = self.world.text(0, id);
+            let text = format!("`{shown}` {state} where CPython evaluates this annotation");
             let line = "from __future__ import annotations";
             let edits = self.world.import_edit(0, line).into_iter().collect();
             let fix = Fix::safe(format!("add `{line}`, so CPython does not evaluate annotations"), edits);
@@ -106,6 +115,20 @@ impl Loading<'_, '_> {
 }
 
 impl Loading<'_, '_> {
+    fn unready_alias(&self, stmt: &ast::Stmt, coming: &BTreeSet<Name>) -> Option<Diagnostic> {
+        let Written::Assign(targets, value) = &stmt.kind else {
+            return None;
+        };
+        let name = self.exprs[*targets.first()?].name()?;
+        if !matches!(self.world.units[0].found.bound(name), Some(Bound::Alias(_))) {
+            return None;
+        }
+        let (later, id) = self.later(*value, coming)?;
+        let text = format!("`{later}` is defined below `{name}`, which CPython builds when the module loads");
+        let fix = Fix::help(format!("define `{later}` above `{name}`"));
+        Some(Diagnostic::new(Code::ForwardReference, self.exprs[id].span, text).with(fix))
+    }
+
     fn later(&self, id: ExprId, coming: &BTreeSet<Name>) -> Option<(Name, ExprId)> {
         match &self.exprs[id].kind {
             Ast::Name(name) => {
@@ -182,7 +205,9 @@ impl World<'_> {
     }
 
     pub(crate) fn defaults_ready(&mut self) {
-        self.loaded(&|loading, stmt, coming| loading.unready_default(stmt, coming));
+        self.loaded(&|loading, stmt, coming| {
+            loading.unready_default(stmt, coming).or_else(|| loading.unready_alias(stmt, coming))
+        });
     }
 
     pub(crate) fn annotations_ready(&mut self) {
