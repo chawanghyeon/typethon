@@ -2,7 +2,8 @@ use diagnostics::Span;
 
 use crate::Reader;
 use crate::tree::{
-    Call, Expr, ExprId, ExprKind, Function, Literal, Loop, Many, Name, Over, Param, Passing, Stmt, StmtKind,
+    Binary, Call, Expr, ExprId, ExprKind, Function, Literal, Loop, Many, Name, Over, Param, Passing, Stmt,
+    StmtKind,
 };
 
 const READERS: [&str; 6] = ["iter", "map", "filter", "zip", "enumerate", "reversed"];
@@ -170,7 +171,9 @@ impl Reader<'_> {
                 | ExprKind::Tuple(_)
                 | ExprKind::Many { .. }
         );
-        if !is_made || self.is_inside {
+        let is_function = matches!(self.exprs[value].kind, ExprKind::Name(_) | ExprKind::Lambda(_))
+            && annotation.is_some_and(|id| self.is_callable(id));
+        if !(is_made || is_function) || self.is_inside {
             return value;
         }
         let name = Name::from(format!("$default{}", span.start));
@@ -185,6 +188,18 @@ impl Reader<'_> {
         };
         self.defaults.push(Stmt { kind, span });
         self.exprs.add(ExprKind::Name(name), span)
+    }
+
+    fn is_callable(&self, annotation: ExprId) -> bool {
+        match &self.exprs[annotation].kind {
+            ExprKind::Name(name) => &**name == "Callable",
+            ExprKind::Binary(Binary::BitOr, one, other) => self.is_callable(*one) || self.is_callable(*other),
+            ExprKind::Subscript(of, inside) => match self.exprs[*of].name() {
+                Some(name) if matches!(&**name, "own" | "inout") => self.is_callable(*inside),
+                _ => self.is_callable(*of),
+            },
+            _ => false,
+        }
     }
 
     fn is_reader(&self, call: &Call) -> bool {

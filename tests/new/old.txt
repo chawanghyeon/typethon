@@ -71,6 +71,7 @@ run/classes/flag_by_its_name.py
 run/classes/flag_defined_high_to_low.py
 run/classes/flag_matched_and_formatted.py
 run/classes/flags.py
+run/classes/function_field_behind_base.py
 run/classes/generator_method_of_a_stored_protocol.py
 run/classes/generator_method_of_each_subclass.py
 run/classes/generator_method_that_takes_a_list.py
@@ -144,6 +145,7 @@ run/classes/polymorphism.py
 run/classes/polymorphism_structures.py
 run/classes/post_init_of_second_base.py
 run/classes/print_objects.py
+run/classes/property_gives_a_function.py
 run/classes/property_named_like_field.py
 run/classes/property_names.py
 run/classes/property_setters.py
@@ -578,10 +580,13 @@ run/functions/empty_list_arguments.py
 run/functions/ended_before_later_value.py
 run/functions/enum_as_a_mark.py
 run/functions/filter_with_inner_name.py
+run/functions/function_as_default.py
 run/functions/function_table.py
 run/functions/function_value_iterators.py
 run/functions/function_value_runs_itself.py
 run/functions/function_values.py
+run/functions/function_values_in_lists.py
+run/functions/function_values_owned.py
 run/functions/function_values_with_defaults.py
 run/functions/functions_in_star_arguments.py
 run/functions/gather_of_a_coroutine_without_a_result.py
@@ -603,6 +608,7 @@ run/functions/generic_run_time_template.py
 run/functions/generic_shapes.py
 run/functions/generic_star_args.py
 run/functions/generics.py
+run/functions/handlers_of_mixed_contracts.py
 run/functions/iter_locals.py
 run/functions/iter_sentinel.py
 run/functions/iter_sentinel_stops.py
@@ -610,6 +616,7 @@ run/functions/iterables_passed_on.py
 run/functions/iterator_keeps_value.py
 run/functions/iterator_of_own_class.py
 run/functions/keyword_arguments.py
+run/functions/lambda_to_generic_class.py
 run/functions/lambdas_without_parameters.py
 run/functions/literal_containers_read.py
 run/functions/literal_from_a_tested_text.py

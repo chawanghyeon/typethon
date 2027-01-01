@@ -177,6 +177,57 @@ impl<'a> FnCx<'_, 'a> {
     }
 }
 
+fn strongest(one: Mode, other: Mode) -> Option<Mode> {
+    match (one, other) {
+        (Mode::Read, mode) | (mode, Mode::Read) => Some(mode),
+        _ => (one == other).then_some(one),
+    }
+}
+
+fn joined(one: FuncType, other: &FuncType) -> Option<FuncType> {
+    let is_same = one.result == other.result && one.params.len() == other.params.len();
+    let pairs = one.params.into_iter().zip(&other.params);
+    let params = pairs.map(|((mode, of), (also, kind))| {
+        strongest(mode, *also).filter(|_| of == *kind).map(|mode| (mode, of))
+    });
+    let params = params.collect::<Option<Vec<_>>>()?;
+    is_same.then_some(FuncType { params, result: one.result })
+}
+
+impl FnCx<'_, '_> {
+    pub(crate) fn held_functions(&mut self, rows: &[Vec<ast::ExprId>]) -> Checked<Option<Vec<Type>>> {
+        let mut made: Option<FuncType> = None;
+        let mut keys = Vec::new();
+        for row in rows {
+            let [before @ .., last] = row.as_slice() else { return Ok(None) };
+            for key in before {
+                let Ast::Literal(key) = &self.exprs[*key].kind else { return Ok(None) };
+                keys.push(crate::signatures::literal_type(key));
+            }
+            let Some(own) = self.function_shown(*last)? else { return Ok(None) };
+            let Some(next) = made.map_or(Some(own.clone()), |made| joined(made, &own)) else {
+                return Ok(None);
+            };
+            made = Some(next);
+        }
+        let Some(func) = made.filter(|_| keys.windows(2).all(|pair| pair[0] == pair[1])) else {
+            return Ok(None);
+        };
+        let of = self.world.callable(func)?;
+        Ok(Some(keys.into_iter().take(1).chain([of]).collect()))
+    }
+
+    fn function_shown(&mut self, id: ast::ExprId) -> Checked<Option<FuncType>> {
+        let Ast::Name(name) = &self.exprs[id].kind else { return Ok(None) };
+        let is_written = matches!(self.world.bound(self.scope.unit, name), Some((_, Bound::Function(_))));
+        if !is_written || self.is_variable(name) || self.nested_named(name).is_some() {
+            return Ok(None);
+        }
+        let Some(aim) = self.aimed_at(id, None)? else { return Ok(None) };
+        self.shown_type(&aim, self.exprs[id].span)
+    }
+}
+
 pub(crate) fn is_gathered(param: &ParamType) -> bool {
     matches!(param.passing, ast::Passing::Rest | ast::Passing::Named)
 }

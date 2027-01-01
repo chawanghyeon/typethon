@@ -86,7 +86,15 @@ impl World<'_> {
         let func = self.func_type(of).ok_or(Failed)?;
         let borrows = fields.iter().any(|field| self.classes.borrows(&field.kind));
         let (name, base) = (shown.clone(), of.class());
-        self.classes.0.push(Class { name, fields, base, borrows, ..Class::default() });
+        self.classes.0.push(Class {
+            name,
+            fields,
+            base,
+            borrows,
+            is_shared: true,
+            counts: Some(0),
+            ..Class::default()
+        });
         let args = vec![Type::Func(func)];
         let info = ClassInfo {
             decl,
@@ -134,6 +142,7 @@ impl<'a> FnCx<'_, 'a> {
         let span = exprs[id].span;
         self.fits_place(&aim, &func, id)?;
         self.gives_nothing(&aim, &func, id)?;
+        let lends = lends && (self.scope.unit > 0 || *wanted == of);
         let (fields, parts, pointed) = self.parts_held(&aim, id, lends)?;
         let name = self.world.text(self.scope.unit, id).into();
         let name = if matches!(exprs[id].kind, Ast::Lambda(_)) { LAMBDA.into() } else { name };
@@ -160,11 +169,13 @@ impl<'a> FnCx<'_, 'a> {
 
     fn parts_held(&mut self, aim: &Aim, id: ast::ExprId, lends: bool) -> Checked<Held> {
         let span = self.exprs[id].span;
-        let (mut fields, mut parts, mut pointed) = (Vec::new(), Vec::new(), Vec::new());
+        let count = Field { name: "$holders".into(), kind: Type::Int };
+        let (mut fields, mut parts, mut pointed) = (vec![count], vec![self.literal_int(0, span)], Vec::new());
         for (at, (value, mode)) in aim.front.iter().enumerate() {
             let kind = self.of(*value);
             let is_shared = self.world.classes.is_shared(&kind);
-            let points = lends && !(is_shared && *mode == Mode::Read);
+            let is_held = is_shared && !self.world.classes.is_closure(&kind);
+            let points = lends && !(is_held && *mode == Mode::Read);
             if !lends && is_shared {
                 self.stays(id, *value, *mode)?;
             }
@@ -353,8 +364,8 @@ impl<'a> FnCx<'_, 'a> {
         let own = self.local_read(LocalId(0), span);
         for (at, points) in adapt.pointed.iter().enumerate() {
             let class = self.of(own).class().ok_or(Failed)?;
-            let kind = self.world.classes[class].fields[at].kind.clone();
-            let field = self.add(ExprKind::Field(own, at), kind.clone(), span);
+            let kind = self.world.classes[class].fields[at + 1].kind.clone();
+            let field = self.add(ExprKind::Field(own, at + 1), kind.clone(), span);
             args.push(match kind {
                 Type::Raw(of) if *points => {
                     let of = (*of).clone();

@@ -2,8 +2,9 @@ use std::collections::BTreeSet;
 
 use types::syntax::StmtKind;
 use types::syntax::diagnostics::{Code, Fix, Span, large, small};
-use types::{ClassId, FuncId, Mode, ParamType, Type};
+use types::{ClassId, FuncId, Mode, ParamType, Start, Type};
 
+use crate::funcs::Func;
 use crate::funcs::{Key, has};
 use crate::goes::has_yield;
 use crate::world::World;
@@ -95,6 +96,24 @@ impl World<'_> {
         refused(func.span, text, format!("{help}, or start its name with `_`"))
     }
 
+    fn told_default(&self, func: &Func, param: &ParamType) -> Crosses {
+        let is_function = param.kind.members().iter().any(|one| self.classes.is_closure(one));
+        let written = func.decl.iter().flat_map(|decl| &decl.params).find(|one| one.name == param.name);
+        let Some(Start::Value(at)) = param.default.as_ref().filter(|_| is_function) else {
+            return Ok(());
+        };
+        let found = &self.units[func.scope.unit].found;
+        let value = at.checked_sub(self.units[func.scope.unit].values).and_then(|at| found.values.get(at));
+        let id = value.map(|value| value.written).or_else(|| written.and_then(|one| one.default));
+        let span = id.map_or(func.span, |id| self.units[func.scope.unit].module.exprs[id].span);
+        let text = format!(
+            "`{}` is called from Python, and its default is the function `{}`, which stays in the module",
+            func.name,
+            self.input.sources.text(span)
+        );
+        refused(span, text, "take `None` as the default and test for it")
+    }
+
     fn crosses_call(&self, id: FuncId, entered: &mut BTreeSet<ClassId>) -> Crosses {
         let func = self.func(id);
         let (Some(params), Some(result)) = (&func.params, &func.result) else {
@@ -105,6 +124,7 @@ impl World<'_> {
         self.told_waiting(id, params)?;
         params.iter().try_for_each(|param| self.told_changed(id, param))?;
         for param in params {
+            self.told_default(func, param)?;
             self.crosses(&param.kind, func.span, entered)?;
         }
         let item = result.class().filter(|_| self.classes.is_iterator(result));

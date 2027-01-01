@@ -368,7 +368,8 @@ impl<'w, 'a> FnCx<'w, 'a> {
 
     fn outlives(&self, of: &Type, mode: Mode) -> bool {
         let classes = &self.world.classes;
-        self.yields.is_some() && mode == Mode::Read && classes.is_shared(of) && classes.needs_drop(of)
+        let is_kept = classes.is_shared(of) && !classes.is_closure(of);
+        self.yields.is_some() && mode == Mode::Read && is_kept && classes.needs_drop(of)
     }
 
     fn settled(&mut self, before: usize) -> Type {

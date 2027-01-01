@@ -1,7 +1,8 @@
-error[invalid-constant]: a default value is built from literals, operators, tuples and earlier module constants
+error[invalid-export]: `use` is called from Python, and its default is the function `twice`, which stays in the module
  --> module_function_default.py:8:35
   |
 8 | def use(f: Callable[[int], int] = twice) -> int:
   |                                   ^^^^^
+  = help: take `None` as the default and test for it
 
 1 error

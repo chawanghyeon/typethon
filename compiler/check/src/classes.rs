@@ -48,6 +48,10 @@ fn same_args(known: &[Type], args: &[Type]) -> bool {
     known.len() == args.len() && known.iter().zip(args).all(is_same)
 }
 
+fn counted_in(is_function: bool, is_error: bool) -> Option<usize> {
+    if is_function { Some(0) } else { is_error.then_some(HOLDERS) }
+}
+
 impl<'a> World<'a> {
     pub(crate) fn open_classes(&mut self) {
         let mut open = Vec::new();
@@ -140,8 +144,8 @@ impl<'a> World<'a> {
             is_function,
             is_protocol: self.is_protocol(decl),
             borrows,
-            is_shared: is_handle || is_error,
-            counts: is_error.then_some(HOLDERS),
+            is_shared: is_handle || is_error || is_function,
+            counts: counted_in(is_function, is_error),
             ..Class::default()
         });
         self.infos.push(ClassInfo {

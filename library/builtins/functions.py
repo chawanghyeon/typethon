@@ -2,7 +2,8 @@ from typing import NoReturn
 
 
 class Callable[F]:
-    pass
+    def __init__(self) -> None:
+        self.__holders: int = 0
 
 
 class Closure[F](Callable[F]):

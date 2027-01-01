@@ -4,6 +4,7 @@ mod conflicts;
 mod early;
 mod endings;
 mod held;
+mod kept;
 mod live;
 mod loans;
 mod names;
@@ -32,6 +33,7 @@ pub fn check(bodies: &[Body], program: &Program, sources: &Sources) -> (Ends, Ve
             found.extend(loans::check(body, program, (&known, &tasks, sources)));
         }
         found.extend(wrong);
+        found.extend(kept::check(body, program));
         found.extend(tested::check(body, program, &known));
         found.extend(again::check(body, program, &known));
     }

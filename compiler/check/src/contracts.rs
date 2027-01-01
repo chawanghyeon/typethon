@@ -107,8 +107,16 @@ impl FnCx<'_, '_> {
         args.iter().copied().filter(holds).collect()
     }
 
+    fn is_lent_function(&self, made: ExprId) -> bool {
+        let expr = &self.tree[made];
+        self.world.classes.is_closure(&expr.of)
+            && matches!(expr.kind, ExprKind::Local(local) if self.modes.get(large(local.0)) == Some(&Mode::Read) || self.is_borrowed(local))
+    }
+
     pub(crate) fn kept_in(&mut self, local: LocalId, made: ExprId) -> Checked<StmtKind> {
-        if self.lends(made) && !self.world.classes.is_shared(&self.tree[made].of) {
+        let of = &self.tree[made].of;
+        let is_kept = self.world.classes.is_shared(of) && !self.is_lent_function(made);
+        if self.lends(made) && !is_kept {
             self.locals[large(local.0)].hold = Hold::Ref;
         }
         let is_pointer = matches!(self.locals[large(local.0)].kind, Type::To(_));

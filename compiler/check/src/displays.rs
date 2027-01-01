@@ -103,6 +103,23 @@ impl FnCx<'_, '_> {
         self.send(again, made, Vec::new(), span)
     }
 
+    fn known_rows(
+        &mut self,
+        how: Many,
+        rows: &[Vec<ast::ExprId>],
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<Vec<Type>> {
+        let mut held = self.held_by(wanted, library(how).0);
+        if held.is_empty() {
+            held = self.held_by(self.hints.get(&span.start), library(how).0);
+        }
+        if held.is_empty() && rows.len() > 1 {
+            held = self.held_functions(rows)?.unwrap_or_default();
+        }
+        Ok(held)
+    }
+
     fn held_rows(
         &mut self,
         how: Many,
@@ -110,10 +127,7 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<ExprId> {
-        let mut held = self.held_by(wanted, library(how).0);
-        if held.is_empty() {
-            held = self.held_by(self.hints.get(&span.start), library(how).0);
-        }
+        let held = self.known_rows(how, rows, wanted, span)?;
         if how == Many::Dict && rows.iter().any(|row| row.len() == 1) {
             self.learn_spread(rows, &held)?;
         }
