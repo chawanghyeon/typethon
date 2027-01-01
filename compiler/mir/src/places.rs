@@ -201,10 +201,36 @@ impl<'a> Builder<'a> {
                 self.refer_into(into, *then);
             }
             _ => {
-                let place = self.place(id).unwrap_or_else(|| self.lasting(id));
+                let is_again = self.referred.iter().filter(|(known, _)| *known == into).count() > 1;
+                let is_made = is_again && self.is_owned(id) && !self.is_named(id);
+                let place = if is_made { None } else { self.place(id) };
+                let place =
+                    place.unwrap_or_else(|| if is_again { self.renewed(id) } else { self.lasting(id) });
                 self.set(into, Value::Use(Operand::Refer(place, Mode::Read)), expr.span);
             }
         }
+    }
+
+    fn is_named(&self, id: ExprId) -> bool {
+        match &self.tree[id].kind {
+            ExprKind::Local(local) => {
+                !self.locals[types::syntax::diagnostics::large(local.0)].name.is_empty()
+            }
+            ExprKind::Member(of) | ExprKind::Into(of) => self.is_named(*of),
+            _ => false,
+        }
+    }
+
+    fn renewed(&mut self, id: ExprId) -> Place {
+        let expr = &self.tree[id];
+        let made = self.operand(id);
+        let into = Place::local(self.hidden(expr.of.clone(), expr.span));
+        if let Root::Local(local) = into.root {
+            self.lasting.push(local);
+        }
+        self.step(StepKind::Drop(into.clone()), expr.span);
+        self.step(StepKind::Set(into.clone(), Value::Use(made)), expr.span);
+        into
     }
 
     fn lasting(&mut self, id: ExprId) -> Place {

@@ -32,7 +32,7 @@ impl Builder<'_> {
         given.peek().is_some() && given.all(|(_, value)| self.is_owned(*value))
     }
 
-    fn is_owned(&self, id: ExprId) -> bool {
+    pub(crate) fn is_owned(&self, id: ExprId) -> bool {
         match &self.tree[id].kind {
             ExprKind::Local(local) => self.locals[large(local.0)].hold == Hold::Own,
             ExprKind::Member(of) => !matches!(self.tree[*of].of, Type::Lent(_)) && self.is_owned(*of),

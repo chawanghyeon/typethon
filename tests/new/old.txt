@@ -665,6 +665,7 @@ run/optionals/any_or_none.py
 run/optionals/any_walrus_truth.py
 run/optionals/assert_narrows.py
 run/optionals/borrowed_choice.py
+run/optionals/branch_reads_below_a_tested_name.py
 run/optionals/default_assigned.py
 run/optionals/field_kept_after_loop.py
 run/optionals/field_narrowing.py
@@ -791,6 +792,7 @@ run/ownership/pair_of_borrowed_parts.py
 run/ownership/part_behind_two_optionals_handed_over.py
 run/ownership/part_of_a_narrowed_optional_handed_over.py
 run/ownership/place_or_new.py
+run/ownership/rebound_from_parameter.py
 run/ownership/remove_own_item.py
 run/ownership/returned_view_methods.py
 run/ownership/returned_views.py

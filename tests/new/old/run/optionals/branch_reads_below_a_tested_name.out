@@ -1,0 +1,6 @@
+one [1, 2, 3] None
+one [0, 3] Link(name='one0', sizes=[10], after=None)
+one [10, 2] Link(name='one1', sizes=[11], after=None)
+one [11, 2] Link(name='one2', sizes=[12], after=None)
+[0, 5] ['last', 't'] nothing
+[0, -1, 3, 5, 5, 3] [Link(name='one', sizes=[1, 2, 3], after=None), Link(name='two', sizes=[4], after=Link(name='three', sizes=[5, 6], after=None))]
