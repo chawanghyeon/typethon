@@ -20,6 +20,8 @@ pub(crate) enum Around<'a> {
 pub(crate) struct Builder<'a> {
     pub(crate) program: &'a Program,
     pub(crate) tree: &'a Tree,
+    pub(crate) takes: usize,
+    pub(crate) captured: usize,
     pub(crate) lends: bool,
     pub(crate) makes: Option<LocalId>,
     pub(crate) stops: Vec<(ClassId, FuncId)>,
@@ -59,6 +61,8 @@ type Parted = BTreeMap<Role, LocalId>;
 fn built(program: &Program, function: &Function, (locals, parted): (Vec<Local>, Parted)) -> (Body, Owners) {
     let mut builder = Builder {
         program,
+        takes: function.params.len(),
+        captured: program.signatures[large(function.id.0)].captured,
         tree: &function.tree,
         lends: function.lends,
         makes: function.makes,

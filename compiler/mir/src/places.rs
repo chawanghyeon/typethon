@@ -320,9 +320,21 @@ impl<'a> Builder<'a> {
         }
     }
 
-    pub(crate) fn seen(&mut self, id: ExprId, mode: Mode) -> Option<Place> {
-        let is_read = mode == Mode::Read && self.tree[id].of.is_register();
-        if is_read { self.place(id) } else { None }
+    pub(crate) fn seen(&mut self, id: ExprId, mode: Mode, is_native: bool) -> Option<Place> {
+        let shared = if is_native { 0 } else { self.captured };
+        let stays = mode == Mode::Read && self.tree[id].of.is_register() && self.is_own_field(id, shared);
+        if stays { self.place(id) } else { None }
+    }
+
+    fn is_own_field(&self, id: ExprId, shared: usize) -> bool {
+        match &self.tree[id].kind {
+            ExprKind::Field(of, _) => self.is_own_field(*of, shared),
+            ExprKind::Local(local) => {
+                let local = types::syntax::diagnostics::large(self.part(*local, (id, false)).0);
+                local >= shared && (local < self.takes || self.locals[local].hold == Hold::Own)
+            }
+            _ => false,
+        }
     }
 
     pub(crate) fn lent_out(&mut self, id: ExprId) -> Operand {

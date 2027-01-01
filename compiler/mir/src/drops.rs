@@ -15,6 +15,7 @@ struct Drops<'a> {
 }
 
 pub fn elaborate(mut body: Body, classes: &Classes, globals: &[Global]) -> Body {
+    crate::last::hand_over(&mut body, classes, globals);
     let assigned = assigned(&body, classes, globals);
     let mut drops = Drops { classes, globals, assigned, flags: BTreeMap::new() };
     for at in 0..body.blocks.len() {

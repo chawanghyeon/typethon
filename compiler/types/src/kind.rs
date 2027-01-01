@@ -337,7 +337,26 @@ impl Classes {
     }
 
     pub fn is_deep(&self, of: &Type) -> bool {
-        self.reaches(self.kept_by(of), |one| one == of)
+        self.turns_to(self.kept_by(of), of) && !self.is_guarded_below(of)
+    }
+
+    fn turns_to(&self, from: Vec<Type>, of: &Type) -> bool {
+        self.reaches(from, |one| one == of)
+    }
+
+    fn is_guarded_below(&self, of: &Type) -> bool {
+        let is_raw = |kind: &Type| matches!(kind, Type::Raw(_));
+        let is_guard = |one: &Type| {
+            matches!(one, Type::Class(..))
+                && !self.kept_by(one).iter().any(is_raw)
+                && self.turns_to(self.kept_by(one), one)
+        };
+        let is_open = matches!(of, Type::Class(id, _) if self[*id].is_open);
+        let holds = |kind: &Type| match kind {
+            Type::Raw(one) if is_guard(one) => true,
+            kind => !self.turns_to(vec![kind.clone()], of),
+        };
+        !is_open && self.kept_by(of).iter().all(holds)
     }
 
     pub fn has_counted(&self, of: &Type) -> bool {
@@ -356,6 +375,16 @@ impl Classes {
             }
         }
         false
+    }
+
+    pub fn may_enter(&self, of: &Type) -> bool {
+        self.reaches(vec![of.clone()], |one| match one {
+            Type::Class(id, _) | Type::Bare(id, _) => {
+                self[*id].is_function || self[*id].is_open || self[*id].borrows
+            }
+            Type::Func(..) => true,
+            one => self.borrows(one),
+        })
     }
 
     fn kinds_in(&self, id: ClassId) -> Vec<Type> {

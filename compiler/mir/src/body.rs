@@ -73,6 +73,16 @@ pub enum Value {
     Take,
 }
 
+impl Value {
+    pub(crate) fn operands_mut(&mut self) -> Vec<&mut Operand> {
+        match self {
+            Self::Use(of) | Self::Wrap(_, of) | Self::Widen(_, of) | Self::Box(_, of) => vec![of],
+            Self::Make(parts) => parts.iter_mut().collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum StepKind {
     Set(Place, Value),

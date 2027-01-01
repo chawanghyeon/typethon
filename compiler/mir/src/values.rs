@@ -68,8 +68,12 @@ impl<'a> Builder<'a> {
         let modes: Vec<Mode> = signature.params.iter().map(|param| param.mode).collect();
         let (lasts, captured) = (signature.yields || matches!(of, Type::To(_)), signature.captured);
         let is_native = signature.is_native;
+        let may_enter = args.iter().any(|arg| self.classes().may_enter(&self.tree[*arg].of));
+        let only_reads = !lasts && !may_enter && modes.iter().all(|mode| *mode == Mode::Read);
         let given = |builder: &mut Self, (arg, mode): (&ExprId, Mode)| {
-            if is_native && let Some(place) = builder.seen(*arg, mode) {
+            if (is_native || only_reads)
+                && let Some(place) = builder.seen(*arg, mode, is_native)
+            {
                 return Operand::Peek(place);
             }
             let place = if lasts { builder.held_long(*arg, mode) } else { None };
