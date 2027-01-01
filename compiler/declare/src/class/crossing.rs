@@ -300,7 +300,8 @@ impl World<'_> {
         };
         let functions = found.functions.iter().enumerate().filter_map(function).collect();
         let classes = found.classes.iter().map(|(decl, _)| decl.name.clone());
-        Offered { functions, classes: classes.filter(|name| self.is_offered(name)).collect() }
+        let to_python = !self.input.is_program;
+        Offered { to_python, functions, classes: classes.filter(|name| self.is_offered(name)).collect() }
     }
 
     fn exported_function(&self, at: usize, entered: &mut BTreeSet<ClassId>) -> Crosses {

@@ -1,19 +1,19 @@
 error[borrow-conflict]: a task borrows `SHELF.box`, which gets another value while the task may run
-  --> module_value_replaced_beside_task.py:44:31
+  --> value_replaced_beside_task.py:44:31
    |
 44 |     one = asyncio.create_task(show(SHELF.box))
    |                               ^^^^^^^^^^^^^^^
    = help: change what `SHELF.box` holds in place, as with `.clear()`, or hand the task a value of its own with `own[...]`
 
 error[borrow-conflict]: a task borrows `NAMES`, which gets another value while the task may run
-  --> module_value_replaced_beside_task.py:45:31
+  --> value_replaced_beside_task.py:45:31
    |
 45 |     two = asyncio.create_task(words(NAMES))
    |                               ^^^^^^^^^^^^
    = help: change what `NAMES` holds in place, as with `.clear()`, or hand the task a value of its own with `own[...]`
 
 error[borrow-conflict]: `ROWS` is borrowed across this `await`, where another task can change it
-  --> module_value_replaced_beside_task.py:47:5
+  --> value_replaced_beside_task.py:47:5
    |
 47 |     await words(ROWS[0])
    |     ^^^^^^^^^^^^^^^^^^^^

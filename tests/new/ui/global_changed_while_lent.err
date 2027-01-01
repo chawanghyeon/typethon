@@ -1,0 +1,29 @@
+error[borrow-conflict]: this call changes the module-level `ROWS` while it is still borrowed here
+  --> global_changed_while_lent.py:53:5
+   |
+53 |     part(ROWS)
+   |     ^^^^^^^^^^
+   = help: copy what it needs of `ROWS` into a local first
+
+error[borrow-conflict]: this call changes the module-level `TABLE` while it is still borrowed here
+  --> global_changed_while_lent.py:54:5
+   |
+54 |     TABLE.visit()
+   |     ^^^^^^^^^^^^^
+   = help: copy what it needs of `TABLE` into a local first
+
+error[borrow-conflict]: this call changes the module-level `LOG` while it is still borrowed here
+  --> global_changed_while_lent.py:57:5
+   |
+57 |     ends.clear()
+   |     ^^^^^^^^^^^^
+   = help: copy what it needs of `LOG` into a local first
+
+error[borrow-conflict]: this call changes the module-level `LOG` while it is still borrowed here
+  --> global_changed_while_lent.py:61:5
+   |
+61 |     ends = [one for one in ends if one.number > 5]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `LOG` into a local first
+
+4 errors

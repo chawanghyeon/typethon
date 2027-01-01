@@ -1,0 +1,22 @@
+error[borrow-conflict]: this call changes the module-level `ITEMS` while it is still borrowed here
+  --> module_entered_again.py:19:9
+   |
+19 |         print(x)
+   |         ^^^^^^^^
+   = help: copy what it needs of `ITEMS` into a local first
+
+error[borrow-conflict]: this call changes the module-level `ITEMS` while it is still borrowed here
+  --> module_entered_again.py:24:18
+   |
+24 |         np.array(x)
+   |                  ^
+   = help: copy what it needs of `ITEMS` into a local first
+
+error[borrow-conflict]: `NAME` may hold another value here than when it was tested
+  --> module_entered_again.py:30:20
+   |
+30 |         return len(NAME)
+   |                    ^^^^
+   = help: keep what it needs of `NAME` in a local before that, or test it in between
+
+3 errors

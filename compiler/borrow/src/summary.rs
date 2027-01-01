@@ -10,6 +10,8 @@ use crate::traced::Traced;
 
 const CLOSING: &str = "GeneratorExit";
 
+const LEAVES: [&str; 3] = ["py_", "write_", "flush_output"];
+
 type Globals = BTreeSet<usize>;
 
 #[derive(Default)]
@@ -54,8 +56,23 @@ impl<'a> Summaries<'a> {
             summary.handed = handed(body, program);
             made.known.insert(body.id, summary);
         }
+        made.enter_again();
         made.close();
         made
+    }
+
+    fn enter_again(&mut self) {
+        let offered: BTreeSet<FuncId> = self.program.offered.functions.iter().copied().collect();
+        if !self.program.offered.to_python {
+            return;
+        }
+        for (at, signature) in self.program.signatures.iter().enumerate() {
+            let id = FuncId(small(at));
+            let leaves = LEAVES.iter().any(|front| signature.name.starts_with(front));
+            if leaves && !signature.span.in_program() && !self.known.contains_key(&id) {
+                self.known.insert(id, Summary { calls: offered.clone(), ..Summary::default() });
+            }
+        }
     }
 
     fn close(&mut self) {

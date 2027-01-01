@@ -81,6 +81,9 @@ impl Endings<'_> {
 }
 
 pub(crate) fn order(program: &Program, known: &Summaries) -> (Ends, Vec<Diagnostic>) {
+    if program.offered.to_python {
+        return (Ends::default(), Vec::new());
+    }
     let endings = Endings { program, known };
     let values = &program.values;
     let mut left: Vec<usize> =

@@ -196,6 +196,7 @@ pub struct Program {
 
 #[derive(Debug, Clone, Default)]
 pub struct Offered {
+    pub to_python: bool,
     pub functions: Vec<FuncId>,
     pub classes: Vec<Name>,
 }
