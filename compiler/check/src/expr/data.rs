@@ -60,7 +60,7 @@ impl FnCx<'_, '_> {
         self.made_of_parts(class, parts, out, span)
     }
 
-    pub(super) fn made_of_parts(
+    pub(crate) fn made_of_parts(
         &mut self,
         class: ClassId,
         parts: Vec<Option<ExprId>>,

@@ -28,6 +28,7 @@ impl FnCx<'_, '_> {
             Derive::LessEq => self.less_body(&of, true, span),
             Derive::Show => self.show_body(&of, span),
             Derive::Text => self.text_body(&of, span),
+            Derive::Offer => self.offer_body(&of, span),
             Derive::Call => self.never_body(span),
             Derive::Label | Derive::Value | Derive::Named | Derive::Find => self.enum_body(how, &of, span),
             Derive::Part(at) => self.part_body(at, &of, span),

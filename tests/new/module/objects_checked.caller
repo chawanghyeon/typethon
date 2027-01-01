@@ -1,0 +1,26 @@
+import objects_checked
+from objects_checked import Part, Whole
+
+
+def tried(run):
+    try:
+        print(run())
+    except Exception as e:
+        print(type(e).__name__, e)
+
+
+whole = objects_checked.made(1)
+whole.grow(2)
+part = whole.part
+print(part, whole.part == part)
+tried(lambda: objects_checked.grown(part))
+tried(lambda: setattr(part, "n", 5))
+whole.part = Part(9)
+print(whole)
+own = Part(3)
+objects_checked.grown(own)
+print(own)
+tried(lambda: Part("a"))
+tried(lambda: objects_checked.grown(3))
+tried(lambda: Whole.__new__(Whole).rows)
+tried(lambda: type("Sub", (Part,), {}))

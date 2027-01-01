@@ -1,4 +1,4 @@
-use std::ffi::{c_char, c_int, c_long, c_longlong, c_void};
+use std::ffi::{c_char, c_int, c_long, c_longlong, c_uint, c_void};
 
 pub(crate) type Object = *mut c_void;
 pub(crate) type Called = unsafe extern "C" fn(Object, *const Object, isize, Object) -> Object;
@@ -33,6 +33,25 @@ pub(crate) struct ModuleDef {
     pub(crate) free: Object,
 }
 
+#[repr(C)]
+pub(crate) struct TypeSlot {
+    pub(crate) at: c_int,
+    pub(crate) held: *mut c_void,
+}
+
+#[repr(C)]
+pub(crate) struct TypeSpec {
+    pub(crate) name: *const c_char,
+    pub(crate) size: c_int,
+    pub(crate) item: c_int,
+    pub(crate) flags: c_uint,
+    pub(crate) slots: *mut TypeSlot,
+}
+
+pub(crate) const TYPE_ENDS: c_int = 52;
+pub(crate) const TYPE_FREE: c_int = 74;
+pub(crate) const TYPE_PLAIN: c_uint = 1 << 18;
+pub(crate) const TYPE_IS_BASE: c_uint = 1 << 10;
 pub(crate) const FAST_WITH_KEYWORDS: c_int = 0x80 | 0x02;
 pub(crate) const API: c_int = 1013;
 
@@ -41,6 +60,10 @@ unsafe extern "C" {
     pub(crate) fn PyObject_SetAttrString(of: Object, name: *const c_char, value: Object) -> c_int;
     pub(crate) fn PyObject_GetAttrString(of: Object, name: *const c_char) -> Object;
     pub(crate) fn PyCMethod_New(def: *mut MethodDef, own: Object, module: Object, class: Object) -> Object;
+    pub(crate) fn PyType_FromSpec(spec: *mut TypeSpec) -> Object;
+    pub(crate) fn PyType_GetSlot(of: Object, at: c_int) -> *mut c_void;
+    pub(crate) fn PyType_GenericAlloc(of: Object, count: isize) -> Object;
+    pub(crate) fn PyInstanceMethod_New(of: Object) -> Object;
     pub(crate) fn PyCapsule_New(
         held: *mut c_void,
         name: *const c_char,

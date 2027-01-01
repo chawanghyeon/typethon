@@ -36,6 +36,7 @@ pub enum Derive {
     Value,
     Named,
     Find,
+    Offer,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -287,6 +288,7 @@ impl<'a> World<'a> {
             Derive::SameWithin(class) => params.push(param("right", &self.type_of(class), Mode::Read)),
             Derive::Equal | Derive::Less | Derive::LessEq => params.push(param("right", of, Mode::Read)),
             Derive::Hash | Derive::Name | Derive::Number => {}
+            Derive::Offer => params.clear(),
             Derive::Part(_) | Derive::Label | Derive::Value | Derive::Named | Derive::Find => {}
             Derive::Call => params = self.call_params(self.classes.bare(of), of).0,
             Derive::Show | Derive::Text => {
@@ -297,7 +299,7 @@ impl<'a> World<'a> {
         func.result = Some(match how {
             Derive::Equal | Derive::Less | Derive::LessEq => Type::Bool,
             Derive::Same | Derive::SameWithin(_) => Type::Bool,
-            Derive::Hash | Derive::Number => Type::Int,
+            Derive::Hash | Derive::Number | Derive::Offer => Type::Int,
             Derive::Name => Type::Str,
             Derive::Part(_) | Derive::Label | Derive::Value | Derive::Named | Derive::Find => gives,
             Derive::Call => self.call_params(self.classes.bare(of), of).1,

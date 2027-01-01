@@ -1,0 +1,9 @@
+Part(n=3) True
+TypeError this Part is a copy of a part of another object, so changing it would change nothing else
+TypeError this Part is a copy of a part of another object, so changing it would change nothing else
+Whole(part=Part(n=9), rows=[1])
+Part(n=4)
+TypeError expected int, got str
+TypeError expected Part, got int
+TypeError this Whole was made without its `__init__`
+TypeError type 'objects_checked.Part' is not an acceptable base type

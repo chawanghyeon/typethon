@@ -1,0 +1,18 @@
+Point(x=3, y=1.5, tags=[]) 3 1.5 [] 6 Point(x=0, y=0.0, tags=[]) Point(x=1, y=2.0, tags=['a'])
+Point(x=8, y=1.5, tags=[]) Point(x=9, y=1.5, tags=[]) True False False
+Point(x=11, y=1.5, tags=[]) Point(x=11, y=1.5, tags=[]) 27
+TypeError Point.__init__() missing 1 required positional argument: 'x'
+TypeError unhashable type: 'Point'
+AttributeError 'Point' object has no attribute 'nope'
+Point Point objects A point.
+True ['x', 'y', 'tags']
+{'x': 11, 'y': 1.5, 'tags': []} Point(x=1, y=1.5, tags=[])
+Key(a=1, b='b') True True [Key(a=1, b='b'), Key(a=2, b='a')]
+1 1
+FrozenInstanceError cannot assign to field 'a'
+TypeError '<' not supported between instances of 'Key' and 'int'
+11 11 Point(x=11, y=1.5, tags=[]) 16 True
+None
+11 1.5
+['Point(x=1, y=1.5, tags=[])']
+objects.Key

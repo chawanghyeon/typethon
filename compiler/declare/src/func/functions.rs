@@ -18,6 +18,8 @@ pub enum Target {
     Class(usize),
     Builtin(Builtin, Name),
     Method(Name),
+    Start(ClassId),
+    Field(ClassId, usize, bool),
 }
 
 #[derive(Clone)]

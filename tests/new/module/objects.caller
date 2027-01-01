@@ -1,0 +1,46 @@
+import contextlib
+import dataclasses
+import io
+import sys
+
+sys.path.append("tests/packages")
+with contextlib.redirect_stdout(io.StringIO()):
+    import tinypkg
+
+import objects
+from objects import Counter, Key, Point
+
+
+def tried(run):
+    try:
+        print(run())
+    except Exception as e:
+        print(type(e).__name__, e)
+
+
+p = Point(3)
+print(p, p.x, p.y, p.tags, p.double, Point.origin(), Point(1, 2.0, ["a"]))
+p.move()
+p.move(by=4)
+print(p, p.moved(1), p == Point(8), p != Point(8), p == 3)
+p.x = 11
+print(p, objects.shown(p), objects.total([p, p, Point(y=2.0, x=5)]))
+tried(lambda: Point())
+tried(lambda: hash(p))
+tried(lambda: p.nope)
+print(Point.__name__, Point.__qualname__, Point.__module__, Point.__doc__)
+print(dataclasses.is_dataclass(p), [f.name for f in dataclasses.fields(p)])
+print(dataclasses.asdict(p), dataclasses.replace(p, x=1))
+k = Key(1, "b")
+print(k, k < Key(2, "a"), k >= Key(1, "a"), sorted([Key(2, "a"), k]))
+print({k: 1}[Key(1, "b")], len({k, Key(1, "b")}))
+tried(lambda: setattr(k, "a", 3))
+tried(lambda: k < 3)
+c = Counter()
+print(c.add(p), len(c), c.last, (c + Counter(5)).n, isinstance(c, Counter))
+c.last = None
+print(c.last)
+match p:
+    case Point(x, y):
+        print(x, y)
+objects.names()

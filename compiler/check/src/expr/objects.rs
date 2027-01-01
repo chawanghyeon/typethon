@@ -279,12 +279,18 @@ impl FnCx<'_, '_> {
             let made = self.as_tuple(value);
             return self.hash(made, span);
         }
-        if of.class().is_some() || matches!(of, Type::Func(_) | Type::Raw(_)) {
+        let is_frozen = self.is_frozen_key(&of);
+        if !is_frozen && of.class().is_some() || matches!(of, Type::Func(_) | Type::Raw(_)) {
             let text = format!("{of} cannot be a dict key or a set item");
             return self.fail(Code::InvalidKeyType, span, text);
         }
         let func = self.world.derived(Derive::Hash, &of);
         Ok(self.add(ExprKind::Call(func, vec![value]), Type::Int, span))
+    }
+
+    pub(crate) fn is_frozen_key(&self, of: &Type) -> bool {
+        let is_open = of.class().is_none_or(|class| self.world.classes[class].is_open);
+        !is_open && self.data_of(of).is_some_and(|(data, _)| data.is_frozen && data.equals)
     }
 
     pub(crate) fn shown_text(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {

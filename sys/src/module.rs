@@ -250,6 +250,15 @@ pub(crate) unsafe fn held_end(state: *mut State, held: *mut c_void) {
     }
 }
 
+pub(crate) unsafe fn held_run(state: *mut State, held: *mut c_void, given: *mut c_void) {
+    unsafe {
+        if let Some(call) = (*state).outside[0] {
+            let mut into = EMPTY;
+            call([address(held), address(given)].as_ptr(), &raw mut into);
+        }
+    }
+}
+
 fn address(of: *mut c_void) -> Slot {
     Slot { bits: of.expose_provenance() as u64, ..EMPTY }
 }

@@ -2,6 +2,7 @@ use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Many, Unary};
 use types::{ExprId, ExprKind, Type};
 
+use crate::call::objects::Sends;
 use crate::context::FnCx;
 use crate::expr::displays::Step;
 use crate::{Checked, Failed};
@@ -84,6 +85,9 @@ impl FnCx<'_, '_> {
         if !self.goes_out(&of) {
             return None;
         }
+        if self.scope.in_program() && self.object_type(&of).is_some() && of.lent().is_none() {
+            return self.object_given(made, Sends::Whole);
+        }
         if self.scope.in_program() && !self.world.classes.is_shared(&of) {
             return self.made_by(functions::PACKAGE_TAKEN, vec![of], vec![made], span);
         }
@@ -95,6 +99,7 @@ impl FnCx<'_, '_> {
             Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.goes_out(one)),
             Type::Lent(inner) | Type::To(inner) => self.goes_out(inner),
             _ if self.plain_border(of).is_some() || self.is_object(of) => true,
+            _ if self.object_type(of).is_some() => true,
             _ => HOLDERS
                 .iter()
                 .find_map(|(name, ..)| self.world.args_as(of, name))
@@ -117,6 +122,7 @@ impl FnCx<'_, '_> {
                 let seen = self.add(ExprKind::Member(made), (**inner).clone(), span);
                 self.package_shown(seen)
             }
+            _ if self.object_type(&of).is_some() => self.object_given(made, Sends::Part(false)),
             Type::Union(_) => self.by_member(made, span, |cx, one| cx.package_shown(one).ok_or(Failed)).ok(),
             Type::Tuple(all) => self.package_of_tuple(made, all, span),
             _ => {
@@ -187,6 +193,9 @@ impl FnCx<'_, '_> {
         if let Some((_, reader, _)) = self.plain_border(wanted) {
             return self.library(reader, vec![made, shown], span).ok();
         }
+        if self.object_type(wanted).is_some() {
+            return self.object_read(made, wanted);
+        }
         match wanted {
             Type::Tuple(all) => self.parts_typed(made, all, title),
             Type::Union(all) => self.member_typed(made, (wanted, all), title),
@@ -214,6 +223,11 @@ impl FnCx<'_, '_> {
         let read = self.typed_read(made, last, title)?;
         let mut out = self.add(ExprKind::Into(read), whole.clone(), span);
         for one in tested {
+            if let Some(is) = self.object_is(made, one) {
+                let read = self.object_read(made, one)?;
+                out = self.picked_member(is, read, out);
+                continue;
+            }
             let holder = HOLDERS.iter().find(|(name, ..)| self.world.args_as(one, name).is_some());
             let kind = match one {
                 Type::Tuple(_) => TUPLE,

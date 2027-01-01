@@ -150,13 +150,7 @@ impl<'a> FnCx<'_, 'a> {
                 Ok(self.called((*func, false), args, result, span))
             }
             Target::Class(decl) => self.made_from(*decl, args, span),
-            Target::Builtin(Builtin::Print, _) => {
-                self.printed(args.into_iter().map(|arg| (arg, false)).collect(), Vec::new(), span)
-            }
-            Target::Builtin(known, name) => match args.as_slice() {
-                [value] => self.of_one(*known, name, *value, span),
-                _ => self.miscounted(name, args.len(), span),
-            },
+            Target::Builtin(known, name) => self.builtin_aimed((*known, name), args, span),
             Target::Method(name) => {
                 if args.is_empty() {
                     return self.miscounted(name, 0, span);
@@ -181,6 +175,22 @@ impl<'a> FnCx<'_, 'a> {
                 }
                 self.no_method(&of, name, span)
             }
+            Target::Start(_) | Target::Field(..) => Err(Failed),
+        }
+    }
+
+    fn builtin_aimed(
+        &mut self,
+        (known, name): (Builtin, &Name),
+        args: Vec<ExprId>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        match args.as_slice() {
+            _ if known == Builtin::Print => {
+                self.printed(args.into_iter().map(|arg| (arg, false)).collect(), Vec::new(), span)
+            }
+            [value] => self.of_one(known, name, *value, span),
+            _ => self.miscounted(name, args.len(), span),
         }
     }
 

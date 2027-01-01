@@ -4,17 +4,26 @@ use types::{ExprId, ExprKind, Field, FuncId, FuncType, Handler, LocalId, Mode, P
 use types::{Stmt, StmtKind, Type};
 
 use crate::call::functions::Aim;
+use crate::call::objects::Sends;
 use crate::context::FnCx;
 use crate::{Checked, Failed};
-use declare::func::functions::{Adapt, CALLS, Target};
+use declare::func::functions::{Adapt, CALLS, Target, param};
 use declare::name::names::functions;
 use declare::world::PROGRAM;
 
 const ONE_BY_ONE: [&str; 3] = ["list", "dict", "set"];
 
-struct Given {
+type Held = (Vec<Field>, Vec<ExprId>, Vec<bool>);
+
+pub(super) struct Given {
     args: ExprId,
-    span: Span,
+    pub(super) span: Span,
+}
+
+struct Called {
+    params: Vec<ParamType>,
+    result: Type,
+    waits: bool,
 }
 
 fn about(name: &str, params: &[ParamType]) -> String {
@@ -35,8 +44,12 @@ fn about(name: &str, params: &[ParamType]) -> String {
 
 impl FnCx<'_, '_> {
     fn takes_outside(&self, param: &ParamType) -> bool {
-        let changes = param.mode != Mode::Change || self.changing_container(&param.kind).is_some();
-        changes && self.goes_out(&param.kind)
+        let holds_none = |of: &Type| self.world.classes.is_shared(of);
+        let is_held = self.changing_container(&param.kind).is_some_and(|name| {
+            self.world.args_as(&param.kind, name).is_some_and(|args| args.iter().all(holds_none))
+        });
+        let is_object = self.object_type(&param.kind).is_some() && param.default.is_none();
+        (param.mode != Mode::Change || is_held || is_object) && self.goes_out(&param.kind)
     }
 
     fn changing_container(&self, of: &Type) -> Option<&'static str> {
@@ -54,20 +67,53 @@ impl FnCx<'_, '_> {
         }
     }
 
+    fn called_as(&mut self, aim: &Aim, span: Span) -> Checked<Option<Called>> {
+        let package = param("self", self.package_type()?, Mode::Read);
+        Ok(match &aim.target {
+            Target::Start(class) => {
+                let params = self.object_params(*class).ok_or(Failed)?;
+                let params = std::iter::once(package).chain(params).collect();
+                Some(Called { params, result: Type::None, waits: false })
+            }
+            Target::Field(class, at, writes) => {
+                let mode = if *writes { Mode::Change } else { Mode::Read };
+                let kind = self.world.classes[*class].fields[*at].kind.clone();
+                let mut params = vec![param("self", self.world.type_of(*class), mode)];
+                params.extend(writes.then(|| param("value", kind.clone(), Mode::Keep)));
+                let result = if *writes { Type::None } else { kind };
+                Some(Called { params, result, waits: false })
+            }
+            _ => {
+                let Some(id) = self.function_aimed(aim) else {
+                    return Ok(None);
+                };
+                let result = self.result_of(id, span)?;
+                let func = self.world.func(id);
+                let params = func.params.clone().unwrap_or_default();
+                Some(Called { params, result, waits: func.is_async() })
+            }
+        })
+    }
+
+    pub(super) fn outside_plain(&mut self, aim: Aim, (name, span): (&Name, Span)) -> Checked<Option<ExprId>> {
+        self.outside_function(aim, (name, span), |cx, _| {
+            let count = Field { name: "$holders".into(), kind: Type::Int };
+            Ok((vec![count], vec![cx.literal_int(0, span)], Vec::new()))
+        })
+    }
+
     pub(crate) fn outside_function(
         &mut self,
         aim: Aim,
         (name, span): (&Name, Span),
-        held: impl FnOnce(&mut Self, &Aim) -> Checked<(Vec<Field>, Vec<ExprId>, Vec<bool>)>,
+        held: impl FnOnce(&mut Self, &Aim) -> Checked<Held>,
     ) -> Checked<Option<ExprId>> {
-        let Some(id) = self.function_aimed(&aim) else {
+        let Some(mut called) = self.called_as(&aim, span)? else {
             return Ok(None);
         };
-        let result = self.result_of(id, span)?;
-        let func = self.world.func(id);
-        let params = func.params.clone().unwrap_or_default().split_off(aim.front.len());
+        let params = called.params.split_off(aim.front.len());
         let crosses = params.iter().all(|param| self.takes_outside(param));
-        if !crosses || func.is_async() || !self.goes_out(&result) {
+        if !crosses || called.waits || !self.goes_out(&called.result) {
             return Ok(None);
         }
         let of =
@@ -115,7 +161,7 @@ impl FnCx<'_, '_> {
         }
         let shown = self.world.text(self.scope.unit, id);
         let text = format!("a Python package cannot be given `{shown}`, because Python would call it");
-        let help = "give it a function whose parameters and result are numbers, texts, None, or lists, tuples, dicts and sets of them";
+        let help = "give it a function whose parameters and result are numbers, texts, None, objects of plain classes, or lists, tuples, dicts and sets of them";
         self.fail_with(Code::LentFunction, span, text, Fix::help(help))
     }
 
@@ -155,16 +201,21 @@ impl FnCx<'_, '_> {
                 out.extend(sent.map(|made| Stmt { kind: StmtKind::Expr(made), span: self.tree[made].span }));
             }
         }
+        for (name, class) in self.world.exported_classes() {
+            let span = self.world.input.program.span.at_start();
+            let made = self.object_class(class, span).and_then(|made| {
+                let name = self.text_literal(&name, span);
+                self.library(functions::OUTSIDE_OFFER, vec![name, made], span)
+            });
+            out.extend(made.ok().map(|made| Stmt { kind: StmtKind::Expr(made), span }));
+        }
         out
     }
 
     fn export_sent(&mut self, id: FuncId) -> Checked<Option<ExprId>> {
         let (name, span) = (self.world.func(id).name.clone(), self.world.func(id).span);
         let aim = Aim { target: Target::Function(id), front: Vec::new() };
-        let made = self.outside_function(aim, (&name, span), |cx, _| {
-            let count = Field { name: "$holders".into(), kind: Type::Int };
-            Ok((vec![count], vec![cx.literal_int(0, span)], Vec::new()))
-        })?;
+        let made = self.outside_plain(aim, (&name, span))?;
         let Some(made) = made else {
             return Ok(None);
         };
@@ -173,17 +224,35 @@ impl FnCx<'_, '_> {
         self.library(functions::OUTSIDE_OFFER, vec![name, made], span).map(Some)
     }
 
-    fn argument_read(&mut self, given: &Given, at: usize, param: &ParamType) -> Checked<ExprId> {
+    pub(super) fn argument_got(&mut self, given: &Given, at: usize) -> Checked<ExprId> {
+        let at = self.literal_int(i64::try_from(at).map_err(|_| Failed)?, given.span);
+        self.library(functions::OUTSIDE_ARGUMENT, vec![given.args, at], given.span)
+    }
+
+    fn argument_read(
+        &mut self,
+        given: &Given,
+        (at, param): (usize, &ParamType),
+        target: &Target,
+    ) -> Checked<ExprId> {
         let (args, span) = (given.args, given.span);
+        let got = self.argument_got(given, at)?;
         let at = self.literal_int(i64::try_from(at).map_err(|_| Failed)?, span);
-        let got = self.library(functions::OUTSIDE_ARGUMENT, vec![args, at], span)?;
         let read = self.typed_from(got, &param.kind).ok_or(Failed)?;
         let Some(start) = &param.default else {
             return Ok(read);
         };
-        let other = self.default(start, span)?;
+        let told = match target {
+            Target::Start(class) => self.object_default(*class, &param.name)?,
+            _ => None,
+        };
+        let is_made = told.is_some();
+        let other = match told {
+            Some(other) => other,
+            None => self.default(start, span)?,
+        };
         let other = self.fitted(other, &param.kind).ok_or(Failed)?;
-        let is_held = matches!(start, types::Start::Value(_));
+        let is_held = !is_made && matches!(start, types::Start::Value(_));
         let other = if is_held { self.copied(other, span) } else { other };
         let is_absent = self.library(functions::OUTSIDE_ABSENT, vec![args, at], span)?;
         Ok(self.add(ExprKind::Choice(is_absent, other, read), param.kind.clone(), span))
@@ -215,6 +284,8 @@ impl FnCx<'_, '_> {
                 let id = self.world.method(class, name).ok_or(Failed)?;
                 self.send(id, own, args, span)
             }
+            Target::Start(class) => self.object_started(*class, args, span),
+            Target::Field(_, at, writes) => self.object_field((*at, *writes), &args, span),
             _ => Err(Failed),
         }
     }
@@ -227,20 +298,18 @@ impl FnCx<'_, '_> {
             args.push(self.part_held(own, at + 1, *points, span)?.0);
         }
         let front = args.len();
-        let id = match &adapt.target {
-            Target::Function(id) => *id,
-            target => {
-                let own = *args.first().ok_or(Failed)?;
-                let aim = Aim { target: target.clone(), front: vec![(own, Mode::Read)] };
-                self.function_aimed(&aim).ok_or(Failed)?
-            }
-        };
-        let params = self.world.func(id).params.clone().unwrap_or_default();
+        let held = args.iter().map(|own| (*own, Mode::Read)).collect();
+        let aim = Aim { target: adapt.target.clone(), front: held };
+        let params = self.called_as(&aim, span)?.ok_or(Failed)?.params;
         let given = *self.names.get("a0").ok_or(Failed)?;
         let given = Given { args: self.local_read(given, span), span };
         let (mut out, mut changed) = (Vec::new(), Vec::new());
         for (at, param) in params.iter().skip(front).enumerate() {
-            let value = self.argument_read(&given, at, param)?;
+            if let Some(lent) = self.object_args(&given, (at, param), &mut out)? {
+                args.push(lent);
+                continue;
+            }
+            let value = self.argument_read(&given, (at, param), &adapt.target)?;
             let (local, read) = self.kept(value);
             out.push(StmtKind::Set(local, value));
             if param.mode == Mode::Change {
@@ -260,10 +329,20 @@ impl FnCx<'_, '_> {
         } else {
             out.extend(self.kept_apart(call, &given, &changed)?);
         }
-        let shown = self.package_shown(answer).ok_or(Failed)?;
+        let is_field = matches!(adapt.target, Target::Field(..));
+        let shown = self.answer_shown(answer, (made, is_field)).ok_or(Failed)?;
         let gives = self.library(functions::OUTSIDE_RESULT, vec![shown], span)?;
         out.push(StmtKind::Return(Some(gives)));
         Ok(out)
+    }
+
+    fn answer_shown(&mut self, answer: ExprId, (made, is_field): (ExprId, bool)) -> Option<ExprId> {
+        let Some(of) = self.object_type(&self.of(made)) else {
+            return self.package_shown(answer);
+        };
+        let is_lent = is_field || self.of(made).lent().is_some();
+        let is_part = is_lent && !self.world.classes.is_shared(&of);
+        self.object_given(answer, if is_lent { Sends::Part(is_part) } else { Sends::Whole })
     }
 
     fn kept_apart(

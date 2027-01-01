@@ -1,8 +1,58 @@
 from collections.abc import Callable
+from typing import Self
 
-from typethon import own
+from typethon import inout, own
 
 __all__ = []
+
+CLASS_MADE = """
+def tt_class(base, name, title, about, parts, known):
+    home = globals()
+    body = {"__slots__": ("__weakref__",), "__module__": __name__, "__qualname__": title}
+    kinds, reads, writes, data = {}, {}, {}, None
+    made = None
+    def same(part):
+        def call(self, other):
+            return part(self, other) if type(other) is made else NotImplemented
+        return call
+    for line, part in zip(about, parts):
+        kind, word, *rest = line.split(" ", 2)
+        if kind == "method":
+            body[word] = part
+        elif kind == "same":
+            body[word] = same(part)
+        elif kind == "free":
+            body[word] = staticmethod(part)
+        elif kind == "read":
+            reads[word] = part
+        elif kind == "write":
+            writes[word] = part
+        elif kind == "value":
+            body[word] = part
+        elif kind == "data":
+            data = word == "frozen"
+        elif kind == "field":
+            try:
+                kinds[word] = eval(rest[0], home, known)
+            except NameError:
+                from typing import ForwardRef
+                kinds[word] = ForwardRef(rest[0])
+    if "__eq__" in body:
+        body.setdefault("__hash__", None)
+    if kinds:
+        body["__annotations__"] = kinds
+    made = type(name, (base,), body)
+    if data is not None:
+        from dataclasses import dataclass
+        dataclass(init=False, repr=False, eq=False, frozen=data)(made)
+    for word, part in reads.items():
+        setattr(made, word, property(part, writes.get(word)))
+    def refused(cls, **more):
+        raise TypeError(f"type '{made.__module__}.{title}' is not an acceptable base type")
+    made.__init_subclass__ = classmethod(refused)
+    known[title] = made
+    return made
+"""
 
 
 def py_argument(args: int, at: int) -> int: ...
@@ -15,6 +65,42 @@ def py_offer(name: str, of: int) -> int: ...
 
 
 def py_home(is_hidden: bool) -> int: ...
+
+
+def py_base() -> int: ...
+
+
+def py_method(of: int) -> int: ...
+
+
+def py_class_put(at: int, of: int, ends: Raw[Callable[[int], int]]) -> int: ...
+
+
+def py_class_at(at: int) -> int: ...
+
+
+def py_class_known(at: int) -> bool: ...
+
+
+def py_hold[T](at: int, held: Raw[T], is_part: bool) -> int: ...
+
+
+def py_start[T](of: int, at: int, held: Raw[T]) -> int: ...
+
+
+def py_is_held(of: int, at: int) -> bool: ...
+
+
+def py_lend(of: int, at: int, changes: bool) -> int: ...
+
+
+def py_lent[T](of: int) -> Raw[T]: ...
+
+
+def py_give_back(of: int) -> int: ...
+
+
+def py_address[T](at: int) -> Raw[T]: ...
 
 
 def outside_call(held: Raw[Callable[[int], int]], args: int) -> int:
@@ -88,3 +174,120 @@ def outside_shell(about: list[str], values: list[PackageObject], lasts: bool) ->
     if lasts:
         return made
     return package_call(made, values[: len(values) - len(about[3].split())], "")
+
+
+@handle
+class Lending[T]:
+    def __init__(self, of: int, items: Raw[T]) -> None:
+        self.of: int = of
+        self.items: Raw[T] = items
+
+    @inner
+    def __del__(self: inout[Self]) -> None:
+        py_give_back(self.of)
+
+
+def outside_held(answer: int, of: PackageObject, wanted: str) -> None:
+    if answer == 1:
+        not_expected(of, wanted)
+    if answer == 2:
+        raise RuntimeError(f"this {wanted} is in use by a call that has not ended")
+    if answer == 3:
+        raise TypeError(f"this {wanted} is a copy of a part of another object, so changing it would change nothing else")
+    if answer == 4:
+        raise TypeError(f"this {wanted} was made without its `__init__`")
+
+
+def outside_lending[T](of: PackageObject, at: int, changes: bool, wanted: str) -> Lending[T]:
+    outside_held(py_lend(of.at, at, changes), of, wanted)
+    return Lending(py_share(of.at), py_lent(of.at))
+
+
+def outside_read[T](of: PackageObject, at: int, wanted: str) -> T:
+    lending: Lending[T] = outside_lending(of, at, False, wanted)
+    return raw_copy(raw_at(lending.items, 0))
+
+
+def outside_start[T](of: PackageObject, at: int, made: own[T], wanted: str) -> None:
+    held: Raw[T] = raw_new(1)
+    raw_put(held, 0, made)
+    answer = py_start(of.at, at, held)
+    if answer != 0:
+        raw_drop(held, 0)
+        raw_free(held)
+        outside_held(answer, of, wanted)
+
+
+def outside_object[T](of: own[T], at: int) -> PackageObject:
+    held: Raw[T] = raw_new(1)
+    raw_put(held, 0, of)
+    return package(py_hold(at, held, False))
+
+
+def outside_part[T](of: T, at: int, is_part: bool) -> PackageObject:
+    held: Raw[T] = raw_new(1)
+    raw_put(held, 0, raw_copy(of))
+    return package(py_hold(at, held, is_part))
+
+
+def outside_is(of: PackageObject, at: int) -> bool:
+    return py_is_held(of.at, at)
+
+
+def outside_type(at: int) -> PackageObject:
+    return package(py_class_at(at))
+
+
+def outside_ends[T](at: int) -> int:
+    held: Raw[T] = py_address(at)
+    raw_drop(held, 0)
+    raw_free(held)
+    return 0
+
+
+def outside_repr[T](of: T) -> str:
+    return repr(of)
+
+
+def outside_same[T](one: T, other: T) -> bool:
+    return one == other
+
+
+def outside_less[T](one: T, other: T) -> bool:
+    return one < other
+
+
+def outside_most[T](one: T, other: T) -> bool:
+    return one <= other
+
+
+def outside_hash[T](of: T) -> int:
+    return hash(of)
+
+
+def outside_known(at: int) -> bool:
+    return py_class_known(at)
+
+
+def outside_class(at: int, about: list[str], parts: list[PackageObject], ends: own[Callable[[int], int]]) -> None:
+    home, hidden = package(py_home(False)), package(py_home(True))
+    key, base, known = package_of_str("tt_class"), package_of_str("tt_base"), package_of_str("tt_known")
+    if not package_holds(key, hidden):
+        outside_run(CLASS_MADE, home, hidden)
+        package_put(hidden, base, package(py_base()))
+        package_put(hidden, known, package_of_rows([]))
+    maker = package_call(package_read(hidden, "get"), [key], "")
+    given = [package_call(package_read(hidden, "get"), [base], "")]
+    for line in about[:2]:
+        given.append(package_of_str(line))
+    given.append(package_of_list(about[2:]))
+    given.append(package_of_list(parts))
+    given.append(package_call(package_read(hidden, "get"), [known], ""))
+    made = package_call(maker, given, "")
+    held: Raw[Callable[[int], int]] = raw_new(1)
+    raw_put(held, 0, ends)
+    py_class_put(at, made.at, held)
+
+
+def outside_method(of: PackageObject) -> PackageObject:
+    return package(py_method(of.at))

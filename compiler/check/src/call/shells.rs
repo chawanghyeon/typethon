@@ -22,6 +22,13 @@ struct Reached {
     values: Vec<ExprId>,
 }
 
+impl Reached {
+    fn take(&mut self, name: &Name, made: ExprId) {
+        self.values.push(made);
+        let _ = writeln!(self.names, "{name}");
+    }
+}
+
 struct Shown<'a> {
     unit: usize,
     decl: &'a ast::Function,
@@ -148,8 +155,12 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn told_doc(&self, shown: &Shown) -> Option<String> {
-        let exprs = &self.world.units[shown.unit].module.exprs;
-        match shown.decl.body.first().map(|first| &first.kind) {
+        self.doc_of(shown.unit, &shown.decl.body)
+    }
+
+    pub(super) fn doc_of(&self, unit: usize, body: &[ast::Stmt]) -> Option<String> {
+        let exprs = &self.world.units[unit].module.exprs;
+        match body.first().map(|first| &first.kind) {
             Some(StmtKind::Expr(id)) => match &exprs[*id].kind {
                 Ast::Literal(Literal::Str(text)) => Some(text.to_string()),
                 _ => None,
@@ -202,6 +213,28 @@ impl<'a> FnCx<'_, 'a> {
         Ok(sources.text(if is_quoted { wide } else { span }).to_owned())
     }
 
+    fn value_reached(
+        &mut self,
+        unit: usize,
+        bound: Option<&Bound>,
+        (name, span): (&Name, Span),
+    ) -> Checked<Option<ExprId>> {
+        match bound {
+            Some(Bound::Class(at)) => match self.class_shown(unit, *at) {
+                Some(class) => self.object_class(class, span).map(Some),
+                None => Ok(None),
+            },
+            Some(Bound::Value(at)) => {
+                let made = self.global_value(name, self.world.units[unit].values + at, span)?;
+                match self.package_shown(made) {
+                    Some(shown) => Ok(Some(shown)),
+                    None => self.as_package(made).map(Some),
+                }
+            }
+            _ => Ok(None),
+        }
+    }
+
     fn reach(&mut self, shown: &Shown<'a>, id: ast::ExprId, reached: &mut Reached) -> Checked<()> {
         let exprs = &self.world.units[shown.unit].module.exprs;
         let Ast::Name(name) = &exprs[id].kind else {
@@ -211,6 +244,10 @@ impl<'a> FnCx<'_, 'a> {
             return Ok(());
         }
         let bound = self.world.units[shown.unit].found.bound(name).cloned();
+        if let Some(made) = self.value_reached(shown.unit, bound.as_ref(), (name, exprs[id].span))? {
+            reached.take(name, made);
+            return Ok(());
+        }
         match bound {
             Some(Bound::Alias(inside)) => {
                 self.reach(shown, inside, reached)?;
@@ -223,23 +260,13 @@ impl<'a> FnCx<'_, 'a> {
             Some(Bound::Module(module)) => {
                 let _ = writeln!(reached.lines, "import {module} as {name}");
             }
-            Some(Bound::Value(at)) => {
-                let at = self.world.units[shown.unit].values + at;
-                let made = self.global_value(name, at, exprs[id].span)?;
-                let made = match self.package_shown(made) {
-                    Some(shown) => shown,
-                    None => self.as_package(made)?,
-                };
-                reached.values.push(made);
-                let _ = writeln!(reached.names, "{name}");
-            }
             Some(Bound::Class(_) | Bound::Function(_) | Bound::From(..)) => {
                 let text =
                     format!("Python reads the signature of this function, and it cannot have `{name}`");
                 let help = "give Python a function whose annotations name types of Python";
                 return self.fail_with(Code::LentFunction, shown.span, text, Fix::help(help));
             }
-            Some(Bound::Var(_)) | None => {}
+            Some(Bound::Var(_) | Bound::Value(_)) | None => {}
         }
         Ok(())
     }

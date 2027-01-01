@@ -12,6 +12,7 @@ mod letters;
 mod marks;
 mod module;
 mod numbers;
+mod objects;
 mod output;
 mod package_errors;
 mod package_values;

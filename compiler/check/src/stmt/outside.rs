@@ -184,6 +184,9 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn python_class(&mut self, id: ast::ExprId) -> Checked<Option<ExprId>> {
+        if let Some(made) = self.class_given(id)? {
+            return Ok(Some(made));
+        }
         let Ast::Name(name) = &self.exprs[id].kind else {
             return Ok(None);
         };

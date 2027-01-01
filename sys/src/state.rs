@@ -223,6 +223,7 @@ pub(crate) struct State {
     pub(crate) loads: bool,
     pub(crate) homes: [*mut c_void; 2],
     pub(crate) outside: [Option<crate::module::Call>; 2],
+    pub(crate) classes: *mut Vec<crate::objects::Class>,
     pub(crate) is_terminal: bool,
     pub(crate) passed: usize,
     pub(crate) places: [*const Place; KEPT],

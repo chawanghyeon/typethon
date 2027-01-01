@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use types::syntax::diagnostics::{Code, Fix, Span, large, small};
-use types::syntax::{self as ast, StmtKind};
+use types::syntax::{self as ast, Name, StmtKind};
 use types::{ClassId, FuncId, Mode, Offered, ParamType, Start, Type};
 
 use crate::func::funcs::{Func, Key, has};
@@ -312,8 +312,61 @@ impl World<'_> {
         func.params.iter().flatten().all(is_plain) && func.result.as_ref().is_none_or(Type::is_bare)
     }
 
+    pub fn crosses_as_object(&self, of: &Type) -> Option<ClassId> {
+        let class = of.class()?;
+        let info = &self.infos[large(class.0)];
+        let (decl, known) = (&self.class_decls[info.decl], &self.classes[class]);
+        let is_data = info.data.is_some_and(|data| data.is_record || data.is_keyed);
+        let is_many = !info.args.is_empty() || known.is_protocol || known.is_open || decl.is_open;
+        let is_plain = decl.in_program() && !is_many && !is_data;
+        (is_plain && self.is_whole(class)).then_some(class)
+    }
+
+    fn is_whole(&self, class: ClassId) -> bool {
+        self.members_of(class).is_none()
+            && self.parts_left(class).is_empty()
+            && self.abstract_method(class).is_none()
+            && self.find_method(class, "__del__").is_none()
+    }
+
+    pub fn offer_number(&mut self, class: ClassId) -> usize {
+        if let Some(at) = self.offers.iter().position(|one| *one == class) {
+            return at;
+        }
+        self.offers.push(class);
+        self.offers.len() - 1
+    }
+
+    pub fn own_methods(&self, class: ClassId) -> Vec<Name> {
+        let mut out: Vec<Name> = Vec::new();
+        for at in self.lineage(self.infos[large(class.0)].decl) {
+            let decl = &self.class_decls[at];
+            for name in decl.method_names().into_iter().filter(|_| decl.in_program()) {
+                if !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+        }
+        out.sort_by_key(|name| name.ends_with('='));
+        out
+    }
+
+    pub fn exported_classes(&mut self) -> Vec<(Name, ClassId)> {
+        let mut out = Vec::new();
+        for at in 0..self.classes_of(PROGRAM) {
+            let name = self.class_decls[at].decl.name.clone();
+            if !self.is_offered(&name) || !self.class_vars(at).is_empty() {
+                continue;
+            }
+            let class = self.class(at, Vec::new());
+            out.extend(self.crosses_as_object(&self.own_type(class)).map(|class| (name, class)));
+        }
+        out
+    }
+
     pub(crate) fn sends_functions(&self) -> bool {
-        !self.input.is_program && self.exports().into_iter().any(|id| !self.is_bare(id))
+        let has_class = self.units[PROGRAM].found.classes.iter().any(|(decl, _)| self.is_offered(&decl.name));
+        !self.input.is_program && (has_class || self.exports().into_iter().any(|id| !self.is_bare(id)))
     }
 
     pub fn offered(&self) -> Offered {
@@ -321,7 +374,9 @@ impl World<'_> {
             self.exports().into_iter().partition(|id| self.is_bare(*id));
         let lost =
             others.into_iter().filter(|id| !self.sent.contains(id)).map(|id| self.func(id).name.clone());
-        let classes = self.units[PROGRAM].found.classes.iter().map(|(decl, _)| decl.name.clone());
+        let found = self.units[PROGRAM].found.classes.iter().enumerate();
+        let given = |at: usize| self.offers.iter().any(|one| self.infos[large(one.0)].decl == at);
+        let classes = found.filter(|(at, _)| !given(*at)).map(|(_, (decl, _))| decl.name.clone());
         let left = lost.chain(classes.filter(|name| self.is_offered(name))).collect();
         let is_given = |func: &Func| func.adapts.as_ref().is_some_and(|adapt| adapt.is_outside);
         let ids = self.made.values().copied();
