@@ -156,7 +156,7 @@ impl Body {
         self.locals[large(local.0)].hold
     }
 
-    pub fn lent_from(&self, held: LocalId) -> Option<Place> {
+    fn lent_from(&self, held: LocalId) -> Option<Place> {
         let mut steps = self.blocks.iter().flat_map(|block| &block.steps);
         steps.find_map(|step| match &step.kind {
             StepKind::Set(into, Value::Use(Operand::Refer(from, _))) if into.whole_local() == Some(held) => {

@@ -1,0 +1,15 @@
+error[borrow-conflict]: cannot change `.names` while `names` borrows it
+  --> field_replaced_through_lent_result.py:27:5
+   |
+27 |     outer.get().names = ["c"]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: finish with `names` first and read it again after this, or copy what you need of it into a local
+
+error[borrow-conflict]: this call changes the module-level `OUTER` while it is still borrowed here
+  --> field_replaced_through_lent_result.py:34:9
+   |
+34 |         replace()
+   |         ^^^^^^^^^
+   = help: copy what it needs of `OUTER` into a local first
+
+2 errors

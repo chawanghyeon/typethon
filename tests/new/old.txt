@@ -1268,6 +1268,7 @@ ui/ownership/del_may_read_an_ended_object.py
 ui/ownership/dict_entry_changed_in_index.py
 ui/ownership/dict_get_borrow_then_store.py
 ui/ownership/field_of_borrowed_items.py
+ui/ownership/field_replaced_through_lent_result.py
 ui/ownership/finalized_not_copied.py
 ui/ownership/function_value_borrows.py
 ui/ownership/generic_bound_moves.py

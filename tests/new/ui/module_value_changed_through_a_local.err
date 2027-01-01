@@ -1,0 +1,22 @@
+error[borrow-conflict]: this call changes the module-level `TABLE` while it is still borrowed here
+  --> module_value_changed_through_a_local.py:23:9
+   |
+23 |         f()
+   |         ^^^
+   = help: copy what it needs of `TABLE` into a local first
+
+error[borrow-conflict]: this call changes the module-level `TABLE` while it is still borrowed here
+  --> module_value_changed_through_a_local.py:26:9
+   |
+26 |         g()
+   |         ^^^
+   = help: copy what it needs of `TABLE` into a local first
+
+error[borrow-conflict]: this call changes the module-level `TABLE` while it is still borrowed here
+  --> module_value_changed_through_a_local.py:29:9
+   |
+29 |         h()
+   |         ^^^
+   = help: copy what it needs of `TABLE` into a local first
+
+3 errors

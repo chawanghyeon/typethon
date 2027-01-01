@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mir::types::syntax::diagnostics::large;
-use mir::types::{ClassId, FuncId, Hold, Mode, Program, Type};
-use mir::{Body, Callee, Effect, End, Inside, Operand, Place, Root, Value, of_end, of_step, operands};
+use mir::types::{ClassId, FuncId, Mode, Program, Type};
+use mir::{Body, Callee, Effect, End, Operand, Place, Root, Value, of_end, of_step, operands};
 
 use crate::replaced::{Handed, Slot, handed, slots};
+use crate::traced::Traced;
 
 type Globals = BTreeSet<usize>;
 
@@ -18,6 +19,7 @@ struct Summary {
     resumes: BTreeSet<FuncId>,
     ends: BTreeSet<FuncId>,
     closes: bool,
+    through: BTreeSet<FuncId>,
     given: BTreeSet<Slot>,
     handed: Vec<Handed>,
 }
@@ -68,6 +70,8 @@ impl<'a> Summaries<'a> {
                     let is_start = called_id == self.program.starts;
                     own.given.extend(called.given.iter().filter(|slot| !is_start && is_wide(slot)));
                 }
+                let lent = own.through.iter().filter_map(|id| self.known.get(id));
+                own.changes.extend(lent.flat_map(|one| &one.lends).copied().collect::<Vec<_>>());
                 let is_given = |(func, at, _): &&Handed| {
                     self.known.get(func).is_some_and(|known| known.given.contains(&Slot::Param(*at)))
                 };
@@ -90,6 +94,8 @@ impl<'a> Summaries<'a> {
 
     fn of_body(&self, body: &Body) -> Summary {
         let mut found = Summary::default();
+        let mut traced = Traced::new(body, self.program);
+        let mut lent = Traced::new(body, self.program);
         for block in &body.blocks {
             if let End::Yield { unwind, .. } = &block.end
                 && let End::Call { unwind, .. } = &body.blocks[large(unwind.0)].end
@@ -97,7 +103,7 @@ impl<'a> Summaries<'a> {
                 found.closes |= !matches!(body.blocks[large(unwind.0)].end, End::Resume);
             }
             let mut see = |effect: Effect| match effect {
-                Effect::Fill(place) => found.changes.extend(global(body, place)),
+                Effect::Fill(place) => traced.follow(place),
                 Effect::End(place) => {
                     let of = body.kind(place, &self.program.classes, &self.program.values);
                     found.calls.extend(self.enders(&of));
@@ -112,18 +118,22 @@ impl<'a> Summaries<'a> {
             of_end(&block.end, &mut see);
             for step in &block.steps {
                 if let mir::StepKind::Set(_, value @ Value::Use(_)) = &step.kind {
-                    found.lends.extend(operands(value).into_iter().filter_map(|of| lent(body, of)));
+                    operands(value).into_iter().for_each(|of| lent.lent(of));
                 }
             }
             if let End::Call { callee, args, .. } = &block.end {
                 found.calls.extend(self.called(*callee));
                 found.resumes.extend(self.resumed(*callee, &["raw_step", "raw_throw"]));
                 found.ends.extend(self.resumed(*callee, &["raw_end"]));
-                found.lends.extend(args.iter().filter_map(|arg| lent(body, arg)));
+                args.iter().for_each(|arg| lent.lent(arg));
                 let is_changed = |arg: &&Operand| matches!(arg, Operand::Refer(_, Mode::Change));
-                found.changes.extend(args.iter().filter(is_changed).filter_map(|arg| lent(body, arg)));
+                args.iter().filter(is_changed).for_each(|arg| traced.lent(arg));
             }
         }
+        let (changes, through) = traced.found();
+        found.changes = changes;
+        found.through = through.into_iter().flat_map(|func| self.called(Callee::Virtual(func))).collect();
+        found.lends = lent.found().0;
         found
     }
 
@@ -261,27 +271,5 @@ impl<'a> Summaries<'a> {
 
     pub(crate) fn lends(&self, called: &[FuncId]) -> Globals {
         called.iter().filter_map(|id| self.known.get(id)).flat_map(|one| one.lends.iter().copied()).collect()
-    }
-}
-
-fn global(body: &Body, place: &Place) -> Option<usize> {
-    let mut from = body.origin(place);
-    for _ in 0..body.locals.len() {
-        let Root::Local(local) = from.root else { break };
-        if body.hold(local) != Hold::Ref || from.path.first() != Some(&Inside::Deref) {
-            return None;
-        }
-        from = body.lent_from(local)?;
-    }
-    match from.root {
-        Root::Global(at) => Some(at),
-        Root::Local(_) => None,
-    }
-}
-
-fn lent(body: &Body, operand: &Operand) -> Option<usize> {
-    match operand {
-        Operand::Refer(place, _) => global(body, place),
-        _ => None,
     }
 }

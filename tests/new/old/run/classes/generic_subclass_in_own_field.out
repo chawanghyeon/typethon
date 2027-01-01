@@ -1,0 +1,4 @@
+['node 1', 'mid 2', 'node 3']
+Node(value=1, next=Tagged(value=2, next=Node(value=3, next=None), tag='mid'))
+['out 7', 'in 8']
+first a Tagged(value='a', next=Node(value='b', next=None), tag='first')

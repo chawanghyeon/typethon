@@ -9,6 +9,7 @@ mod replaced;
 mod summary;
 mod tasks;
 mod tested;
+mod traced;
 mod waiting;
 
 use mir::Body;
