@@ -4,7 +4,7 @@ use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, StmtKind as Wri
 use crate::bases::Decl;
 use crate::data::{Data, word};
 use crate::funcs::has;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 const ORDERS: [&str; 4] = ["__lt__", "__le__", "__gt__", "__ge__"];
 const NO_HASH: &str = "an object has no hash yet, so it cannot be a dict key or set item";
@@ -98,7 +98,8 @@ impl World<'_> {
     fn told_frozen(&mut self, of: &Decl) {
         let mine = Data::of(of.exprs, of.decl).is_some_and(|data| data.is_frozen);
         for base in &of.decl.bases {
-            let Some(above) = self.class_decl(0, *base).filter(|at| *at < self.classes_of(0) && *at != of.at)
+            let Some(above) =
+                self.class_decl(0, *base).filter(|at| *at < self.classes_of(PROGRAM) && *at != of.at)
             else {
                 continue;
             };
@@ -129,7 +130,7 @@ impl World<'_> {
     }
 
     fn defaults_above(&self, of: &Decl) -> Option<Name> {
-        let above = self.lineage(of.at).into_iter().skip(1).filter(|at| self.class_decls[*at].unit == 0);
+        let above = self.lineage(of.at).into_iter().skip(1).filter(|at| self.class_decls[*at].in_program());
         let mut found = above.filter_map(|at| {
             let base = Decl { at, decl: self.class_decls[at].decl, exprs: of.exprs, header: of.header };
             let all = Data::of(base.exprs, base.decl).is_some_and(|data| data.by_name);

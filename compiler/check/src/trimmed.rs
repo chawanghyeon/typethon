@@ -3,6 +3,7 @@ use types::syntax::{self as ast, ExprKind as Ast, Many};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::names::classes;
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
@@ -11,9 +12,9 @@ impl FnCx<'_, '_> {
     }
 
     fn owns_items(&self, of: Option<&Type>) -> bool {
-        let args = of.and_then(|of| self.world.args_as(of, "list"));
+        let args = of.and_then(|of| self.world.args_as(of, classes::LIST));
         let is_owned = |one: &Type| !self.world.classes.is_shared(one) && !self.world.classes.borrows(one);
-        self.scope.unit == 0 && args.is_some_and(|args| args.iter().all(is_owned))
+        self.scope.in_program() && args.is_some_and(|args| args.iter().all(is_owned))
     }
 
     pub(crate) fn trimmed(

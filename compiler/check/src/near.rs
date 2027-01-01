@@ -3,7 +3,7 @@ use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
 use types::{ClassId, Type};
 
 use crate::context::FnCx;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 const STRICT: &str = "write the type the value has: `Any` for a JSON value, a union such as `int | str`, a class, or a type variable \
 of a generic function";
@@ -99,7 +99,7 @@ impl World<'_> {
         let text = self.input.sources.text(span);
         let old = if text.ends_with(old) { old } else { hidden(old).unwrap_or(old) };
         let start = text.strip_suffix(old).and_then(|before| u32::try_from(before.len()).ok());
-        match start.filter(|_| span.file == 0) {
+        match start.filter(|_| span.in_program()) {
             Some(start) => {
                 let edit = Edit { span: Span { start: span.start + start, ..span }, text: new.to_owned() };
                 Fix::unsafe_one(told, vec![edit])
@@ -115,15 +115,15 @@ impl World<'_> {
 
     pub(crate) fn near_type(&self, span: Span, name: &str) -> Option<Fix> {
         let classes =
-            self.class_decls.iter().filter(|class| class.unit == 0 || !class.decl.name.contains('_'));
+            self.class_decls.iter().filter(|class| class.in_program() || !class.decl.name.contains('_'));
         let known = classes.map(|class| class.decl.name.to_string());
         self.near_fix(span, name, &known.chain(TYPES.map(str::to_owned)).collect::<Vec<_>>())
     }
 
     pub(crate) fn unknown_type(&mut self, name: &Name, span: Span) {
-        if &**name == "object" && span.file == 0 {
+        if &**name == "object" && span.in_program() {
             let mut edits = vec![Edit { span, text: "Any".to_owned() }];
-            if self.units[0].found.bound("Any").is_none() {
+            if self.units[PROGRAM].found.bound("Any").is_none() {
                 edits.extend(self.import_edit(0, "from typing import Any"));
             }
             let text = "`object` stands for every type, and typethon types each value strictly";

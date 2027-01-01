@@ -113,7 +113,7 @@ impl FnCx<'_, '_> {
             return parts.iter().map(part).collect();
         }
         let info = &self.world.infos[large(class.0)];
-        if self.scope.unit == 0 {
+        if self.scope.in_program() {
             info.data?;
         }
         let fields = self.world.classes[class].fields.iter().zip(&info.rules);

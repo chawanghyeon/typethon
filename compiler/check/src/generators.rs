@@ -7,9 +7,11 @@ use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 use crate::context::FnCx;
 use crate::displays::Step;
 use crate::flow::each_expr;
+use crate::names::{classes, functions, methods};
 use crate::paired::{only_returned, waits_for_first};
 use crate::sources::{Gives, Source, wrapped, wrapped_until};
 use crate::world::World;
+use crate::world::in_program;
 use crate::{Checked, Failed};
 
 pub(crate) const GENEXPR: &str = "<genexpr>";
@@ -40,7 +42,7 @@ impl World<'_> {
     }
 
     pub(crate) fn iterator(&mut self, gives: Type, result: Type) -> Checked<Type> {
-        let decl = self.library_class("Generator").ok_or(Failed)?;
+        let decl = self.library_class(classes::GENERATOR).ok_or(Failed)?;
         Ok(self.class_type(decl, vec![gives, result]))
     }
 
@@ -88,9 +90,9 @@ impl<'a> FnCx<'_, 'a> {
     ) -> Option<Yields> {
         let (exprs, unit) = (self.exprs, self.scope.unit);
         let span = decl.result.map_or(self.world.func(self.id).span, |id| exprs[id].span);
-        let gives_kept = decl.result.is_some_and(|id| unit > 0 && exprs[id].name().is_some());
+        let gives_kept = decl.result.is_some_and(|id| !in_program(unit) && exprs[id].name().is_some());
         match (has_yield, parts, result) {
-            (true, Some((Type::None, _)), _) if unit == 0 => {
+            (true, Some((Type::None, _)), _) if in_program(unit) => {
                 let text = format!("`{name}` yields values; an `Iterator[None]` yields nothing");
                 let span = decl.result.map_or(span, |id| self.item_span(id));
                 self.world.error(Code::InvalidGenerator, span, text);
@@ -176,7 +178,7 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn unpinned(&mut self, made: ExprId, iterates: bool, span: Span) -> Checked<ExprId> {
-        if !iterates && self.scope.unit == 0 && self.world.classes.is_iterator(&self.tree[made].of) {
+        if !iterates && self.scope.in_program() && self.world.classes.is_iterator(&self.tree[made].of) {
             return self.world.pinned(span, PINNED);
         }
         Ok(made)
@@ -279,7 +281,7 @@ impl<'a> FnCx<'_, 'a> {
             return Ok(self.blocked(body, none, span));
         };
         if self.world.iterated(&self.of(iterator)).is_some_and(|(_, result)| result == Type::Never) {
-            let never = self.library("fail_unasked", Vec::new(), span)?;
+            let never = self.library(functions::FAIL_UNASKED, Vec::new(), span)?;
             return Ok(self.blocked(body, never, span));
         }
         let value = self.own_answer(iterator, span)?;
@@ -312,7 +314,7 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn step_and_item(&mut self, read: ExprId, span: Span) -> Checked<(ExprId, ExprId)> {
-        let (step, given) = (self.method_of(read, "step"), self.method_of(read, "given"));
+        let (step, given) = (self.method_of(read, methods::STEP), self.method_of(read, methods::GIVEN));
         let step = self.send(step.ok_or(Failed)?, read, Vec::new(), span)?;
         Ok((step, self.send(given.ok_or(Failed)?, read, Vec::new(), span)?))
     }
@@ -376,7 +378,7 @@ impl<'a> FnCx<'_, 'a> {
             return self.fail(Code::InvalidCall, span, format!("`next` takes an iterator, got {of}"));
         }
         if let (ExprKind::Local(_), None) = (&self.tree[made].kind, other) {
-            let taken = self.method_of(made, "taken").ok_or(Failed)?;
+            let taken = self.method_of(made, methods::TAKEN).ok_or(Failed)?;
             let forgets = self.forgets_answer(made, span)?;
             let item = self.send(taken, made, Vec::new(), span)?;
             return Ok(if forgets.is_empty() { item } else { self.blocked(forgets, item, span) });
@@ -402,7 +404,7 @@ impl<'a> FnCx<'_, 'a> {
         let local = self.hidden(joined.clone(), span);
         let otherwise = match other {
             Some(other) => StmtKind::Set(local, self.fitted(other, &joined).ok_or(Failed)?),
-            None => StmtKind::Expr(self.library("no_more", Vec::new(), span)?),
+            None => StmtKind::Expr(self.library(functions::NO_MORE, Vec::new(), span)?),
         };
         let is_deep = step.loops() > 1;
         let (found, no, yes) = self.flag(span);

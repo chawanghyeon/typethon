@@ -13,8 +13,9 @@ use crate::classes::ClassInfo;
 use crate::context::FnCx;
 use crate::displays::Step;
 use crate::funcs::{Derive, Func, Key, Scope};
+use crate::names::{classes, functions};
 use crate::nested::LAMBDA;
-use crate::world::World;
+use crate::world::{LIBRARY, World};
 use crate::{Checked, Failed};
 
 pub(crate) const CALLS: &str = "__call__";
@@ -52,7 +53,7 @@ impl World<'_> {
     }
 
     pub(crate) fn callable(&mut self, func: FuncType) -> Checked<Type> {
-        let decl = self.library_class("Callable").ok_or(Failed)?;
+        let decl = self.library_class(classes::CALLABLE).ok_or(Failed)?;
         let of = self.class_type(decl, vec![Type::Func(func.into())]);
         let id = of.class().ok_or(Failed)?;
         if self.infos[large(id.0)].calls.is_none() {
@@ -82,7 +83,7 @@ impl World<'_> {
     ) -> Checked<Type> {
         let id = ClassId(small(self.infos.len()));
         let shown = Name::from(of.to_string());
-        let decl = self.library_class("Closure").ok_or(Failed)?;
+        let decl = self.library_class(classes::CLOSURE).ok_or(Failed)?;
         let func = self.func_type(of).ok_or(Failed)?;
         let borrows = fields.iter().any(|field| self.classes.borrows(&field.kind));
         let (name, base) = (shown.clone(), of.class());
@@ -107,7 +108,7 @@ impl World<'_> {
         };
         self.infos.push(info);
         let own = Type::Class(id, shown);
-        let mut made = Func::new(Scope { unit: 1, ..Scope::default() }, at.0, at.1);
+        let mut made = Func::new(Scope { unit: LIBRARY, ..Scope::default() }, at.0, at.1);
         let (params, result) = self.call_params(own.clone(), of);
         (made.params, made.result) = (Some(params), Some(result));
         made.adapts = Some(adapt);
@@ -143,7 +144,7 @@ impl<'a> FnCx<'_, 'a> {
         let span = exprs[id].span;
         self.fits_place(&aim, &func, id)?;
         self.gives_nothing(&aim, &func, id)?;
-        let lends = lends && (self.scope.unit > 0 || *wanted == of);
+        let lends = lends && (!self.scope.in_program() || *wanted == of);
         let (fields, parts, pointed) = self.parts_held(&aim, id, lends)?;
         self.keeps_unchanged(&aim, &func, (id, lends))?;
         let name = self.world.text(self.scope.unit, id).into();
@@ -270,7 +271,7 @@ impl<'a> FnCx<'_, 'a> {
                 let known = [format!("{of}_{name}__{}", args.len() - 1), format!("{of}_{name}")];
                 for known in known {
                     if self.world.has_library(&known) {
-                        let func = self.world.library(&known)?;
+                        let func = self.world.library_called(&known, Vec::new())?;
                         let args = self.completed(func, args, span)?;
                         let result = self.result_of(func, span)?;
                         return Ok(self.called((func, false), args, result, span));
@@ -434,7 +435,7 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn never_body(&mut self, span: Span) -> Checked<Vec<StmtKind>> {
-        let never = self.library("never_called", Vec::new(), span)?;
+        let never = self.library(functions::NEVER_CALLED, Vec::new(), span)?;
         Ok(vec![StmtKind::Expr(never)])
     }
 }

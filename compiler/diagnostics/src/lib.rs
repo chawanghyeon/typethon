@@ -14,6 +14,10 @@ pub struct Span {
 }
 
 impl Span {
+    pub fn in_program(self) -> bool {
+        self.file == 0
+    }
+
     pub fn to(self, last: Self) -> Self {
         Self { end: last.end, ..self }
     }

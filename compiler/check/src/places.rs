@@ -4,6 +4,7 @@ use types::syntax::{self as ast, Literal, Name};
 use types::{ClassId, ExprId, ExprKind, Hold, LocalId, Start, Type};
 
 use crate::context::FnCx;
+use crate::names::classes;
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -160,7 +161,7 @@ impl FnCx<'_, '_> {
         }
         if matches!(value, Literal::Bytes(_)) {
             let held = self.add(ExprKind::Literal(value.clone()), Type::Str, span);
-            let decl = self.world.library_class("bytes").ok_or(Failed)?;
+            let decl = self.world.library_class(classes::BYTES).ok_or(Failed)?;
             return self.made_object(decl, vec![held], span);
         }
         let of = crate::signatures::literal_type(value);
@@ -264,7 +265,7 @@ impl FnCx<'_, '_> {
             return Ok(None);
         };
         let kind = fields[at].kind.clone();
-        if self.scope.unit == 0 && self.world.infos[large(class.0)].rules[at].is_inner {
+        if self.scope.in_program() && self.world.infos[large(class.0)].rules[at].is_inner {
             return Ok(None);
         }
         if kind.is_unknown() { Err(Failed) } else { Ok(Some(self.add(ExprKind::Field(of, at), kind, span))) }
@@ -306,7 +307,7 @@ impl FnCx<'_, '_> {
         if self.world.is_property(class, name) {
             return self.send(func, of, Vec::new(), span).map(Some);
         }
-        if self.world.func(func).scope.unit > 0 && self.scope.unit == 0 {
+        if !self.world.func(func).scope.in_program() && self.scope.in_program() {
             return self.method_read(of, name, span);
         }
         self.unsupported("a method used as a value", span)
@@ -316,7 +317,7 @@ impl FnCx<'_, '_> {
         let kind = self.of(of);
         let shown = kind.to_string();
         let holder = shown.split('[').next().unwrap_or(&shown);
-        if self.scope.unit == 0 && self.owners(name).contains(&holder) {
+        if self.scope.in_program() && self.owners(name).contains(&holder) {
             return self.method_read(of, name, span);
         }
         if &**name == "_fields"

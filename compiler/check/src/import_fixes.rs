@@ -5,7 +5,7 @@ use types::syntax::{self as ast, ExprId, ExprKind as Ast, Import, ImportName, Na
 
 use crate::flow::{each_expr, each_stmt};
 use crate::given::stored_here;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 const CAST: &str = "cast";
 const LEFT_OUT: &str =
@@ -123,7 +123,7 @@ impl World<'_> {
                 continue;
             };
             let bound = one.bound.as_ref().unwrap_or(&one.name);
-            let uses = self.units[0].module.exprs.iter().filter(|expr| expr.name() == Some(bound));
+            let uses = self.units[PROGRAM].module.exprs.iter().filter(|expr| expr.name() == Some(bound));
             edits.extend(uses.map(|expr| Edit { span: expr.span, text: (*builtin).to_owned() }));
         }
         Some(Fix::safe(text, edits))
@@ -131,7 +131,7 @@ impl World<'_> {
 
     pub(crate) fn without_casts(&self, import: (&Import, Span)) -> Option<Fix> {
         let gone = import.0.names.iter().find(|one| &*one.name == CAST && one.bound.is_none())?;
-        let module = self.units[0].module;
+        let module = self.units[PROGRAM].module;
         let mut claims =
             Claims { world: self, exprs: &module.exprs, edits: Vec::new(), told: BTreeSet::new() };
         claims.of_function(&module.body, (false, &BTreeSet::new()));

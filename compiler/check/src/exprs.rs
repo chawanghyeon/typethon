@@ -16,7 +16,7 @@ impl FnCx<'_, '_> {
     pub(crate) fn expr(&mut self, id: ast::ExprId) -> Checked<ExprId> {
         let span = self.exprs[id].span;
         let asking = self.world.asking;
-        if self.scope.unit == 0 && span.file == 0 {
+        if self.scope.in_program() && span.in_program() {
             self.world.asking = Some(span);
         }
         let made = self.expr_asked(id, span);

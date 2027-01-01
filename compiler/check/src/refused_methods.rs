@@ -4,7 +4,7 @@ use types::syntax::{self as ast, ExprKind, StmtKind};
 use crate::bases::Decl;
 use crate::funcs::has;
 use crate::unset::{each_inside, part_of, stores};
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 const KNOWN: [&str; 14] = [
     "__init__",
@@ -84,7 +84,7 @@ impl World<'_> {
     }
 
     fn is_mentioned(&self, wanted: &str) -> bool {
-        let module = self.units[0].module;
+        let module = self.units[PROGRAM].module;
         let mut found = false;
         each_inside(&module.body, &mut |stmt| {
             crate::flow::parts(stmt).into_iter().for_each(|id| {

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
-use mir::types::{ClassId, Classes, FuncId, HELD, Hold, LocalId, Mode, Program, Type};
+use mir::types::{ClassId, Classes, FuncId, HELD, Hold, LocalId, Mode, Program, Type, natives};
 use mir::{Body, Callee, End, Inside, Operand, Place, Root, StepKind};
 
 use crate::held::{Held, State, overlap};
@@ -52,8 +52,8 @@ fn called(end: &End, (body, program): (&Body, &Program), has_body: &dyn Fn(FuncI
         return Vec::new();
     };
     let (Callee::Direct(func) | Callee::Virtual(func)) = *callee;
-    let is_spot = &*program.signatures[large(func.0)].name == "raw_spot"
-        && program.signatures[large(body.id.0)].span.file == 0;
+    let is_spot = &*program.signatures[large(func.0)].name == natives::SPOT
+        && program.signatures[large(body.id.0)].span.in_program();
     let given = args.iter().filter(|_| !has_body(func)).filter_map(|arg| match arg {
         Operand::Refer(place, Mode::Change) => Some(place),
         _ => None,

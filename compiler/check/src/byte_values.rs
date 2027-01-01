@@ -5,6 +5,7 @@ use types::{ExprId, Type};
 use crate::context::FnCx;
 use crate::data::word;
 use crate::displays::Step;
+use crate::names::{classes, functions, methods};
 use crate::{Checked, Failed};
 
 const ARRAY: &str = "bytearray";
@@ -21,7 +22,7 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         let part = self.bytes_read(items, call, "byte", span)?;
-        self.library("bytearray_of", vec![part], span)
+        self.library(functions::BYTEARRAY_OF, vec![part], span)
     }
 
     fn bytes_read(
@@ -37,7 +38,7 @@ impl FnCx<'_, '_> {
         let made = self.ints_or(items)?;
         match self.of(made) {
             Type::Str => self.text_encoded(made, call, span),
-            Type::Int => self.library("bytes_zeros", vec![made], span),
+            Type::Int => self.library(functions::BYTES_ZEROS, vec![made], span),
             _ => self.bytes_in(made, kind, span),
         }
     }
@@ -54,7 +55,7 @@ impl FnCx<'_, '_> {
         if !matches!(&self.exprs[items].kind, ast::ExprKind::List(all) if all.is_empty()) {
             return self.expr(items);
         }
-        let list = self.world.library_class("list").ok_or(Failed)?;
+        let list = self.world.library_class(classes::LIST).ok_or(Failed)?;
         let wanted = self.world.class_type(list, vec![Type::Int]);
         self.expected(items, Some(&wanted))
     }
@@ -69,7 +70,7 @@ impl FnCx<'_, '_> {
         for one in [Some(encoding), errors].into_iter().flatten() {
             given.push(self.text_named(one)?);
         }
-        self.library("str_encode", given, span)
+        self.library(functions::STR_ENCODE, given, span)
     }
 
     fn text_named(&mut self, id: ast::ExprId) -> Checked<ExprId> {
@@ -95,7 +96,7 @@ impl FnCx<'_, '_> {
         step.made = vec![item];
         let list = self.gathered(Many::List, step, None, span)?;
         let kind = self.text_literal(kind, span);
-        self.library("bytes_from", vec![list, kind], span)
+        self.library(functions::BYTES_FROM, vec![list, kind], span)
     }
 
     fn bytes_in(&mut self, made: ExprId, kind: &str, span: Span) -> Checked<ExprId> {
@@ -118,8 +119,8 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn as_bytes(&mut self, one: ExprId, other: ExprId) -> Checked<ExprId> {
         let is_mixed =
-            self.is_bytearray(&self.of(one)) && self.world.args_as(&self.of(other), "bytes").is_some();
-        if is_mixed { self.part_of(one, "seen", Vec::new(), self.tree[one].span) } else { Ok(one) }
+            self.is_bytearray(&self.of(one)) && self.world.args_as(&self.of(other), classes::BYTES).is_some();
+        if is_mixed { self.part_of(one, methods::SEEN, Vec::new(), self.tree[one].span) } else { Ok(one) }
     }
 
     pub(crate) fn bytes_taken(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {
@@ -140,6 +141,6 @@ impl FnCx<'_, '_> {
                 self.bytes_taken(made, span)?
             }
         };
-        self.part_of(into, "add_bytes", vec![part], span).map(Some)
+        self.part_of(into, methods::ADD_BYTES, vec![part], span).map(Some)
     }
 }

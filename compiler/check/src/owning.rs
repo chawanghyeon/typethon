@@ -6,7 +6,7 @@ use types::{FuncId, Mode};
 
 use crate::flow::{each_expr, each_stmt};
 use crate::setters::ClassDecl;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 pub(crate) const INOUT: &str = "inout";
 pub(crate) const OWN: &str = "own";
@@ -44,7 +44,7 @@ impl<'a> World<'a> {
     fn declared_with(&self, home: usize, has: impl Fn(&usize) -> bool + Copy) -> Vec<usize> {
         let root = self.lineage(home).into_iter().rfind(has).unwrap_or(home);
         let below: Vec<usize> = (0..self.class_decls.len())
-            .filter(|class| self.class_decls[*class].unit == 0 && self.lineage(*class).contains(&root))
+            .filter(|class| self.class_decls[*class].in_program() && self.lineage(*class).contains(&root))
             .collect();
         let fitted = self.classes.0.iter().zip(&self.infos).filter(|(_, info)| below.contains(&info.decl));
         let fits = fitted.flat_map(|(class, _)| &class.fits).map(|base| self.infos[large(base.0)].decl);
@@ -84,7 +84,7 @@ impl<'a> World<'a> {
     }
 
     fn stores_whole(&self, decl: &ast::Function, name: &Name) -> bool {
-        let exprs = &self.units[0].module.exprs;
+        let exprs = &self.units[PROGRAM].module.exprs;
         let is_it = |id: ast::ExprId| exprs[id].name() == Some(name);
         let mut found = false;
         each_stmt(&decl.body, &mut |stmt| {
@@ -157,7 +157,7 @@ impl<'a> World<'a> {
                     && (!self.classes.is_shared(&param.kind) || self.classes.is_closure(&param.kind))
                     && (param.mode == Mode::Read || !is_self)
             });
-            for (at, param) in lent.filter(|_| func.scope.unit == 0 && !func.is_broken) {
+            for (at, param) in lent.filter(|_| func.scope.in_program() && !func.is_broken) {
                 let fix = self.contract(done.id, &param.name, OWN);
                 found.extend(fix.map(|fix| ((done.id, at), fix)));
             }

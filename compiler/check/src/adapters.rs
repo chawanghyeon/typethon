@@ -4,6 +4,7 @@ use types::{ExprId, ExprKind, Hold, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::functions::Adapt;
+use crate::names::functions;
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
@@ -24,7 +25,7 @@ impl FnCx<'_, '_> {
         }
         let of = (**of).clone();
         let zero = self.literal_int(0, span);
-        let reads = self.world.library_for("raw_at", vec![of.clone()])?;
+        let reads = self.world.library_for(functions::RAW_AT, vec![of.clone()])?;
         Ok((self.called((reads, false), vec![field, zero], of.clone(), span), of))
     }
 

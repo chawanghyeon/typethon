@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
-use mir::types::{ClassId, FuncId, LocalId, Mode, Program, Type};
+use mir::types::{ClassId, FuncId, LocalId, Mode, Program, Type, natives};
 use mir::{
     Block, Body, Callee, Effect, End, Inside, Operand, Place, Root, StepKind, Turns, Value, of_end, of_step,
 };
@@ -215,18 +215,18 @@ impl Tested<'_> {
     fn after_exchange(&self, callee: Callee, args: &[Operand], now: &mut Doubts) -> bool {
         let (Callee::Direct(func) | Callee::Virtual(func)) = callee;
         let [called, own] = [func, self.body.id].map(|id| &self.program.signatures[large(id.0)]);
-        if called.span.file == 0 || own.span.file > 0 {
+        if called.span.in_program() || !own.span.in_program() {
             return false;
         }
         let name = &*called.name;
         match (name, args) {
-            ("raw_spot", [Operand::Refer(..)]) => true,
-            ("exchanged", [Operand::Refer(place, _), _]) => {
+            (natives::SPOT, [Operand::Refer(..)]) => true,
+            (natives::EXCHANGED, [Operand::Refer(place, _), _]) => {
                 let place = &self.body.origin(place);
                 now.retain(|spot, _| !is_within(spot, place));
                 true
             }
-            ("swapped", [one, other]) => {
+            (natives::SWAPPED, [one, other]) => {
                 let (Some(one), Some(other)) = (self.found_spot(one), self.found_spot(other)) else {
                     return false;
                 };

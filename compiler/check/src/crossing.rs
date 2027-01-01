@@ -7,7 +7,7 @@ use types::{ClassId, FuncId, Mode, Offered, ParamType, Start, Type};
 use crate::funcs::Func;
 use crate::funcs::{Key, has};
 use crate::goes::has_yield;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 const REACHED: &str = "a function or class Python reaches cannot take, return or hold";
 const IN_CLASS: &str = "hold it in a class of the module and take `inout[...]` of that class";
@@ -28,7 +28,7 @@ fn refused<T>(span: Span, text: impl Into<String>, help: impl Into<String>) -> R
 
 impl World<'_> {
     fn is_offered(&self, name: &str) -> bool {
-        let listed = &self.units[0].found.exported;
+        let listed = &self.units[PROGRAM].found.exported;
         if listed.is_empty() { !name.starts_with('_') } else { listed.contains(name) }
     }
 
@@ -41,14 +41,14 @@ impl World<'_> {
     fn is_container(&self, class: ClassId) -> Option<&str> {
         let decl = &self.class_decls[self.infos[large(class.0)].decl];
         let name = &*decl.decl.name;
-        (decl.unit > 0).then_some(name).filter(|name| ["list", "dict", "set"].contains(name))
+        (!decl.in_program()).then_some(name).filter(|name| ["list", "dict", "set"].contains(name))
     }
 
     fn told_changed(&self, func: FuncId, param: &ParamType) -> Crosses {
         let func = self.func(func);
         let of = &param.kind;
         let is_own = of.class().is_some_and(|class| {
-            self.class_decls[self.infos[large(class.0)].decl].unit == 0 && self.members_of(class).is_none()
+            self.class_decls[self.infos[large(class.0)].decl].in_program() && self.members_of(class).is_none()
         });
         if param.mode != Mode::Change || is_own {
             return Ok(());
@@ -159,7 +159,7 @@ impl World<'_> {
             return refused(span, text, "raise it, or pass its `str(e)` across");
         }
         let decl = &self.class_decls[info.decl];
-        if decl.unit > 0 {
+        if !decl.in_program() {
             return if self.is_container(class).is_some() {
                 info.args.iter().try_for_each(|one| self.crosses(one, span, entered))
             } else {
@@ -190,13 +190,13 @@ impl World<'_> {
     }
 
     fn class_span(&self, decl: usize) -> Span {
-        let (class, span) = self.units[0].found.classes[decl];
+        let (class, span) = self.units[PROGRAM].found.classes[decl];
         self.past_decorators(&class.decorators, span)
     }
 
     fn told_record(&self, at: usize) -> Crosses {
         let decl = self.class_decls[at].decl;
-        let exprs = &self.units[0].module.exprs;
+        let exprs = &self.units[PROGRAM].module.exprs;
         let has_methods = decl.body.iter().any(|stmt| matches!(stmt.kind, StmtKind::Function(_)));
         if !has_methods || !has(exprs, &decl.bases, "NamedTuple") {
             return Ok(());
@@ -268,7 +268,7 @@ impl World<'_> {
     }
 
     fn crosses_generic(&self, name: &str, span: Span, (made, help): (&str, &str)) -> Crosses {
-        if !self.units[0].found.exported.contains(name) {
+        if !self.units[PROGRAM].found.exported.contains(name) {
             return Ok(());
         }
         let text =
@@ -281,20 +281,20 @@ impl World<'_> {
             return;
         }
         let mut entered = BTreeSet::new();
-        for at in 0..self.units[0].found.functions.len() {
+        for at in 0..self.units[PROGRAM].found.functions.len() {
             let told = self.exported_function(at, &mut entered);
             self.told_crossing(told);
         }
-        for at in 0..self.classes_of(0) {
+        for at in 0..self.classes_of(PROGRAM) {
             let told = self.exported_class(at, &mut entered);
             self.told_crossing(told);
         }
     }
 
     pub(crate) fn offered(&self) -> Offered {
-        let found = &self.units[0].found;
+        let found = &self.units[PROGRAM].found;
         let function = |(at, (decl, _)): (usize, &(&ast::Function, _))| {
-            let key = Key::Function { unit: 0, at, args: Vec::new() };
+            let key = Key::Function { unit: PROGRAM, at, args: Vec::new() };
             self.made.get(&key).copied().filter(|_| self.is_offered(&decl.name) && !self.is_generic(0, decl))
         };
         let functions = found.functions.iter().enumerate().filter_map(function).collect();
@@ -303,8 +303,8 @@ impl World<'_> {
     }
 
     fn exported_function(&self, at: usize, entered: &mut BTreeSet<ClassId>) -> Crosses {
-        let (decl, _) = self.units[0].found.functions[at];
-        let key = Key::Function { unit: 0, at, args: Vec::new() };
+        let (decl, _) = self.units[PROGRAM].found.functions[at];
+        let key = Key::Function { unit: PROGRAM, at, args: Vec::new() };
         let Some(id) = self.made.get(&key).copied().filter(|_| self.is_offered(&decl.name)) else {
             return Ok(());
         };

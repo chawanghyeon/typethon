@@ -4,6 +4,7 @@ use types::{ClassId, ExprId, ExprKind, Field, Type};
 
 use crate::context::FnCx;
 use crate::displays::Step;
+use crate::names::classes;
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -193,7 +194,7 @@ impl FnCx<'_, '_> {
         if matches!(of, Type::Union(_)) {
             return self.by_member(made, span, |cx, one| cx.tree_of((one, class), span));
         }
-        let table = match self.world.args_as(&of, "list") {
+        let table = match self.world.args_as(&of, classes::LIST) {
             _ if self.world.data_home(&of).is_some() => {
                 Some(self.by_class(made, span, |cx, one| cx.dict_of(one, span))?)
             }

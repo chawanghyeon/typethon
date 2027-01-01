@@ -4,6 +4,7 @@ use types::{ExprId, ExprKind, Type};
 
 use crate::context::FnCx;
 use crate::flow::each_stmt;
+use crate::world::PROGRAM;
 
 impl FnCx<'_, '_> {
     pub(crate) fn field_as_float(&self, place: ExprId) -> Option<Fix> {
@@ -15,8 +16,10 @@ impl FnCx<'_, '_> {
         let decl = self.world.infos[large(class.0)].decl;
         let name = &self.world.classes[class].fields.get(at)?.name;
         let mut found = None;
-        for one in self.world.lineage(decl).into_iter().filter(|one| self.world.class_decls[*one].unit == 0) {
-            let exprs = &self.world.units[0].module.exprs;
+        for one in
+            self.world.lineage(decl).into_iter().filter(|one| self.world.class_decls[*one].in_program())
+        {
+            let exprs = &self.world.units[PROGRAM].module.exprs;
             each_stmt(&self.world.class_decls[one].decl.body, &mut |stmt| {
                 let bodies = match &stmt.kind {
                     StmtKind::Function(of) => of.body.as_slice(),
@@ -32,7 +35,7 @@ impl FnCx<'_, '_> {
             });
         }
         let (annotation, value) = found?;
-        let exprs = &self.world.units[0].module.exprs;
+        let exprs = &self.world.units[PROGRAM].module.exprs;
         if self.world.text(0, annotation) != Type::Int.to_string() {
             return None;
         }
@@ -43,7 +46,7 @@ impl FnCx<'_, '_> {
     }
 
     fn start_text(&self, value: AstId) -> String {
-        match &self.world.units[0].module.exprs[value].kind {
+        match &self.world.units[PROGRAM].module.exprs[value].kind {
             Ast::Literal(Literal::Int(n)) => format!("{n}.0"),
             _ => format!("float({})", self.world.text(0, value)),
         }

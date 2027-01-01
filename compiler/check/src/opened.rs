@@ -9,8 +9,8 @@ use crate::context::FnCx;
 use crate::data::word;
 use crate::flow::each_stmt;
 use crate::given::stored_here;
+use crate::names::{classes, functions};
 
-const BYTES: &str = "open_bytes";
 const TEXT_ONLY: [&str; 3] = ["encoding", "errors", "newline"];
 const UNKNOWN: &str = "the mode of `open` tells whether the file gives str or bytes, so it is written where the compiler can read it";
 const SHOW: &str =
@@ -33,8 +33,8 @@ fn fault(mode: &str) -> Option<&'static str> {
 impl FnCx<'_, '_> {
     pub(crate) fn picks_by_number(&self, decl: usize, call: &ast::Call) -> Option<(usize, usize)> {
         let is_plain = call.keywords.is_empty() && matches!(call.args.len(), 2 | 3);
-        let is_error = self.scope.unit == 0 && self.world.library_class("OSError") == Some(decl);
-        (is_plain && is_error).then(|| self.world.library_function("os_error")).flatten()
+        let is_error = self.scope.in_program() && self.world.library_class(classes::OS_ERROR) == Some(decl);
+        (is_plain && is_error).then(|| self.world.library_function(functions::OS_ERROR.text())).flatten()
     }
 
     pub(crate) fn function_or_open(
@@ -44,7 +44,7 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<ExprId> {
-        match self.world.library_function("open") == Some(func) {
+        match self.world.library_function(functions::OPEN.text()) == Some(func) {
             true => self.opened_file(func, call, wanted, span),
             false => self.function(func, call, wanted, span),
         }
@@ -96,7 +96,7 @@ impl FnCx<'_, '_> {
             let help = Fix::help("leave it out, or open the file as text");
             return self.fail_with(Code::InvalidArguments, self.exprs[given].span, text, help);
         }
-        let func = self.world.library_function(BYTES).unwrap_or(func);
+        let func = self.world.library_function(functions::OPEN_BYTES.text()).unwrap_or(func);
         self.function(func, call, wanted, span)
     }
 

@@ -4,7 +4,7 @@ use types::syntax::Literal;
 use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, large};
 use types::{ExprId, ExprKind, FuncId, Function, LocalId, Mode, Stmt, StmtKind, Type};
 
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 #[derive(Default)]
 struct Given {
@@ -112,7 +112,7 @@ impl World<'_> {
         let is_kept = self.classes.is_shared(result) || self.classes.is_iterator(result);
         let is_function = result.class().is_some_and(|class| self.classes[class].is_function);
         let is_apart = function.lends || self.as_tasks.contains(&function.id);
-        func.scope.unit == 0 && !is_shown && !is_apart && !is_kept && !is_function
+        func.scope.in_program() && !is_shown && !is_apart && !is_kept && !is_function
     }
 
     fn traced(&self, function: &Function) -> Given {
@@ -147,7 +147,7 @@ impl World<'_> {
             }
             (None, at) => format!("a part of the module value `{}`", self.value_name(*at?)),
         };
-        let span = self.units[0].module.exprs[annotation].span;
+        let span = self.units[PROGRAM].module.exprs[annotation].span;
         let written = self.input.sources.text(span);
         let mut edits = vec![Edit { span, text: format!("borrow[{written}]") }];
         if self.special(0, "borrow").is_none() {

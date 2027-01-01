@@ -6,6 +6,7 @@ use crate::context::FnCx;
 use crate::funcs::Scope;
 use crate::kinds::{function_form, stands_as};
 use crate::world::World;
+use crate::world::in_program;
 use crate::{Checked, Failed};
 
 pub(crate) struct Maker<'d> {
@@ -176,7 +177,7 @@ impl FnCx<'_, '_> {
             binding.bind(self.world, annotation, &of);
             return Ok(list);
         }
-        self.iterates = (unit > 0).then_some(id);
+        self.iterates = (!in_program(unit)).then_some(id);
         let is_open = self.world.takes_items(unit, annotation);
         let mut value = if is_open { self.items_for(id, None)? } else { self.expr(id)? };
         if let Some(wraps) = wraps {
@@ -185,7 +186,7 @@ impl FnCx<'_, '_> {
         }
         if let Some(annotation) = annotation {
             let got = self.of(value);
-            let got = if unit == 0 { self.world.unlent(&got) } else { got };
+            let got = if in_program(unit) { self.world.unlent(&got) } else { got };
             binding.bind(self.world, annotation, &got);
             hoped.leave(self.world, annotation, &got);
         }
@@ -267,7 +268,7 @@ impl FnCx<'_, '_> {
     }
 
     fn callee_shown<'n>(&'n self, unit: usize, name: &'n str, call: &ast::Call) -> &'n str {
-        if unit > 0 && self.scope.unit > 0 {
+        if !in_program(unit) && !self.scope.in_program() {
             return plain_name(name, true);
         }
         self.world.input.sources.text(self.exprs[call.callee].span)

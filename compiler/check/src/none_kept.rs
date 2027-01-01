@@ -35,7 +35,7 @@ impl FnCx<'_, '_> {
             Ast::Choice { .. } if let Some(side) = self.empty_in(id) => side,
             _ => return Ok(made),
         };
-        if self.exprs[id].span.file > 0 {
+        if !self.exprs[id].span.in_program() {
             return Ok(made);
         }
         let fix = match alone {

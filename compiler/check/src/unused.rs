@@ -15,7 +15,7 @@ fn called(function: &Function) -> impl Iterator<Item = FuncId> {
 impl World<'_> {
     pub(crate) fn drop_unused(&mut self, fails: &Fails) {
         let known: BTreeMap<FuncId, &Function> = self.done.iter().map(|done| (done.id, done)).collect();
-        let written = known.keys().copied().filter(|id| self.func(*id).scope.unit == 0);
+        let written = known.keys().copied().filter(|id| self.func(*id).scope.in_program());
         let mut left: Vec<FuncId> = written.collect();
         for class in self.plain_classes().into_iter().map(|id| &self.classes[id]) {
             left.extend(

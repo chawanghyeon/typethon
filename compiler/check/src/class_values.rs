@@ -4,7 +4,7 @@ use types::syntax::{self as ast, ExprId, ExprKind, Literal, Name, Stmt, StmtKind
 
 use crate::bases::Decl;
 use crate::funcs::has;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum What {
@@ -71,14 +71,15 @@ impl<'a> World<'a> {
     }
 
     fn above(&self, of: &Decl) -> Vec<Decl<'a>> {
-        let lineage = self.lineage(of.at).into_iter().filter(|at| *at != of.at && *at < self.classes_of(0));
-        let exprs = &self.units[0].module.exprs;
+        let lineage =
+            self.lineage(of.at).into_iter().filter(|at| *at != of.at && *at < self.classes_of(PROGRAM));
+        let exprs = &self.units[PROGRAM].module.exprs;
         lineage
             .map(|at| Decl {
                 at,
                 decl: self.class_decls[at].decl,
                 exprs,
-                header: self.units[0].found.classes[at].1,
+                header: self.units[PROGRAM].found.classes[at].1,
             })
             .collect()
     }
@@ -223,13 +224,13 @@ impl<'a> World<'a> {
     }
 
     fn held_below(&self, of: &Decl, name: &Name) -> Option<Type> {
-        let exprs = &self.units[0].module.exprs;
-        (0..self.classes_of(0)).filter(|at| *at != of.at && self.lineage(*at).contains(&of.at)).find_map(
-            |at| {
+        let exprs = &self.units[PROGRAM].module.exprs;
+        (0..self.classes_of(PROGRAM))
+            .filter(|at| *at != of.at && self.lineage(*at).contains(&of.at))
+            .find_map(|at| {
                 let base = Decl { at, decl: self.class_decls[at].decl, exprs, header: of.header };
                 let held = self.constants_in(&base, name).find_map(|(_, value)| plain_kind(exprs, value))?;
                 Some(Type::union([held, Type::None]))
-            },
-        )
+            })
     }
 }

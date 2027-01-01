@@ -8,6 +8,7 @@ use crate::context::FnCx;
 use crate::flow::{inner, parts, walk};
 use crate::goes::{falls_off, has_yield};
 use crate::unset::is_named;
+use crate::world::PROGRAM;
 
 const ASKS: [&str; 3] = ["isinstance", "type", "hasattr"];
 
@@ -255,10 +256,10 @@ impl FnCx<'_, '_> {
             ));
         }
         let plain = || Fix::help(format!("leave out `{text}`, which is always {word}"));
-        if !is_quiet(self.exprs, id) || self.exprs[id].span.file > 0 || self.scope.unit > 0 {
+        if !is_quiet(self.exprs, id) || !self.exprs[id].span.in_program() || !self.scope.in_program() {
             return plain();
         }
-        let body = &self.world.units[0].module.body;
+        let body = &self.world.units[PROGRAM].module.body;
         let Some(answers) = Answers::of(self.exprs, self.world.input.sources, body, id) else {
             return plain();
         };
@@ -289,7 +290,7 @@ impl FnCx<'_, '_> {
         let is_program = |one: &Type| match one.class() {
             Some(class) => {
                 let decl = self.world.infos[large(class.0)].decl;
-                self.world.class_decls[decl].unit == 0 && self.world.members_of(class).is_none()
+                self.world.class_decls[decl].in_program() && self.world.members_of(class).is_none()
             }
             None => true,
         };
@@ -322,7 +323,7 @@ impl FnCx<'_, '_> {
         let of = crate::lent::inside(&self.of(made)).clone();
         let all = of.members();
         let is_mixed = wanted.iter().any(|one| self.world.is_mixin(one));
-        if self.exprs[at.0].span.file > 0 || is_mixed || self.is_undecided(at.1, made, all) {
+        if !self.exprs[at.0].span.in_program() || is_mixed || self.is_undecided(at.1, made, all) {
             return Ok(());
         }
         let is_closed = all.len() > 1 || self.exact_class(made).is_some();

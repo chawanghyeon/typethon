@@ -7,8 +7,10 @@ use types::{ClassId, ExprId, ExprKind, StmtKind, Type};
 use crate::context::FnCx;
 use crate::derive::answered;
 use crate::funcs::{Derive, has};
+use crate::names::functions;
 use crate::sources::{Gives, Source};
 use crate::world::World;
+use crate::world::in_program;
 use crate::{Checked, Failed};
 
 const LISTING: [&str; 15] = [
@@ -141,7 +143,7 @@ impl World<'_> {
     pub(crate) fn is_members(&self, decl_at: usize) -> bool {
         self.lineage(decl_at).iter().any(|at| {
             let decl = &self.class_decls[*at];
-            decl.unit > 0 && has(&self.units[decl.unit].module.exprs, &decl.decl.decorators, "members")
+            !decl.in_program() && has(&self.units[decl.unit].module.exprs, &decl.decl.decorators, "members")
         })
     }
 
@@ -150,7 +152,7 @@ impl World<'_> {
         line.iter().find_map(|at| {
             let decl = &self.class_decls[*at];
             decl.decl.bases.iter().find_map(|base| match &self.units[decl.unit].module.exprs[*base].kind {
-                Ast::Name(name) => Type::named(name).map(|of| (of, decl.unit > 0)),
+                Ast::Name(name) => Type::named(name).map(|of| (of, !decl.in_program())),
                 _ => None,
             })
         })
@@ -180,7 +182,7 @@ impl World<'_> {
                 twins.extend(found.add(name, held, exprs).map(|twin| (name.clone(), twin, span)));
             }
         }
-        for (name, twin, span) in twins.into_iter().filter(|_| unit == 0) {
+        for (name, twin, span) in twins.into_iter().filter(|_| in_program(unit)) {
             let text =
                 format!("`{name}` has the value of `{twin}`, which CPython makes another name for `{twin}`");
             let fix = Fix::help("give each member its own value");
@@ -399,7 +401,7 @@ impl<'a> FnCx<'_, 'a> {
         let shown = self.repr_text(given, span)?;
         let name = self.world.class_decls[self.world.infos[large(class.0)].decl].decl.name.clone();
         let name = self.text_literal(&name, span);
-        let fails = if how == Derive::Named { "fail_no_name" } else { "fail_no_member" };
+        let fails = if how == Derive::Named { functions::FAIL_NO_NAME } else { functions::FAIL_NO_MEMBER };
         out.push(StmtKind::Expr(self.library(fails, vec![shown, name], span)?));
         Ok(out)
     }

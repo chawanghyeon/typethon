@@ -6,6 +6,7 @@ use crate::bases::Decl;
 use crate::context::FnCx;
 use crate::derive::answered;
 use crate::funcs::Derive;
+use crate::names::functions;
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -107,7 +108,7 @@ impl<'a> FnCx<'_, 'a> {
             out.push(answered(test, made, span));
         }
         let text = self.text_literal("member", span);
-        out.push(StmtKind::Expr(self.library("fail_index", vec![text], span)?));
+        out.push(StmtKind::Expr(self.library(functions::FAIL_INDEX, vec![text], span)?));
         Ok(out)
     }
 }

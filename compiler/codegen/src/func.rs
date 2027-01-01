@@ -69,7 +69,7 @@ impl<'o, 'a> FuncOut<'o, 'a> {
         for (at, local) in body.locals.iter().take(body.params.len()).enumerate() {
             let by_value = body.params[at] != Mode::Change && local.kind.is_register();
             let of = if by_value { self.out.kinds.held(&local.kind) } else { "ptr".to_owned() };
-            let is_alone = at >= captured && body.params[at] == Mode::Change && local.span.file == 0;
+            let is_alone = at >= captured && body.params[at] == Mode::Change && local.span.in_program();
             params.push(format!("{of}{} %p{at}", if is_alone { " noalias" } else { "" }));
         }
         params
@@ -247,7 +247,7 @@ impl<'o, 'a> FuncOut<'o, 'a> {
     }
 
     pub(crate) fn passed(&mut self, span: Span) {
-        if span.file == 0 {
+        if span.in_program() {
             self.out.declare("tt_passed", "void @tt_passed(ptr, ptr) cold");
             let place = self.trace_place(span);
             self.add(&format!("call void @tt_passed(ptr @tt_state, ptr {place})"));

@@ -1,4 +1,4 @@
-use mir::types::{FuncId, Mode, Signature, Type};
+use mir::types::{FuncId, Mode, Signature, Type, natives};
 use mir::{Block, Callee, End, Operand, Place};
 
 use crate::func::FuncOut;
@@ -102,9 +102,9 @@ impl FuncOut<'_, '_> {
                 let made = self.line(&whole);
                 self.answered(&signature.result, answer.as_deref(), &made);
             }
-            Native::Raw if matches!(&*signature.name, "raw_step" | "raw_throw") => {
+            Native::Raw if matches!(&*signature.name, natives::STEP | natives::THROW) => {
                 let frame = args.first().map(|frame| self.bits(frame)).unwrap_or_default();
-                if &*signature.name == "raw_throw" {
+                if &*signature.name == natives::THROW {
                     self.closes_frame(&frame);
                 }
                 let (more, raised) = self.step_frame(&frame, *unwind);

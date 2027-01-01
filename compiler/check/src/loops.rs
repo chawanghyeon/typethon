@@ -3,6 +3,7 @@ use types::syntax::{self as ast, ExprKind as AstKind, Literal};
 use types::{ExprId, ExprKind, Limit, LocalId, Range, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::names::functions;
 use crate::sources::{Gives, wrapped_until};
 use crate::{Checked, Failed};
 
@@ -73,7 +74,7 @@ impl<'a> FnCx<'_, 'a> {
             before.push(StmtKind::Set(local, value));
             read.push(again);
         }
-        let count = self.library("range_length", read.clone(), span)?;
+        let count = self.library(functions::RANGE_LENGTH, read.clone(), span)?;
         let ends: [ExprId; 3] = read.try_into().map_err(|_| Failed)?;
         let range = Range { target, start: ends[0], step: ends[2], limit: Limit::Count(count) };
         Ok((before, range))

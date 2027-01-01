@@ -5,6 +5,7 @@ use types::{ExprId, StmtKind};
 use crate::context::FnCx;
 use crate::funcs::has;
 use crate::stores::Given;
+use crate::world::in_program;
 use crate::{Checked, Failed};
 
 pub(crate) struct ClassDecl<'a> {
@@ -12,6 +13,12 @@ pub(crate) struct ClassDecl<'a> {
     pub(crate) decl: &'a ast::Class,
     pub(crate) is_open: bool,
     setters: Vec<usize>,
+}
+
+impl ClassDecl<'_> {
+    pub(crate) fn in_program(&self) -> bool {
+        in_program(self.unit)
+    }
 }
 
 type Property<'a> = (ast::ExprId, &'a Name, (ExprId, types::FuncId));

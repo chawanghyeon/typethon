@@ -5,6 +5,7 @@ use types::{ExprId, ExprKind, StmtKind, Type};
 use crate::context::FnCx;
 use crate::data::word;
 use crate::keyed::Keyed;
+use crate::names::{functions, methods};
 use crate::narrow::Sides;
 use crate::stores::Given;
 use crate::tests::Tested;
@@ -284,7 +285,7 @@ impl FnCx<'_, '_> {
             self.key_or((test, there), other, &mut out, span)?
         } else {
             let name = self.text_literal(&keyed.fields[at].name, span);
-            let fails = StmtKind::Expr(self.library("key_missing", vec![name], span)?);
+            let fails = StmtKind::Expr(self.library(functions::KEY_MISSING, vec![name], span)?);
             out.push(StmtKind::If(lacks, vec![types::Stmt { kind: fails, span }], Vec::new()));
             there
         };
@@ -408,7 +409,7 @@ impl FnCx<'_, '_> {
             return Ok(None);
         };
         if name == "keys" {
-            return self.key_told(made, "key_list", span);
+            return self.key_told(made, functions::KEY_LIST, span);
         }
         self.all_shared(&keyed, &format!("{name}()"), span)?;
         let held = Type::union((1..keyed.fields.len()).map(|at| keyed.known(at)).collect::<Vec<_>>());
@@ -427,7 +428,7 @@ impl FnCx<'_, '_> {
                 let key = cx.text_literal(&keyed.fields[at].name, span);
                 cx.tuple_made(vec![key, value], span)
             };
-            cx.part_of(listed, "append", vec![item], span).map(|made| vec![StmtKind::Expr(made)])
+            cx.part_of(listed, methods::APPEND, vec![item], span).map(|made| vec![StmtKind::Expr(made)])
         })?);
         Ok(Some(self.blocked(out, listed, span)))
     }

@@ -4,6 +4,7 @@ use types::{ExprId, ExprKind, Type};
 
 use crate::context::FnCx;
 use crate::displays::Step;
+use crate::names::{Helper, functions, methods};
 use crate::{Checked, Failed};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,7 +22,7 @@ pub(crate) enum Builtin {
     Len,
     Str,
     Repr,
-    Named(&'static str),
+    Named(Helper),
     Hash,
     Copy,
     Show,
@@ -56,11 +57,11 @@ const NAMED: [(&str, Builtin); 32] = [
     ("len", Builtin::Len),
     ("str", Builtin::Str),
     ("repr", Builtin::Repr),
-    ("ord", Builtin::Named("ord_str")),
-    ("chr", Builtin::Named("chr_int")),
-    ("hex", Builtin::Named("hex_int")),
-    ("bin", Builtin::Named("bin_int")),
-    ("oct", Builtin::Named("oct_int")),
+    ("ord", Builtin::Named(functions::ORD_STR)),
+    ("chr", Builtin::Named(functions::CHR_INT)),
+    ("hex", Builtin::Named(functions::HEX_INT)),
+    ("bin", Builtin::Named(functions::BIN_INT)),
+    ("oct", Builtin::Named(functions::OCT_INT)),
     ("ascii", Builtin::Ascii),
     ("format", Builtin::Format),
     ("raw_hash", Builtin::Hash),
@@ -130,9 +131,9 @@ impl FnCx<'_, '_> {
                 self.length(made, span)
             }
             (Builtin::Str, [bytes, rest @ ..]) if !rest.is_empty() => self.decoded(*bytes, rest, call, span),
-            (Builtin::Pow, [_, _, _]) => {
-                self.numbers("pow", &call.args).and_then(|args| self.library("int_pow_mod", args, span))
-            }
+            (Builtin::Pow, [_, _, _]) => self
+                .numbers("pow", &call.args)
+                .and_then(|args| self.library(functions::INT_POW_MOD, args, span)),
             _ => return None,
         })
     }
@@ -150,9 +151,9 @@ impl FnCx<'_, '_> {
     }
 
     fn int_by_base(&mut self, text: ExprId, base: ExprId, span: Span) -> Checked<ExprId> {
-        match self.method_of(text, "whole_number") {
+        match self.method_of(text, methods::WHOLE_NUMBER) {
             Some(func) => self.send(func, text, vec![base], span),
-            None => self.library("str_to_int", vec![text, base], span),
+            None => self.library(functions::STR_TO_INT, vec![text, base], span),
         }
     }
 
@@ -179,8 +180,8 @@ impl FnCx<'_, '_> {
             Builtin::Float => self.made_float(value, span),
             Builtin::Bool => self.truth(value),
             Builtin::Abs | Builtin::Round => self.by_type(name, &[value], span),
-            Builtin::Named("ord_str") if self.method_of(value, "only_byte").is_some() => {
-                self.part_of(value, "only_byte", Vec::new(), span)
+            Builtin::Named(functions::ORD_STR) if self.method_of(value, methods::ONLY_BYTE).is_some() => {
+                self.part_of(value, methods::ONLY_BYTE, Vec::new(), span)
             }
             Builtin::Named(func) => self.of_library(func, name, value, span),
             Builtin::Len => self.length(value, span),
@@ -211,8 +212,8 @@ impl FnCx<'_, '_> {
         self.add(ExprKind::Copy(value), self.of(value), span)
     }
 
-    fn of_library(&mut self, func: &str, name: &str, value: ExprId, span: Span) -> Checked<ExprId> {
-        let wanted = if func.ends_with("str") { Type::Str } else { Type::Int };
+    fn of_library(&mut self, func: Helper, name: &str, value: ExprId, span: Span) -> Checked<ExprId> {
+        let wanted = if func.text().ends_with("str") { Type::Str } else { Type::Int };
         match self.fitted(value, &wanted) {
             Some(value) => self.library(func, vec![value], span),
             None => self.refused(name, value, span),
@@ -243,18 +244,18 @@ impl FnCx<'_, '_> {
             return Ok(self.after_made(value, long, span));
         }
         if of == Type::Str {
-            return self.library("raw_text_letters", vec![value], span);
+            return self.library(functions::RAW_TEXT_LETTERS, vec![value], span);
         }
-        if let Some(count) = self.key_told(value, "key_count", span)? {
+        if let Some(count) = self.key_told(value, functions::KEY_COUNT, span)? {
             return Ok(count);
         }
         match self.method_of(value, "__len__") {
             Some(func) => {
                 let long = self.send(func, value, Vec::new(), span)?;
-                if self.world.func(func).scope.unit > 0 {
+                if !self.world.func(func).scope.in_program() {
                     return Ok(long);
                 }
-                self.library("checked_length", vec![long], span)
+                self.library(functions::CHECKED_LENGTH, vec![long], span)
             }
             None if of.members().contains(&Type::None) => self.may_be_none("take its length", value, span),
             None => self.refused("len", value, span),
@@ -273,10 +274,10 @@ impl FnCx<'_, '_> {
         match self.tree[value].of {
             Type::Int => Ok(value),
             Type::Bool => Ok(self.add(ExprKind::Convert(value), Type::Int, span)),
-            Type::Float => self.library("float_to_int", vec![value], span),
+            Type::Float => self.library(functions::FLOAT_TO_INT, vec![value], span),
             Type::Str => {
                 let base = self.literal_int(10, span);
-                self.library("str_to_int", vec![value, base], span)
+                self.library(functions::STR_TO_INT, vec![value, base], span)
             }
             _ => self.by_special("__int__", "int", value, span),
         }
@@ -290,7 +291,7 @@ impl FnCx<'_, '_> {
                 let whole = self.add(ExprKind::Convert(value), Type::Int, span);
                 Ok(self.widened(whole, &Type::Float))
             }
-            Type::Str => self.library("str_to_float", vec![value], span),
+            Type::Str => self.library(functions::STR_TO_FLOAT, vec![value], span),
             _ => self.by_special("__float__", "float", value, span),
         }
     }
@@ -308,7 +309,7 @@ impl FnCx<'_, '_> {
         };
         let of = self.tree[*first].of.clone();
         if of.is_number() {
-            return self.library(&format!("{of}_{name}"), args.to_vec(), span);
+            return self.library_called(&format!("{of}_{name}"), args.to_vec(), span);
         }
         self.refused(name, *first, span)
     }

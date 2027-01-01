@@ -3,6 +3,7 @@ use types::syntax::{self as ast, Literal, Piece, Shown};
 use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::names::{Helper, classes, functions, methods};
 use crate::{Checked, Failed};
 
 fn room_of(pieces: &[Piece]) -> i64 {
@@ -26,7 +27,7 @@ fn plain_values(pieces: &[Piece]) -> Option<Vec<ast::ExprId>> {
     values.collect::<Option<Vec<_>>>().filter(|values| values.len() <= MOST)
 }
 
-fn quick_spec(of: &Type, spec: &str) -> Option<(&'static str, [i64; 2])> {
+fn quick_spec(of: &Type, spec: &str) -> Option<(Helper, [i64; 2])> {
     const WIDEST: i64 = 20;
     const MOST: i64 = 15;
     let short = |digits: &str, most: i64| {
@@ -38,7 +39,7 @@ fn quick_spec(of: &Type, spec: &str) -> Option<(&'static str, [i64; 2])> {
             let digits = spec.strip_suffix('d').unwrap_or(spec);
             let fill = if digits.starts_with('0') { '0' } else { ' ' };
             Some((
-                "format_padded",
+                functions::FORMAT_PADDED,
                 [short(digits.trim_start_matches('0'), WIDEST)?, i64::from(u32::from(fill))],
             ))
         }
@@ -49,7 +50,7 @@ fn quick_spec(of: &Type, spec: &str) -> Option<(&'static str, [i64; 2])> {
             } else {
                 short(width, WIDEST).filter(|_| !width.starts_with('0'))?
             };
-            Some(("format_fixed", [short(digits, MOST)?, width]))
+            Some((functions::FORMAT_FIXED, [short(digits, MOST)?, width]))
         }
         _ => None,
     }
@@ -57,7 +58,7 @@ fn quick_spec(of: &Type, spec: &str) -> Option<(&'static str, [i64; 2])> {
 
 impl FnCx<'_, '_> {
     pub(crate) fn maker(&mut self, span: Span) -> Checked<(LocalId, ExprId, StmtKind)> {
-        let decl = self.world.library_class("TextMaker").ok_or(Failed)?;
+        let decl = self.world.library_class(classes::TEXT_MAKER).ok_or(Failed)?;
         let made = self.made_object(decl, Vec::new(), span)?;
         let of = self.of(made);
         let local = self.hidden(of.clone(), span);
@@ -100,7 +101,7 @@ impl FnCx<'_, '_> {
         let mut body = vec![start];
         if pieces.len() > 2 {
             let room = self.add(ExprKind::Literal(Literal::Int(room_of(pieces))), Type::Int, span);
-            let reserve = self.method_of(maker, "reserve").ok_or(Failed)?;
+            let reserve = self.method_of(maker, methods::RESERVE).ok_or(Failed)?;
             body.push(StmtKind::Expr(self.send(reserve, maker, vec![room], span)?));
         }
         for piece in pieces {
@@ -133,7 +134,7 @@ impl FnCx<'_, '_> {
                 body.push(StmtKind::Expr(self.send(put, maker, vec![*part], span)?));
             }
             if text == "expect" {
-                let start = self.method_of(maker, "start").ok_or(Failed)?;
+                let start = self.method_of(maker, methods::START).ok_or(Failed)?;
                 body.push(StmtKind::Expr(self.send(start, maker, Vec::new(), span)?));
             }
         }
@@ -195,7 +196,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn ascii(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
         let text = self.repr_text(made, span)?;
-        self.library("ascii_text", vec![text], span)
+        self.library(functions::ASCII_TEXT, vec![text], span)
     }
 
     fn says_value(&mut self, made: ExprId, maker: ExprId, span: Span) -> Checked<ExprId> {
@@ -243,7 +244,7 @@ impl FnCx<'_, '_> {
             return self.library(name, args, span);
         }
         if matches!(of, Type::Int | Type::Float | Type::Bool | Type::Str) {
-            return self.library(&format!("format_{of}"), vec![maker, value, text], span);
+            return self.library_called(&format!("format_{of}"), vec![maker, value, text], span);
         }
         self.no_format(&of, span)
     }

@@ -148,7 +148,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn runs_program(&self, func: FuncId, args: &[ExprId]) -> bool {
-        if self.scope.unit > 0 || self.narrowed.is_empty() {
+        if !self.scope.in_program() || self.narrowed.is_empty() {
             return false;
         }
         let is_own = |of: &Type| match of {
@@ -156,10 +156,10 @@ impl FnCx<'_, '_> {
             _ => of.class().is_some_and(|id| {
                 let info = &self.world.infos[large(id.0)];
                 let class = &self.world.classes[id];
-                class.is_iterator || class.is_function || self.world.class_decls[info.decl].unit == 0
+                class.is_iterator || class.is_function || self.world.class_decls[info.decl].in_program()
             }),
         };
-        self.world.func(func).scope.unit == 0
+        self.world.func(func).scope.in_program()
             || args.iter().any(|arg| crate::lent::inside(&self.tree[*arg].of).members().iter().any(is_own))
     }
 }

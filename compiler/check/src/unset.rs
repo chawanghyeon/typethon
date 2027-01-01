@@ -6,7 +6,7 @@ use types::syntax::{self as ast, Binary, ExprId, ExprKind, Exprs, Name, Stmt, St
 use crate::flow::{each_expr, each_stmt, inner, parts, walk};
 use crate::funcs::has;
 use crate::given::stored_here;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 const MISSING: [&str; 3] = ["AttributeError", "Exception", "BaseException"];
 
@@ -213,10 +213,10 @@ impl<'a> World<'a> {
             .class_decls
             .iter()
             .enumerate()
-            .filter(|(_, one)| one.unit == 0)
+            .filter(|(_, one)| one.in_program())
             .map(|(at, one)| (at, one.decl))
             .collect();
-        let exprs: &'a Exprs = &self.units[0].module.exprs;
+        let exprs: &'a Exprs = &self.units[PROGRAM].module.exprs;
         for (at, class) in classes {
             let mut inits = class.body.iter().filter_map(|stmt| match &stmt.kind {
                 StmtKind::Function(one) if *one.name == *"__init__" => Some(one),
@@ -325,7 +325,7 @@ impl<'a> World<'a> {
     fn left_behind(&self, start: &Start<'a>, one: &Later) -> Option<Edit> {
         let exprs = start.exprs;
         let count = |body| stores(exprs, body).into_iter().filter(|(_, name)| *name == one.name).count();
-        if count(&self.units[0].module.body) == count(&start.init.body) {
+        if count(&self.units[PROGRAM].module.body) == count(&start.init.body) {
             let span = self.input.sources.whole_lines(one.stmt.span);
             return Some(Edit { span, text: String::new() });
         }
@@ -336,7 +336,7 @@ impl<'a> World<'a> {
 
     fn reads_changing(&self, exprs: &Exprs, id: ExprId) -> bool {
         let mut changed: BTreeSet<&Name> = BTreeSet::new();
-        each_inside(&self.units[0].module.body, &mut |stmt| {
+        each_inside(&self.units[PROGRAM].module.body, &mut |stmt| {
             if let StmtKind::Global(names) = &stmt.kind {
                 changed.extend(names);
             }
@@ -396,7 +396,7 @@ impl<'a> World<'a> {
     }
 
     fn is_asked(&self, field: &Name) -> bool {
-        let module = self.units[0].module;
+        let module = self.units[PROGRAM].module;
         let mut found = false;
         let mut look = |stmt: &Stmt| {
             if let StmtKind::Try(tried) = &stmt.kind {

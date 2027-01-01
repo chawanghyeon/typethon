@@ -5,6 +5,7 @@ use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal};
 use types::{ExprId, ExprKind, FuncId, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::names::{classes, functions, methods};
 use crate::{Checked, Failed};
 
 #[derive(Default)]
@@ -130,7 +131,7 @@ impl FnCx<'_, '_> {
             if let Some(list) = self.key_entries(made, &name, span)? {
                 return self.object_source(list, span);
             }
-            if self.method_of(made, "value_at").is_some() {
+            if self.method_of(made, methods::VALUE_AT).is_some() {
                 return self.entries(made, &name, span);
             }
         }
@@ -148,7 +149,7 @@ impl FnCx<'_, '_> {
     }
 
     fn is_own_kind(&self, class: types::ClassId) -> bool {
-        self.world.class_decls[self.world.infos[large(class.0)].decl].unit == 0
+        self.world.class_decls[self.world.infos[large(class.0)].decl].in_program()
     }
 
     fn only_reads(&mut self, id: ast::ExprId) {
@@ -195,14 +196,14 @@ impl FnCx<'_, '_> {
             before.push(StmtKind::Set(local, value));
             read.push(again);
         }
-        let count = self.library("range_length", read.clone(), span)?;
+        let count = self.library(functions::RANGE_LENGTH, read.clone(), span)?;
         let (kept, count_read) = self.kept(count);
         before.push(StmtKind::Set(kept, count));
         let (at, first, read_at) = self.places(span);
         before.push(first);
         let test = self.add(ExprKind::Compare(Compare::Less, read_at, count_read), Type::Bool, span);
         let test = self.stepped(at, 1, test, span);
-        let value = self.library("range_at", vec![read[0], read_at, read[2]], span)?;
+        let value = self.library(functions::RANGE_AT, vec![read[0], read_at, read[2]], span)?;
         Ok(Source::new(before, test, Gives::One(value)))
     }
 
@@ -305,7 +306,7 @@ impl FnCx<'_, '_> {
         for (is_longer, side) in [false, true].into_iter().zip(&mut other) {
             let is_longer = self.add(ExprKind::Literal(Literal::Bool(is_longer)), Type::Bool, span);
             let at = self.literal_int(at, span);
-            *side = self.library("fail_uneven", vec![at, is_longer], span)?;
+            *side = self.library(functions::FAIL_UNEVEN, vec![at, is_longer], span)?;
         }
         let [shorter, longer] = other;
         let [yes, no] =
@@ -317,14 +318,18 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn entries(&mut self, made: ExprId, name: &str, span: Span) -> Checked<Source> {
         let (mut source, read, at) = self.spots(made, span)?;
-        let key = self.asked(read, "at_spot", at, span)?;
-        let value = self.asked(read, "value_at", at, span)?;
-        source.gives = match name {
+        source.gives = self.entry(read, name, at, span)?;
+        Ok(source)
+    }
+
+    pub(crate) fn entry(&mut self, read: ExprId, name: &str, at: ExprId, span: Span) -> Checked<Gives> {
+        let key = self.asked(read, methods::AT_SPOT, at, span)?;
+        let value = self.asked(read, methods::VALUE_AT, at, span)?;
+        Ok(match name {
             "keys" => Gives::One(key),
             "values" => Gives::One(value),
             _ => Gives::Many(vec![Gives::One(key), Gives::One(value)]),
-        };
-        Ok(source)
+        })
     }
 
     pub(crate) fn is_spot(&mut self, at: ExprId, span: Span) -> ExprId {
@@ -338,23 +343,23 @@ impl FnCx<'_, '_> {
     }
 
     fn spots(&mut self, made: ExprId, span: Span) -> Checked<(Source, ExprId, ExprId)> {
-        match self.method_of(made, "spots") {
+        match self.method_of(made, methods::SPOTS) {
             Some(count) => self.stepping(made, span, |cx, read, at| {
                 let one = cx.literal_int(1, span);
-                let next = cx.library("raw_wrap_add", vec![at, one], span)?;
+                let next = cx.library(functions::RAW_WRAP_ADD, vec![at, one], span)?;
                 let count = cx.send(count, read, Vec::new(), span)?;
                 Ok((next, cx.add(ExprKind::Compare(Compare::Less, at, count), Type::Bool, span)))
             }),
             None => {
-                let next = self.method_of(made, "next_spot").ok_or(Failed)?;
+                let next = self.method_of(made, methods::NEXT_SPOT).ok_or(Failed)?;
                 self.spots_by(made, next, span)
             }
         }
     }
 
     fn spots_by(&mut self, made: ExprId, next: FuncId, span: Span) -> Checked<(Source, ExprId, ExprId)> {
-        let same = self.method_of(made, "same_size").filter(|_| self.yields.is_some());
-        let Some(same) = same.filter(|_| self.scope.unit == 0) else {
+        let same = self.method_of(made, methods::SAME_SIZE).filter(|_| self.yields.is_some());
+        let Some(same) = same.filter(|_| self.scope.in_program()) else {
             return self.stepping(made, span, |cx, read, at| {
                 Ok((cx.send(next, read, vec![at], span)?, cx.is_spot(at, span)))
             });
@@ -390,13 +395,14 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn object_source(&mut self, made: ExprId, span: Span) -> Checked<Source> {
         let of = self.of(made);
-        if self.scope.unit == 0 && self.world.waited_items(&of).is_some() {
+        if self.scope.in_program() && self.world.waited_items(&of).is_some() {
             let fix = Fix::help("write `async for` in an `async def`");
             let text = "an async generator is looped over with `async for`";
             return self.fail_with(Code::InvalidLoop, span, text, fix);
         }
         if of == Type::Str {
-            let (next, item) = (self.world.library("str_next_spot")?, self.world.library("str_at_spot")?);
+            let (next, item) =
+                (self.world.library(functions::STR_NEXT_SPOT)?, self.world.library(functions::STR_AT_SPOT)?);
             let (mut source, read, at) = self.spots_by(made, next, span)?;
             source.gives = Gives::One(self.send(item, read, vec![at], span)?);
             return Ok(source);
@@ -405,12 +411,12 @@ impl FnCx<'_, '_> {
             let list = self.tuple_listed(made, &all, span)?;
             return self.object_source(list, span);
         }
-        if let Some(keys) = self.key_told(made, "key_list", span)? {
+        if let Some(keys) = self.key_told(made, functions::KEY_LIST, span)? {
             return self.object_source(keys, span);
         }
-        if self.method_of(made, "next_spot").is_some() {
+        if self.method_of(made, methods::NEXT_SPOT).is_some() {
             let (mut source, read, at) = self.spots(made, span)?;
-            let item = self.asked(read, "at_spot", at, span)?;
+            let item = self.asked(read, methods::AT_SPOT, at, span)?;
             if self.of(item).is_unknown() {
                 return Err(Failed);
             }
@@ -430,7 +436,7 @@ impl FnCx<'_, '_> {
         if let Type::Union(all) = of
             && let Some(item) = self.item_of_tuples(all, span)
         {
-            let decl = self.world.library_class("tuple").ok_or(Failed)?;
+            let decl = self.world.library_class(classes::TUPLE).ok_or(Failed)?;
             let many = self.world.class_type(decl, vec![item]);
             let made = self.fitted(made, &many).ok_or(Failed)?;
             return self.object_source(made, span);
@@ -443,7 +449,7 @@ impl FnCx<'_, '_> {
             Ast::List(_) | Ast::Set(_) | Ast::Dict(_) | Ast::Tuple(_) => expr.span == span,
             _ => false,
         });
-        if *of != Type::Int || span.file > 0 || is_shown {
+        if *of != Type::Int || !span.in_program() || is_shown {
             return self.fail(Code::InvalidLoop, span, text);
         }
         let told = format!("range({})", self.world.input.sources.text(span));

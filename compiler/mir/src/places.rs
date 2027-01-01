@@ -33,7 +33,7 @@ impl<'a> Builder<'a> {
     pub(crate) fn place(&mut self, id: ExprId) -> Option<Place> {
         let span = self.tree[id].span;
         let place = self.is_placed(id).then(|| self.placed(id)).flatten()?;
-        if span.file == 0 {
+        if span.in_program() {
             self.reads.push((place.clone(), span));
         }
         Some(place)

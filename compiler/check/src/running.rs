@@ -3,6 +3,7 @@ use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Shown};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::names::{classes, functions, methods};
 use crate::templates::Kept;
 use crate::{Checked, Failed};
 
@@ -51,7 +52,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             }
             return Ok(true);
         }
-        let is_row = self.world.many_of(&of).is_some() || self.world.args_as(&of, "list").is_some();
+        let is_row = self.world.many_of(&of).is_some() || self.world.args_as(&of, classes::LIST).is_some();
         if is_row {
             values.items = Some(read);
         }
@@ -126,7 +127,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
         let made = self.made_object(decl, walk.args, span)?;
         let local = self.hidden(self.of(made), span);
         let read = self.add(ExprKind::Local(local), self.of(made), span);
-        let mut whole = self.part_of(read, "missing", Vec::new(), span)?;
+        let mut whole = self.part_of(read, methods::MISSING, Vec::new(), span)?;
         if let Some(items) = values.items {
             let at = self.read_in(read, "slot", span)?;
             let item = self.item_at(items, at, span)?;
@@ -137,7 +138,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
             let put = put(self, read, *value)?;
             whole = self.chosen_at(read, Some(at), (put, whole), span)?;
         }
-        let mut named = self.part_of(read, "missing", Vec::new(), span)?;
+        let mut named = self.part_of(read, methods::MISSING, Vec::new(), span)?;
         if let Some(table) = values.table {
             let key = self.read_in(read, walk.key, span)?;
             let item = self.item_at(table, key, span)?;
@@ -146,12 +147,12 @@ impl<'w, 'a> FnCx<'w, 'a> {
         for (word, value) in values.words.iter().rev() {
             let put = put(self, read, *value)?;
             let (key, word) = (self.read_in(read, walk.key, span)?, self.text_literal(word, span));
-            let is = self.library("same_text", vec![key, word], span)?;
+            let is = self.library(functions::SAME_TEXT, vec![key, word], span)?;
             named = self.add(ExprKind::Choice(is, put, named), Type::None, span);
         }
-        let is_named = self.part_of(read, "is_named", Vec::new(), span)?;
+        let is_named = self.part_of(read, methods::IS_NAMED, Vec::new(), span)?;
         let whole = self.add(ExprKind::Choice(is_named, named, whole), Type::None, span);
-        let next = self.part_of(read, "next", Vec::new(), span)?;
+        let next = self.part_of(read, methods::NEXT, Vec::new(), span)?;
         let each = vec![Stmt { kind: StmtKind::Expr(whole), span }];
         let body = vec![StmtKind::Set(local, made), StmtKind::While(next, each, Vec::new())];
         self.made_text(read, body, span)
@@ -198,19 +199,19 @@ impl<'w, 'a> FnCx<'w, 'a> {
                 cx.made_text(maker, vec![start, StmtKind::Expr(put)], span)?
             } else {
                 let name = cx.type_name(value, span)?;
-                let refused = cx.part_of(walk, "refuse", vec![name], span)?;
+                let refused = cx.part_of(walk, methods::REFUSE, vec![name], span)?;
                 let text = cx.shown_text(value, span)?;
-                cx.library("str_add", vec![refused, text], span)?
+                cx.library(functions::STR_ADD, vec![refused, text], span)?
             };
             let shown = cx.text_by((walk, "how"), value, span)?;
             let (_, maker, start) = cx.maker(span)?;
             let spec = cx.read_in(walk, "spec", span)?;
-            let put = cx.library("format_str", vec![maker, shown, spec], span)?;
+            let put = cx.library(functions::FORMAT_STR, vec![maker, shown, spec], span)?;
             let shown = cx.made_text(maker, vec![start, StmtKind::Expr(put)], span)?;
             let is_plain = cx.is_letter(walk, "how", '\0', span)?;
             Ok(cx.add(ExprKind::Choice(is_plain, direct, shown), Type::Str, span))
         })?;
-        self.part_of(walk, "put", vec![text], span)
+        self.part_of(walk, methods::PUT, vec![text], span)
     }
 
     pub(crate) fn percent_while_running(
@@ -229,12 +230,12 @@ impl<'w, 'a> FnCx<'w, 'a> {
         } else {
             let whole = self.put_by(given, &mut values.kept)?;
             let of = self.of(whole);
-            let is_list = self.world.args_as(&of, "list").is_some();
+            let is_list = self.world.args_as(&of, classes::LIST).is_some();
             if is_list || !self.values_of(whole, &mut values)? {
                 values.fixed.push(whole);
             }
-            is_table = is_list || self.world.args_as(&of, "dict").is_some();
-            if self.world.args_as(&of, "dict").is_some_and(|args| args.first() == Some(&Type::Str)) {
+            is_table = is_list || self.world.args_as(&of, classes::DICT).is_some();
+            if self.world.args_as(&of, classes::DICT).is_some_and(|args| args.first() == Some(&Type::Str)) {
                 (values.table, refusal) = (Some(whole), "");
             } else if is_table {
                 refusal = NOT_BY_TEXT;
@@ -253,25 +254,25 @@ impl<'w, 'a> FnCx<'w, 'a> {
         let value = self.args_shown(value, span)?.unwrap_or(value);
         self.by_member(value, span, |cx, value| {
             if cx.world.is_any(&cx.of(value)) {
-                return cx.library("any_marked", vec![walk, value], span);
+                return cx.library(functions::ANY_MARKED, vec![walk, value], span);
             }
             let text = cx.text_by((walk, "kind"), value, span)?;
-            let text = cx.part_of(walk, "put_text", vec![text], span)?;
+            let text = cx.part_of(walk, methods::PUT_TEXT, vec![text], span)?;
             let plain = cx.plain(value)?;
             let number = match cx.of(plain) {
-                Type::Int => cx.part_of(walk, "put_int", vec![plain], span)?,
+                Type::Int => cx.part_of(walk, methods::PUT_INT, vec![plain], span)?,
                 Type::Bool => {
                     let plain = cx.add(ExprKind::Convert(plain), Type::Int, span);
-                    cx.part_of(walk, "put_int", vec![plain], span)?
+                    cx.part_of(walk, methods::PUT_INT, vec![plain], span)?
                 }
-                Type::Float => cx.part_of(walk, "put_float", vec![plain], span)?,
-                Type::Str => cx.part_of(walk, "put_str", vec![plain], span)?,
+                Type::Float => cx.part_of(walk, methods::PUT_FLOAT, vec![plain], span)?,
+                Type::Str => cx.part_of(walk, methods::PUT_STR, vec![plain], span)?,
                 _ => {
                     let name = cx.type_name(value, span)?;
-                    cx.part_of(walk, "refuse", vec![name], span)?
+                    cx.part_of(walk, methods::REFUSE, vec![name], span)?
                 }
             };
-            let is_text = cx.part_of(walk, "is_text", Vec::new(), span)?;
+            let is_text = cx.part_of(walk, methods::IS_TEXT, Vec::new(), span)?;
             Ok(cx.add(ExprKind::Choice(is_text, text, number), Type::None, span))
         })
     }

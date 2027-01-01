@@ -8,6 +8,7 @@ use types::{Constant, ExprId, ExprKind, Part, Type, Which};
 use crate::context::FnCx;
 use crate::funcs::Scope;
 use crate::kinds::{annotated, inner};
+use crate::names::classes;
 use crate::narrow::{Known, Sides};
 use crate::world::World;
 use crate::{Checked, Failed};
@@ -97,7 +98,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn as_part(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
-        let is_free = self.scope.unit > 0 && self.of(made) == *wanted.plain();
+        let is_free = !self.scope.in_program() && self.of(made) == *wanted.plain();
         (is_free || self.world.fits(&self.told_of(made), wanted)).then_some(made)
     }
 
@@ -291,7 +292,7 @@ impl FnCx<'_, '_> {
 impl World<'_> {
     fn shared_members(&self, of: &Type, by: &Type) -> Option<Type> {
         let is_number = |one: &Type| one.is_number() || *one == Type::Bool;
-        let bytes = self.library_class("bytes");
+        let bytes = self.library_class(classes::BYTES);
         let is_bytes =
             |one: &Type| one.class().is_some_and(|class| Some(self.infos[large(class.0)].decl) == bytes);
         let is_plain = |one: &Type| is_number(one) || matches!(one, Type::Str | Type::None) || is_bytes(one);

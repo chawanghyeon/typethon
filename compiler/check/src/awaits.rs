@@ -6,9 +6,11 @@ use crate::context::FnCx;
 use crate::flow::each_expr;
 use crate::flow::given_again;
 use crate::funcs::{Derive, has};
+use crate::names::{classes, methods};
 use crate::nested::LAMBDA;
 use crate::sources::{Gives, Source};
 use crate::world::World;
+use crate::world::in_program;
 use crate::{Checked, Failed};
 
 const AWAIT: &str = "__await__";
@@ -29,7 +31,7 @@ impl World<'_> {
     }
 
     pub(crate) fn async_iterator(&mut self, gives: Type) -> Checked<Type> {
-        let decl = self.library_class("AsyncGenerator").ok_or(Failed)?;
+        let decl = self.library_class(classes::ASYNC_GENERATOR).ok_or(Failed)?;
         Ok(self.class_type(decl, vec![gives]))
     }
 
@@ -49,7 +51,7 @@ impl World<'_> {
             ast::ExprKind::Subscript(of, _) => *of,
             _ => return None,
         };
-        let decl = self.class_decl(unit, of).filter(|_| unit > 0)?;
+        let decl = self.class_decl(unit, of).filter(|_| !in_program(unit))?;
         self.class_decls[decl].method(WRAP).is_some().then_some(decl)
     }
 }
@@ -133,11 +135,11 @@ impl FnCx<'_, '_> {
     pub(crate) fn waited_step(&mut self, first: ExprId, read: ExprId, span: Span) -> Checked<ExprId> {
         self.may_change();
         let (more, more_read) = self.kept(first);
-        let has = self.method_of(read, "has_given").ok_or(Failed)?;
+        let has = self.method_of(read, methods::HAS_GIVEN).ok_or(Failed)?;
         let has = self.send(has, read, Vec::new(), span)?;
         let waits = self.not(has, span);
         let test = self.add(ExprKind::And(more_read, waits), Type::Bool, span);
-        let step = self.method_of(read, "step").ok_or(Failed)?;
+        let step = self.method_of(read, methods::STEP).ok_or(Failed)?;
         let again = self.send(step, read, Vec::new(), span)?;
         let body = [StmtKind::Yield(None, None), StmtKind::Set(more, again)];
         let body = body.map(|kind| Stmt { kind, span }).to_vec();

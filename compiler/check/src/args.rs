@@ -144,7 +144,7 @@ impl FnCx<'_, '_> {
         if self.world.takes_items(func.scope.unit, written) {
             return self.items_for(given, wanted);
         }
-        let of = wanted.filter(|_| self.world.func(id).scope.unit > 0).cloned();
+        let of = wanted.filter(|_| !self.world.func(id).scope.in_program()).cloned();
         let name = of.as_ref().and_then(Type::class).map(|class| self.world.classes[class].name.clone());
         let how = match name.as_deref() {
             Some("list") => ast::Many::List,
@@ -183,7 +183,7 @@ impl FnCx<'_, '_> {
 
     fn looped_for(&mut self, given: ast::ExprId, wanted: Option<&Type>, how: ast::Many) -> Checked<ExprId> {
         let span = self.exprs[given].span;
-        let name = crate::displays::library(how).0;
+        let name = crate::names::display(how).0;
         if let Some(ones) = self.parts_listed(given, wanted, how) {
             return self.listed(how, &ones, wanted, span);
         }
@@ -234,11 +234,11 @@ impl FnCx<'_, '_> {
     fn after_call(&mut self, id: FuncId, params: &[ParamType], made: &[(usize, ExprId)]) {
         let is_changed = |at: &usize| params.get(*at).is_some_and(|param| param.mode == Mode::Change);
         let changed: Vec<ExprId> = made.iter().filter(|(at, _)| is_changed(at)).map(|(_, id)| *id).collect();
-        if self.world.func(id).scope.unit == 0 {
+        if self.world.func(id).scope.in_program() {
             return self.after_run(id, &changed);
         }
         changed.into_iter().for_each(|value| self.changed_inside_of(value));
-        if self.scope.unit > 0 || self.runs_whole(id) {
+        if !self.scope.in_program() || self.runs_whole(id) {
             self.may_change();
         }
     }
@@ -247,7 +247,9 @@ impl FnCx<'_, '_> {
         let func = self.world.func(id);
         match func.home.filter(|_| func.makes() || &*func.name == "__init__") {
             Some(home) => self.world.class_decls[home].decl.name.clone(),
-            None if func.scope.unit > 0 => crate::infer::plain_name(&func.name, func.home.is_none()).into(),
+            None if !func.scope.in_program() => {
+                crate::infer::plain_name(&func.name, func.home.is_none()).into()
+            }
             None => func.name.clone(),
         }
     }

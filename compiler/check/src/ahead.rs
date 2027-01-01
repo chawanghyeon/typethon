@@ -5,7 +5,7 @@ use types::syntax::{self as ast, Compare, ExprId, ExprKind, Exprs, Literal, Name
 
 use crate::flow::{each_expr, each_stmt, inner, parts, walk};
 use crate::given::{stored, stored_here};
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 const CAUGHT: [&str; 3] = ["AttributeError", "TypeError", "AssertionError"];
 const CHECKS: &str = "check `is not None` first: the program stops here when it is None";
@@ -119,7 +119,7 @@ fn is_none_caught(exprs: &Exprs, path: &[Step]) -> bool {
 
 impl<'a> World<'a> {
     fn runs_code(&self, exprs: &Exprs, id: ExprId) -> bool {
-        let found = &self.units[0].found;
+        let found = &self.units[PROGRAM].found;
         let ExprKind::Call(call) = &exprs[id].kind else {
             return matches!(exprs[id].kind, ExprKind::Await(_) | ExprKind::Yield(_) | ExprKind::Named(..));
         };
@@ -152,12 +152,12 @@ impl<'a> World<'a> {
             StmtKind::Function(f) => f.name == *name && crate::funcs::has(exprs, &f.decorators, "property"),
             _ => false,
         };
-        let mut classes = self.units[0].found.classes.iter();
+        let mut classes = self.units[PROGRAM].found.classes.iter();
         classes.any(|(class, _)| class.body.iter().any(is_it)) || self.is_computed(exprs, *of)
     }
 
     pub(crate) fn unused_name(&self, body: &[Stmt], base: &str) -> String {
-        let (exprs, found) = (&self.units[0].module.exprs, &self.units[0].found);
+        let (exprs, found) = (&self.units[PROGRAM].module.exprs, &self.units[PROGRAM].found);
         let mut taken: BTreeSet<Name> = stored(exprs, body);
         each_expr(exprs, body, &mut |id| taken.extend(exprs[id].name().cloned()));
         let is_free = |name: &String| {
@@ -168,7 +168,7 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn not_none_before(&self, span: Span, is_kept: bool) -> Option<Fix> {
-        let module: &'a ast::Module = self.units[0].module;
+        let module: &'a ast::Module = self.units[PROGRAM].module;
         let (exprs, sources) = (&module.exprs, self.input.sources);
         let spot = Spot::of(module, sources, span)?;
         let written = sources.text(span);
@@ -215,7 +215,7 @@ impl<'a> Spot<'a> {
         }
         let id = id?;
         let first = before(exprs, &roots, id)?;
-        let is_chained = span.file > 0 || sources.text(stmt.span).starts_with("elif");
+        let is_chained = !span.in_program() || sources.text(stmt.span).starts_with("elif");
         let is_whole = !is_chained && is_taken_whole(stmt) && !is_none_caught(exprs, &path);
         is_whole.then_some(Self { path, stmt, id, first, indent })
     }

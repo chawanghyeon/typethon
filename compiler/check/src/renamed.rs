@@ -3,7 +3,7 @@ use types::syntax::{self as ast, ExprId, ExprKind, Exprs, Literal, Stmt, StmtKin
 
 use crate::ahead::{Step, path_to, within};
 use crate::flow::{each_stmt, inner, parts};
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 pub(crate) struct Renamed {
     pub(crate) name: String,
@@ -280,10 +280,10 @@ fn written_as(spans: Vec<Span>, name: &str) -> Vec<Edit> {
 
 impl<'a> World<'a> {
     pub(crate) fn rebound(&self, target: Span, word: &str) -> Option<Renamed> {
-        if target.file > 0 {
+        if !target.in_program() {
             return None;
         }
-        let module: &'a ast::Module = self.units[0].module;
+        let module: &'a ast::Module = self.units[PROGRAM].module;
         let name = self.input.sources.text(target);
         let whole = path_to(&module.body, target.start);
         let path = within(&whole);
@@ -297,7 +297,7 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn named_in(&self, body: &[Stmt], name: &str, word: &str) -> Option<(String, Vec<Edit>)> {
-        let names = Names { exprs: &self.units[0].module.exprs, name };
+        let names = Names { exprs: &self.units[PROGRAM].module.exprs, name };
         let moved = names.of(body);
         if names.held_elsewhere(body, &moved) {
             return None;
@@ -308,8 +308,8 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn named_after(&self, step: &Step, name: &str) -> Option<(String, Vec<Edit>)> {
-        let names = Names { exprs: &self.units[0].module.exprs, name };
-        let whole = path_to(&self.units[0].module.body, step.stmt().span.start);
+        let names = Names { exprs: &self.units[PROGRAM].module.exprs, name };
+        let whole = path_to(&self.units[PROGRAM].module.body, step.stmt().span.start);
         let around = function(within(&whole).first()?.parent?)?;
         let tail = &step.block[step.at + 1..];
         let moved = names.of(tail);

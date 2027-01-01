@@ -3,21 +3,22 @@ use types::syntax::{Binary, Compare, Literal};
 use types::{ExprId, ExprKind, Type};
 
 use crate::context::FnCx;
+use crate::names::{Helper, classes, functions};
 use crate::{Checked, Failed};
 
 enum How {
     Plain(Type),
-    Library(&'static str, Type),
+    Library(Helper, Type),
 }
 
 fn ints(op: Binary, negative: bool) -> Option<How> {
     Some(match op {
         Binary::MatMul => return None,
-        Binary::Div => How::Library("int_div", Type::Float),
-        Binary::Pow if negative => How::Library("float_pow", Type::Float),
-        Binary::Pow => How::Library("int_pow", Type::Int),
-        Binary::LeftShift => How::Library("int_left", Type::Int),
-        Binary::RightShift => How::Library("int_right", Type::Int),
+        Binary::Div => How::Library(functions::INT_DIV, Type::Float),
+        Binary::Pow if negative => How::Library(functions::FLOAT_POW, Type::Float),
+        Binary::Pow => How::Library(functions::INT_POW, Type::Int),
+        Binary::LeftShift => How::Library(functions::INT_LEFT, Type::Int),
+        Binary::RightShift => How::Library(functions::INT_RIGHT, Type::Int),
         _ => How::Plain(Type::Int),
     })
 }
@@ -25,9 +26,9 @@ fn ints(op: Binary, negative: bool) -> Option<How> {
 fn floats(op: Binary) -> Option<How> {
     Some(match op {
         Binary::Add | Binary::Sub | Binary::Mul | Binary::Div => How::Plain(Type::Float),
-        Binary::FloorDiv => How::Library("float_floordiv", Type::Float),
-        Binary::Mod => How::Library("float_mod", Type::Float),
-        Binary::Pow => How::Library("float_pow", Type::Float),
+        Binary::FloorDiv => How::Library(functions::FLOAT_FLOORDIV, Type::Float),
+        Binary::Mod => How::Library(functions::FLOAT_MOD, Type::Float),
+        Binary::Pow => How::Library(functions::FLOAT_POW, Type::Float),
         _ => return None,
     })
 }
@@ -35,9 +36,9 @@ fn floats(op: Binary) -> Option<How> {
 fn how(op: Binary, left: &Type, right: &Type, negative: bool) -> Option<How> {
     match (left, right) {
         (Type::Int, Type::Int) => ints(op, negative),
-        (Type::Str, Type::Str) if op == Binary::Add => Some(How::Library("str_add", Type::Str)),
-        (Type::Str, Type::Int) if op == Binary::Mul => Some(How::Library("str_times", Type::Str)),
-        (Type::Int, Type::Str) if op == Binary::Mul => Some(How::Library("times_str", Type::Str)),
+        (Type::Str, Type::Str) if op == Binary::Add => Some(How::Library(functions::STR_ADD, Type::Str)),
+        (Type::Str, Type::Int) if op == Binary::Mul => Some(How::Library(functions::STR_TIMES, Type::Str)),
+        (Type::Int, Type::Str) if op == Binary::Mul => Some(How::Library(functions::TIMES_STR, Type::Str)),
         (Type::Bool, Type::Bool) if matches!(op, Binary::BitAnd | Binary::BitOr | Binary::BitXor) => {
             Some(How::Plain(Type::Bool))
         }
@@ -80,7 +81,7 @@ impl FnCx<'_, '_> {
                 Ok(self.add(ExprKind::Binary(op, left, right), of, span))
             }
             Some(How::Library(name, of)) => {
-                let wanted = if name.starts_with("int") { Type::Int } else { of };
+                let wanted = if name.text().starts_with("int") { Type::Int } else { of };
                 let (left, right) = (self.widened(left, &wanted), self.widened(right, &wanted));
                 self.library(name, vec![left, right], span)
             }
@@ -89,7 +90,7 @@ impl FnCx<'_, '_> {
     }
 
     fn added_to_sum(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {
-        const TEXTS: [&str; 3] = ["str_add", "str_add_3", "str_add_4"];
+        const TEXTS: [Helper; 3] = [functions::STR_ADD, functions::STR_ADD_3, functions::STR_ADD_4];
         const BYTES: [&str; 3] = ["__add__", "add_3", "add_4"];
         let of = self.of(right);
         let ExprKind::Call(func, args) = &self.tree[left].kind else { return Ok(None) };
@@ -101,7 +102,7 @@ impl FnCx<'_, '_> {
                     return self.library(two[1], args, span).map(Some);
                 }
             }
-        } else if self.world.args_as(&of, "bytes").is_some() && self.of(left) == of {
+        } else if self.world.args_as(&of, classes::BYTES).is_some() && self.of(left) == of {
             let two = BYTES.windows(2).find(|two| self.method_of(left, two[0]) == Some(func));
             if let Some(next) = two.and_then(|two| self.method_of(left, two[1])) {
                 args.push(right);
@@ -123,7 +124,7 @@ impl FnCx<'_, '_> {
             _ => None,
         };
         let Some(of) = of else { return Ok(None) };
-        let decl = self.world.library_class("tuple").ok_or(Failed)?;
+        let decl = self.world.library_class(classes::TUPLE).ok_or(Failed)?;
         let row = self.world.class_type(decl, vec![of]);
         Ok(self.fitted(left, &row))
     }
@@ -180,8 +181,12 @@ impl FnCx<'_, '_> {
         if is_int && *wanted == Type::Float { self.add(ExprKind::Convert(id), Type::Float, span) } else { id }
     }
 
-    pub(crate) fn library(&mut self, name: &str, args: Vec<ExprId>, span: Span) -> Checked<ExprId> {
-        let id = self.world.library(name)?;
+    pub(crate) fn library(&mut self, helper: Helper, args: Vec<ExprId>, span: Span) -> Checked<ExprId> {
+        self.library_called(helper.text(), args, span)
+    }
+
+    pub(crate) fn library_called(&mut self, name: &str, args: Vec<ExprId>, span: Span) -> Checked<ExprId> {
+        let id = self.world.library_called(name, Vec::new())?;
         let result = self.result_of(id, span)?;
         Ok(self.add(ExprKind::Call(id, args), result, span))
     }
@@ -301,8 +306,12 @@ impl FnCx<'_, '_> {
     fn numbers_compared(&mut self, op: Compare, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
         let (left, right) = (self.counts(left), self.counts(right));
         match (self.tree[left].of == Type::Int, self.tree[right].of == Type::Int) {
-            (true, false) if !self.is_exact(left) => self.mixed(op, "int_float", (left, right), span),
-            (false, true) if !self.is_exact(right) => self.mixed(op, "float_int", (left, right), span),
+            (true, false) if !self.is_exact(left) => {
+                self.mixed(op, functions::INT_FLOAT, (left, right), span)
+            }
+            (false, true) if !self.is_exact(right) => {
+                self.mixed(op, functions::FLOAT_INT, (left, right), span)
+            }
             (one, other) => {
                 let of = if one && other { Type::Int } else { Type::Float };
                 let (left, right) = (self.widened(left, &of), self.widened(right, &of));
@@ -320,15 +329,15 @@ impl FnCx<'_, '_> {
         matches!(self.tree[id].kind, ExprKind::Literal(Literal::Int(n)) if n.unsigned_abs() <= 1 << 53)
     }
 
-    fn mixed(&mut self, op: Compare, name: &str, sides: (ExprId, ExprId), span: Span) -> Checked<ExprId> {
+    fn mixed(&mut self, op: Compare, name: Helper, sides: (ExprId, ExprId), span: Span) -> Checked<ExprId> {
         let turned = matches!(op, Compare::More | Compare::MoreEq);
-        let name = if turned { format!("{name}_turned") } else { name.to_owned() };
+        let name = if turned { format!("{}_turned", name.text()) } else { name.text().to_owned() };
         let op = match op {
             Compare::More => Compare::Less,
             Compare::MoreEq => Compare::LessEq,
             other => other,
         };
-        let order = self.library(&name, vec![sides.0, sides.1], span)?;
+        let order = self.library_called(&name, vec![sides.0, sides.1], span)?;
         let zero = self.literal(&Literal::Int(0), span)?;
         Ok(self.add(ExprKind::Compare(op, order, zero), Type::Bool, span))
     }

@@ -83,7 +83,7 @@ fn round(text: &str, found: &[Diagnostic], most: Applies) -> Option<(String, usi
     let is_allowed = |error: &&Diagnostic| {
         let fix = error.fix.as_ref().filter(|fix| !fix.edits.is_empty());
         fix.is_some_and(|fix| {
-            let is_own = fix.edits.iter().all(|edit| edit.span.file == 0);
+            let is_own = fix.edits.iter().all(|edit| edit.span.in_program());
             is_own && (fix.applies == Applies::Safe || fix.applies == most)
         })
     };

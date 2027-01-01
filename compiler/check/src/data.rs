@@ -263,7 +263,7 @@ impl FnCx<'_, '_> {
         };
         let made = self.expected(earlier.unwrap_or(value), Some(wanted))?;
         let of = self.of(made);
-        if self.scope.unit > 0 || self.world.classes.is_shared(&of) {
+        if !self.scope.in_program() || self.world.classes.is_shared(&of) {
             return Ok(made);
         }
         let span = self.exprs[value].span;

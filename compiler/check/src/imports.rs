@@ -6,7 +6,8 @@ use types::syntax::{ExprId, ExprKind as Ast, Import, ImportName, Name, StmtKind 
 
 use crate::absent::{HOMES, names_of};
 use crate::flow::each_stmt;
-use crate::world::World;
+use crate::world::in_program;
+use crate::world::{PROGRAM, World};
 
 const MORE: [(&str, &[&str]); 4] = [
     (
@@ -228,7 +229,7 @@ impl World<'_> {
     }
 
     pub(crate) fn is_lacked(&self, unit: usize, name: &str) -> bool {
-        unit == 0 && (self.lacked.contains(name) || self.units[0].found.is_failed(name))
+        in_program(unit) && (self.lacked.contains(name) || self.units[PROGRAM].found.is_failed(name))
     }
 
     pub(crate) fn imports_known(&mut self) {

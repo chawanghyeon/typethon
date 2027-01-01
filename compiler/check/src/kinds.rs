@@ -4,6 +4,7 @@ use types::syntax::{Binary, ExprId, ExprKind, Literal, Name};
 use types::{FuncType, Mode, Type};
 
 use crate::funcs::Scope;
+use crate::names::classes;
 use crate::refined::{literal_form, new_type};
 use crate::refusals::MISPLACED;
 use crate::world::World;
@@ -181,7 +182,7 @@ fn unknown_form(world: &mut World, scope: &Scope, id: ExprId) -> Checked<Type> {
         _ => id,
     };
     let form = exprs[member].name().map(|name| (name, exprs[member].span));
-    if scope.unit == 0
+    if scope.in_program()
         && (world.older_member(scope.unit, member)
             || form.is_some_and(|(name, span)| world.absent(name, span)))
     {
@@ -212,7 +213,7 @@ fn named(world: &mut World, scope: &Scope, name: &Name, span: Span) -> Checked<T
         Some((_, Bound::From(..))) if world.is_lacked(scope.unit, name) => Err(Failed),
         Some((_, Bound::From(_, what))) => special(world, scope, &what, span),
         _ => Type::named(name).ok_or_else(|| {
-            if world.is_lacked(scope.unit, name) || (scope.unit == 0 && world.absent(name, span)) {
+            if world.is_lacked(scope.unit, name) || (scope.in_program() && world.absent(name, span)) {
                 return Failed;
             }
             world.unknown_type(name, span);
@@ -256,7 +257,7 @@ fn class(world: &mut World, unit: usize, (decl, args): (usize, Vec<Type>), span:
         return Ok(world.class_type(decl, args));
     }
     let name = &world.class_decls[decl].decl.name;
-    let is_loose = ["list", "dict"].contains(&&**name) && world.class_decls[decl].unit > 0;
+    let is_loose = ["list", "dict"].contains(&&**name) && !world.class_decls[decl].in_program();
     if args.is_empty() && is_loose && world.special(unit, "Any").is_some() {
         let name = name.clone();
         return world.holds_any(&name);
@@ -297,10 +298,10 @@ fn form(world: &mut World, scope: &Scope, (name, id): (&Name, ExprId), inside: E
         return stepped(world, scope, (&what, id), span);
     }
     match &*what {
-        "Unlent" if scope.unit > 0 => annotated(world, scope, inside).map(|of| world.unlent(&of)),
-        "Lent" if scope.unit > 0 => annotated(world, scope, inside).map(|of| world.lented(&of)),
-        "To" if scope.unit > 0 => annotated(world, scope, inside).map(|of| world.pointed(&of)),
-        "Raw" if scope.unit > 0 => Ok(Type::Raw(annotated(world, scope, inside)?.into())),
+        "Unlent" if !scope.in_program() => annotated(world, scope, inside).map(|of| world.unlent(&of)),
+        "Lent" if !scope.in_program() => annotated(world, scope, inside).map(|of| world.lented(&of)),
+        "To" if !scope.in_program() => annotated(world, scope, inside).map(|of| world.pointed(&of)),
+        "Raw" if !scope.in_program() => Ok(Type::Raw(annotated(world, scope, inside)?.into())),
         "Optional" => Ok(Type::union([annotated(world, scope, inside)?, Type::None])),
         "Union" => Ok(Type::union(all(world, scope, inside)?)),
         "Final" | "ClassVar" => annotated(world, scope, inside),
@@ -313,7 +314,7 @@ fn form(world: &mut World, scope: &Scope, (name, id): (&Name, ExprId), inside: E
 
 fn stepped(world: &mut World, scope: &Scope, (what, id): (&str, ExprId), span: Span) -> Checked<Type> {
     if let "Iterator" | "Generator" | "AsyncIterator" | "AsyncGenerator" = what {
-        if scope.unit > 0 {
+        if !scope.in_program() {
             return iterator(world, scope, id).unwrap_or(Err(Failed));
         }
         if let ExprKind::Subscript(of, _) = world.units[scope.unit].module.exprs[id].kind
@@ -336,7 +337,7 @@ fn tuple(world: &mut World, scope: &Scope, inside: ExprId) -> Checked<Type> {
         && matches!(world.units[scope.unit].module.exprs[*dots].kind, ExprKind::Ellipsis)
     {
         let of = annotated(world, scope, *of)?;
-        let many = world.library_class("tuple").ok_or(Failed)?;
+        let many = world.library_class(classes::TUPLE).ok_or(Failed)?;
         return Ok(world.class_type(many, vec![of]));
     }
     Ok(Type::Tuple(all(world, scope, inside)?.into()))

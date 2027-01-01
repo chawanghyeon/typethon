@@ -5,6 +5,7 @@ use types::{ExprId, Type};
 use crate::Checked;
 use crate::context::FnCx;
 use crate::data::word;
+use crate::names::classes;
 use crate::world::World;
 
 const KINDS: &str = "int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them";
@@ -35,7 +36,7 @@ impl World<'_> {
 
 impl FnCx<'_, '_> {
     fn held_in_list(&self, list: ExprId) -> Option<Type> {
-        self.world.args_as(&self.of(list), "list").and_then(|held| held.first().cloned())
+        self.world.args_as(&self.of(list), classes::LIST).and_then(|held| held.first().cloned())
     }
 
     pub(crate) fn given_last(&self, call: &ast::Call, span: Span, more: &str) -> Vec<Edit> {

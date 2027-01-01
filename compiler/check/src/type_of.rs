@@ -5,6 +5,7 @@ use types::{ClassId, ExprId, ExprKind, Type};
 use crate::Checked;
 use crate::context::FnCx;
 use crate::funcs::{Derive, NAMES, NUMBERS};
+use crate::names::functions;
 use crate::narrow::Sides;
 use crate::tests::Tested;
 
@@ -62,13 +63,13 @@ impl FnCx<'_, '_> {
             let class = cx.of(one).class();
             let is_own = class.is_some_and(|class| {
                 let decl = cx.world.infos[large(class.0)].decl;
-                cx.world.class_decls[decl].unit == 0
+                cx.world.class_decls[decl].in_program()
             });
             let front = cx.text_literal(if is_own { "<class '__main__." } else { "<class '" }, span);
             let name = cx.type_name(one, span)?;
             let end = cx.text_literal("'>", span);
-            let shown = cx.library("str_add", vec![front, name], span)?;
-            cx.library("str_add", vec![shown, end], span)
+            let shown = cx.library(functions::STR_ADD, vec![front, name], span)?;
+            cx.library(functions::STR_ADD, vec![shown, end], span)
         })
     }
 
@@ -76,7 +77,7 @@ impl FnCx<'_, '_> {
         let made = self.any_behind(made);
         let of = self.of(made);
         if self.world.is_any(&of) {
-            return self.library("any_kind", vec![made], span);
+            return self.library(functions::ANY_KIND, vec![made], span);
         }
         if let Type::Union(all) = &of {
             let mut whole = self.text_literal("NoneType", span);
@@ -194,7 +195,7 @@ impl FnCx<'_, '_> {
         };
         if self.world.is_any(&of) {
             let name = self.text_literal(wanted.to_string().split('[').next().unwrap_or_default(), span);
-            return self.library("any_is_kind", vec![made, name], span);
+            return self.library(functions::ANY_IS_KIND, vec![made, name], span);
         }
         if !matches!(of, Type::Union(_)) {
             return self.has_type(made, &wanted, span);

@@ -1,8 +1,9 @@
 use types::syntax::diagnostics::{Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Many};
-use types::{ClassId, ExprId, ExprKind, Mode, StmtKind, Type};
+use types::{ClassId, ExprId, ExprKind, LocalId, Mode, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::names::{Helper, classes, functions, methods};
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -29,7 +30,11 @@ impl World<'_> {
             Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.goes_into_any(one)),
             Type::Lent(inner) | Type::To(inner) => self.goes_into_any(inner),
             _ if self.is_any(of) => true,
-            _ => match (self.args_as(of, "list"), self.args_as(of, "tuple"), self.args_as(of, "dict")) {
+            _ => match (
+                self.args_as(of, classes::LIST),
+                self.args_as(of, classes::TUPLE),
+                self.args_as(of, classes::DICT),
+            ) {
                 (Some([item]), _, _) | (_, Some([item]), _) | (_, _, Some([Type::Str, item])) => {
                     self.goes_into_any(item)
                 }
@@ -53,7 +58,7 @@ impl World<'_> {
     }
 
     fn title(&self, of: &Type) -> String {
-        match (of, self.args_as(of, "dict")) {
+        match (of, self.args_as(of, classes::DICT)) {
             (_, Some([key, item])) => format!("dict[{},{}]", self.title(key), self.title(item)),
             (Type::Union(all), _) => {
                 let some: Vec<String> =
@@ -101,7 +106,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn made_by(
         &mut self,
-        name: &str,
+        name: Helper,
         args: Vec<Type>,
         given: Vec<ExprId>,
         span: Span,
@@ -124,7 +129,7 @@ impl FnCx<'_, '_> {
             }
             Type::Union(_) => self.member_into_any(made),
             Type::Tuple(_) => {
-                let many = self.world.holds_any("tuple").ok()?;
+                let many = self.world.holds_any(classes::TUPLE).ok()?;
                 let many = self.fitted(made, &many)?;
                 self.any_of(many, span)
             }
@@ -137,11 +142,15 @@ impl FnCx<'_, '_> {
     }
 
     fn many_into_any(&mut self, made: ExprId, of: &Type, span: Span) -> Option<ExprId> {
-        let names = [("list", "any_of_list"), ("dict", "any_of_dict"), ("tuple", "any_of_many")];
+        let names = [
+            ("list", functions::ANY_OF_LIST),
+            ("dict", functions::ANY_OF_DICT),
+            ("tuple", functions::ANY_OF_MANY),
+        ];
         let (name, maker) = names.into_iter().find(|(name, _)| self.world.args_as(of, name).is_some())?;
         let item = self.world.args_as(of, name)?.last()?.clone();
         if name != "tuple" && self.world.is_any(&item) && self.is_new(made) {
-            let maker = if name == "list" { "any_of_rows" } else { "any_of_table" };
+            let maker = if name == "list" { functions::ANY_OF_ROWS } else { functions::ANY_OF_TABLE };
             return self.library(maker, vec![made], span).ok();
         }
         self.made_by(maker, vec![item], vec![made], span)
@@ -157,14 +166,14 @@ impl FnCx<'_, '_> {
         if !self.is_readable(wanted) {
             return None;
         }
-        let start = self.library("new_faults", Vec::new(), span).ok()?;
+        let start = self.library(functions::NEW_FAULTS, Vec::new(), span).ok()?;
         let (faults, faults_read) = self.kept(start);
         let (whole, whole_read) = self.lent(made);
         let value = self.read_any(whole_read, faults_read, wanted)?;
         let (local, out) = self.kept(value);
         let title = self.world.title(wanted);
         let title = self.text_literal(&title, span);
-        let finish = self.library("finish_faults", vec![faults_read, title], span).ok()?;
+        let finish = self.library(functions::FINISH_FAULTS, vec![faults_read, title], span).ok()?;
         let before = vec![
             self.starts(faults, start),
             self.starts(whole, made),
@@ -192,17 +201,21 @@ impl FnCx<'_, '_> {
     pub(crate) fn read_any(&mut self, made: ExprId, faults: ExprId, wanted: &Type) -> Option<ExprId> {
         let span = self.tree[made].span;
         let name = match wanted {
-            Type::None => "to_none",
-            Type::Bool => "to_bool",
-            Type::Int => "to_int",
-            Type::Float => "to_float",
-            Type::Str => "to_str",
+            Type::None => functions::TO_NONE,
+            Type::Bool => functions::TO_BOOL,
+            Type::Int => functions::TO_INT,
+            Type::Float => functions::TO_FLOAT,
+            Type::Str => functions::TO_STR,
             Type::Tuple(all) => return self.parts_read(made, faults, all),
             Type::Union(all) => return self.member_read(made, faults, (wanted, all)),
             _ if self.world.is_any(wanted) => return Some(made),
             _ => {
-                let names =
-                    [("list", "to_list"), ("set", "to_set"), ("tuple", "to_many"), ("dict", "to_dict")];
+                let names = [
+                    ("list", functions::TO_LIST),
+                    ("set", functions::TO_SET),
+                    ("tuple", functions::TO_MANY),
+                    ("dict", functions::TO_DICT),
+                ];
                 let known = names.iter().find(|(name, _)| self.world.args_as(wanted, name).is_some())?;
                 let item = self.world.args_as(wanted, known.0)?.last()?.clone();
                 return self.made_by(known.1, vec![item], vec![made, faults], span);
@@ -219,10 +232,10 @@ impl FnCx<'_, '_> {
     ) -> Option<ExprId> {
         let span = self.tree[faults].span;
         let name = self.text_literal(name, span);
-        let enter = self.library("enter_part", vec![faults, name], span).ok()?;
+        let enter = self.library(functions::ENTER_PART, vec![faults, name], span).ok()?;
         let value = read(self)?;
         let (local, out) = self.kept(value);
-        let leave = self.library("leave_part", vec![faults], span).ok()?;
+        let leave = self.library(functions::LEAVE_PART, vec![faults], span).ok()?;
         let all = vec![StmtKind::Expr(enter), StmtKind::Set(local, value), StmtKind::Expr(leave)];
         Some(self.blocked(all, out, span))
     }
@@ -239,9 +252,9 @@ impl FnCx<'_, '_> {
     fn parts_read(&mut self, made: ExprId, faults: ExprId, all: &[Type]) -> Option<ExprId> {
         let span = self.tree[made].span;
         let count = self.literal_int(i64::try_from(all.len()).ok()?, span);
-        let list = self.library("to_parts", vec![made, count, faults], span).ok()?;
+        let list = self.library(functions::TO_PARTS, vec![made, count, faults], span).ok()?;
         let (local, read) = self.lent(list);
-        let spot = self.method_of(read, "at_spot")?;
+        let spot = self.method_of(read, methods::AT_SPOT)?;
         let mut parts = Vec::new();
         for (one, at) in all.iter().zip(0..) {
             let place = self.literal_int(at, span);
@@ -277,12 +290,18 @@ impl FnCx<'_, '_> {
         for one in all.iter().filter(|one| is_many || **one == Type::None) {
             let name = self.kind_name(one);
             let name = self.text_literal(&name, span);
-            let is = self.library("any_is_kind", vec![made, name], span).ok()?;
+            let is = self.library(functions::ANY_IS_KIND, vec![made, name], span).ok()?;
             let read = self.read_any(made, faults, one)?;
             let read = self.add(ExprKind::Into(read), whole.clone(), span);
             out = self.add(ExprKind::Choice(is, read, out), whole.clone(), span);
         }
         Some(out)
+    }
+
+    fn faults_counted(&mut self, faults: ExprId, span: Span) -> Option<(LocalId, ExprId, ExprId)> {
+        let count = self.library(functions::COUNT_FAULTS, vec![faults], span).ok()?;
+        let (local, read) = self.kept(count);
+        Some((local, count, read))
     }
 
     fn any_member_read(
@@ -292,17 +311,15 @@ impl FnCx<'_, '_> {
         (whole, some): (&Type, &[&Type]),
     ) -> Option<ExprId> {
         let span = self.tree[made].span;
-        let count = self.library("count_faults", vec![faults], span).ok()?;
-        let (start, start_read) = self.kept(count);
+        let (start, count, start_read) = self.faults_counted(faults, span)?;
         let mut out: Option<ExprId> = None;
         for one in some.iter().rev() {
-            let count = self.library("count_faults", vec![faults], span).ok()?;
-            let (before, before_read) = self.kept(count);
+            let (before, count, before_read) = self.faults_counted(faults, span)?;
             let title = self.world.title(one);
             let read = self.part_read(faults, &title, |cx| cx.read_any(made, faults, one))?;
             let read = self.add(ExprKind::Into(read), whole.clone(), span);
             let (value, value_read) = self.kept(read);
-            let passes = self.library("passes", vec![faults, before_read, start_read], span).ok()?;
+            let passes = self.library(functions::PASSES, vec![faults, before_read, start_read], span).ok()?;
             let rest = out.unwrap_or(value_read);
             let picked = self.add(ExprKind::Choice(passes, value_read, rest), whole.clone(), span);
             let all = vec![StmtKind::Set(before, count), StmtKind::Set(value, read)];
@@ -315,14 +332,14 @@ impl FnCx<'_, '_> {
         let span = self.tree[made].span;
         let is_number = matches!(kind, Type::Union(all) if **all == [Type::Int, Type::Float]);
         let name = match kind {
-            Type::Int => "seen_int",
-            Type::Union(_) if is_number => "seen_number",
+            Type::Int => functions::SEEN_INT,
+            Type::Union(_) if is_number => functions::SEEN_NUMBER,
             Type::Bool | Type::Float | Type::Str | Type::None => {
                 let opened = self.opened_any(made);
                 return Some(self.add(ExprKind::Member(opened), kind.clone(), span));
             }
-            _ if self.world.args_as(kind, "list").is_some() => "seen_rows",
-            _ if self.world.args_as(kind, "dict").is_some() => "seen_table",
+            _ if self.world.args_as(kind, classes::LIST).is_some() => functions::SEEN_ROWS,
+            _ if self.world.args_as(kind, classes::DICT).is_some() => functions::SEEN_TABLE,
             _ => return None,
         };
         self.library(name, vec![made], span).ok()
@@ -337,7 +354,7 @@ impl FnCx<'_, '_> {
         let opened = self.opened_any(made);
         let all = self.of(opened);
         let holds = |member: &Type, one: &Type| {
-            let held = self.world.args_as(member, "Held").and_then(|args| args.first());
+            let held = self.world.args_as(member, classes::HELD).and_then(|args| args.first());
             held.unwrap_or(member) == one || (*member == Type::Bool && *one == Type::Int)
         };
         let is_wanted = |member: &&Type| wanted.iter().any(|one| holds(member, one));
@@ -357,7 +374,7 @@ impl FnCx<'_, '_> {
         if !self.world.is_any(&self.of(left)) || !is_flag(right) {
             return Ok(None);
         }
-        self.library("any_is", vec![left, right], span).map(Some)
+        self.library(functions::ANY_IS, vec![left, right], span).map(Some)
     }
 
     pub(crate) fn any_changes(&mut self, at: ExprId) -> Option<ExprId> {
@@ -367,13 +384,17 @@ impl FnCx<'_, '_> {
         let (func, args) = (*func, args.clone());
         let own = *args.first()?;
         let known = self.world.func(func);
-        if known.scope.unit == 0 || !self.world.is_any(&self.of(own)) {
+        if known.scope.in_program() || !self.world.is_any(&self.of(own)) {
             return None;
         }
         let name = known.name.to_string();
         let changed = match &*name {
-            "seen_rows" => self.world.library("changed_rows").ok()?,
-            "seen_table" => self.world.library("changed_table").ok()?,
+            name if name == functions::SEEN_ROWS.text() => {
+                self.world.library(functions::CHANGED_ROWS).ok()?
+            }
+            name if name == functions::SEEN_TABLE.text() => {
+                self.world.library(functions::CHANGED_TABLE).ok()?
+            }
             _ if name.ends_with("__getitem__") => self.any_method("__changed__")?,
             _ => return None,
         };
@@ -383,7 +404,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn any_behind(&self, made: ExprId) -> ExprId {
-        if self.scope.unit > 0 {
+        if !self.scope.in_program() {
             return made;
         }
         let own = match &self.tree[made].kind {
@@ -403,7 +424,7 @@ impl FnCx<'_, '_> {
         if !self.world.is_any(&self.of(made)) {
             return None;
         }
-        self.library("any_table", vec![made], span).ok()
+        self.library(functions::ANY_TABLE, vec![made], span).ok()
     }
 
     fn any_method(&mut self, name: &str) -> Option<types::FuncId> {

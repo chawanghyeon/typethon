@@ -6,6 +6,7 @@ use crate::context::FnCx;
 use crate::data::{Data, Rule};
 use crate::funcs::{Scope, has};
 use crate::kinds;
+use crate::names::{Helper, classes, functions};
 use crate::near::near;
 use crate::sources::{Gives, wrapped};
 use crate::world::World;
@@ -46,7 +47,7 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn copies_keys(&self, name: &str) -> bool {
-        self.library_class("TypedKeys").is_some_and(|decl| {
+        self.library_class(classes::TYPED_KEYS).is_some_and(|decl| {
             let class = &self.class_decls[decl];
             let exprs = &self.units[class.unit].module.exprs;
             class.method(name).is_some_and(|(_, func, _)| has(exprs, &func.decorators, "whole"))
@@ -206,7 +207,7 @@ impl FnCx<'_, '_> {
     fn key_order(
         &mut self,
         read: ExprId,
-        (how, key): (&str, &str),
+        (how, key): (Helper, &str),
         keyed: &Keyed,
         span: Span,
     ) -> Checked<StmtKind> {
@@ -230,7 +231,7 @@ impl FnCx<'_, '_> {
         self.now_holds(place, value);
         out.push(StmtKind::Store(place, value));
         if is_new {
-            out.push(self.key_order(read, ("key_noted", &keyed.fields[at].name), keyed, span)?);
+            out.push(self.key_order(read, (functions::KEY_NOTED, &keyed.fields[at].name), keyed, span)?);
         }
         Ok(out)
     }
@@ -252,17 +253,19 @@ impl FnCx<'_, '_> {
         let of = self.of(place);
         let none = self.literal(&Literal::None, span)?;
         let none = self.fitted(none, &of).ok_or(Failed)?;
-        let take = self.world.library_for("exchanged", vec![of.clone()])?;
+        let take = self.world.library_for(functions::EXCHANGED, vec![of.clone()])?;
         self.result_of(take, span)?;
         let taken = self.add(ExprKind::Call(take, vec![place, none]), of, span);
         let (local, old) = self.kept(taken);
         self.changed(place);
-        let out =
-            vec![StmtKind::Set(local, taken), self.key_order(read, ("key_dropped", name), keyed, span)?];
+        let out = vec![
+            StmtKind::Set(local, taken),
+            self.key_order(read, (functions::KEY_DROPPED, name), keyed, span)?,
+        ];
         Ok((old, out))
     }
 
-    pub(crate) fn key_told(&mut self, made: ExprId, how: &str, span: Span) -> Checked<Option<ExprId>> {
+    pub(crate) fn key_told(&mut self, made: ExprId, how: Helper, span: Span) -> Checked<Option<ExprId>> {
         let Some(keyed) = self.world.keyed(&self.of(made)) else {
             return Ok(None);
         };
@@ -277,7 +280,7 @@ impl FnCx<'_, '_> {
         span: Span,
         mut does: impl FnMut(&mut Self, usize) -> Checked<Vec<StmtKind>>,
     ) -> Checked<Vec<StmtKind>> {
-        let keys = self.key_told(read, "key_list", span)?.ok_or(Failed)?;
+        let keys = self.key_told(read, functions::KEY_LIST, span)?.ok_or(Failed)?;
         let mut source = self.object_source(keys, span)?;
         let Gives::One(item) = source.taken() else {
             return Err(Failed);

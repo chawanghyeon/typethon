@@ -4,6 +4,7 @@ use types::{ExprId, ExprKind, LocalId, Type};
 
 use crate::context::FnCx;
 use crate::infer::Binding;
+use crate::names::classes;
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -340,14 +341,14 @@ impl FnCx<'_, '_> {
         for row in rows {
             let made = row.iter().map(|id| self.expr(*id)).collect::<Checked<Vec<_>>>()?;
             pairs.push(match made[..] {
-                [whole] => self.world.args_as(&self.of(whole), "dict").unwrap_or_default().to_vec(),
+                [whole] => self.world.args_as(&self.of(whole), classes::DICT).unwrap_or_default().to_vec(),
                 _ => made.iter().map(|one| self.slot(*one)).collect(),
             });
         }
         let is_known = |pair: &Vec<Type>| {
             pair.len() == 2 && !pair.iter().any(|of| of.is_unknown() || self.is_open_type(of))
         };
-        let known = pairs.into_iter().find(is_known).zip(self.world.library_class("dict"));
+        let known = pairs.into_iter().find(is_known).zip(self.world.library_class(classes::DICT));
         Ok(known.map(|(pair, decl)| self.world.class_type(decl, pair)))
     }
 

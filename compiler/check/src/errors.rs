@@ -5,6 +5,7 @@ use types::{ClassId, ExprId, ExprKind, FuncId, Handler, LocalId, Mode, Stmt, Stm
 use crate::context::FnCx;
 use crate::flow::each_stmt;
 use crate::given::stored;
+use crate::names::classes;
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -59,9 +60,9 @@ impl<'a> FnCx<'_, 'a> {
         }
         if matches!(self.exprs[what].kind, AstKind::Attribute(..) | AstKind::Subscript(..))
             && self.lends(made)
-            && of
-                .class()
-                .is_some_and(|class| self.world.class_decls[self.world.infos[large(class.0)].decl].unit == 0)
+            && of.class().is_some_and(|class| {
+                self.world.class_decls[self.world.infos[large(class.0)].decl].in_program()
+            })
         {
             let shown = self.world.text(self.scope.unit, what);
             let text = format!("`raise` takes the exception, and `{shown}` stays in its owner; raise a copy");
@@ -127,7 +128,7 @@ impl<'a> FnCx<'_, 'a> {
             return self.fail(Code::InvalidArgumentType, span, "an assert message must be a str");
         }
         let args = text.into_iter().collect();
-        let decl = self.world.library_class("AssertionError").ok_or(Failed)?;
+        let decl = self.world.library_class(classes::ASSERTION_ERROR).ok_or(Failed)?;
         let class = self.world.class(decl, Vec::new());
         let made = self.made_error(class, args, span)?;
         let raise = Stmt { kind: StmtKind::Raise(made), span };
@@ -331,7 +332,7 @@ impl<'a> FnCx<'_, 'a> {
     fn error_texts(&mut self, class: ClassId, given: Vec<ExprId>, span: Span) -> Checked<ErrorTexts> {
         let quotes = self
             .world
-            .library_class("KeyError")
+            .library_class(classes::KEY_ERROR)
             .is_some_and(|key| self.world.lineage(self.world.infos[large(class.0)].decl).contains(&key));
         match given.as_slice() {
             [] => return Ok((Vec::new(), None, None)),

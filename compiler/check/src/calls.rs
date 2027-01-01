@@ -10,6 +10,8 @@ use crate::funcs::{Derive, has};
 use crate::functions::CALLS;
 use crate::generators::GENEXPR;
 use crate::infer::Maker;
+use crate::keywords::by_place;
+use crate::world::in_program;
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
@@ -23,7 +25,8 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn is_unhidden(&self, name: &Name) -> bool {
-        !self.is_variable(name) && self.world.bound(self.scope.unit, name).is_none_or(|(unit, _)| unit > 0)
+        !self.is_variable(name)
+            && self.world.bound(self.scope.unit, name).is_none_or(|(unit, _)| !in_program(unit))
     }
 
     pub(crate) fn call(&mut self, call: &ast::Call, wanted: Option<&Type>, span: Span) -> Checked<ExprId> {
@@ -89,7 +92,7 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<ExprId> {
-        if let (true, Some(made)) = (unit > 0, self.folded(name, call, wanted, span)?) {
+        if let (true, Some(made)) = (!in_program(unit), self.folded(name, call, wanted, span)?) {
             return Ok(made);
         }
         let decl = self.world.units[unit].classes + at;
@@ -169,7 +172,7 @@ impl FnCx<'_, '_> {
             self.read_whole((unit, other), call, is_only, span)?;
             return self.by_variant((unit, at, other), (call, is_unpacked), wanted, span);
         }
-        let waited = call.args.first().filter(|_| is_unpacked && unit > 0);
+        let waited = call.args.first().filter(|_| is_unpacked && !in_program(unit));
         self.unpacks = waited.map(|arg| self.exprs[*arg].span);
         let (decl, _) = self.world.units[unit].found.functions[at];
         if !self.world.is_generic(unit, decl) {
@@ -194,8 +197,11 @@ impl FnCx<'_, '_> {
         let last = if is_only { "_only" } else { "" };
         let count = (!has_star).then(|| format!("{name}__{}{last}", call.args.len()));
         let words = call.keywords.iter().filter_map(|word| word.name.as_ref());
-        let mut known =
-            words.map(|word| format!("{name}__{word}")).chain(count).chain(only).filter(|_| unit > 0);
+        let mut known = words
+            .map(|word| format!("{name}__{word}"))
+            .chain(count)
+            .chain(only)
+            .filter(|_| !in_program(unit));
         known.find_map(|name| match found.bound(&name) {
             Some(Bound::Function(at)) => Some(*at),
             _ => None,
@@ -257,7 +263,7 @@ impl FnCx<'_, '_> {
 
     fn is_marked(&self, (unit, at): (usize, usize), name: &str) -> bool {
         let of = &self.world.units[unit];
-        self.scope.unit == 0 && has(&of.module.exprs, &of.found.functions[at].0.decorators, name)
+        self.scope.in_program() && has(&of.module.exprs, &of.found.functions[at].0.decorators, name)
     }
 
     pub(crate) fn construct(&mut self, decl: usize, call: &ast::Call, span: Span) -> Checked<ExprId> {
@@ -477,22 +483,4 @@ impl FnCx<'_, '_> {
         let done = self.add(kind, result, span);
         self.opened(done)
     }
-}
-
-fn by_place(name: &str, call: &ast::Call) -> Option<ast::Call> {
-    let names: &[&str] = match name {
-        "round" => &["number", "ndigits"],
-        "pow" => &["base", "exp", "mod"],
-        "int" => &["x", "base"],
-        "str" => &["object", "encoding", "errors"],
-        _ => return None,
-    };
-    let mut args = call.args.clone();
-    let mut left: Vec<&ast::Keyword> = call.keywords.iter().collect();
-    while !left.is_empty() {
-        let wanted = names.get(args.len())?;
-        let at = left.iter().position(|word| word.name.as_deref() == Some(*wanted))?;
-        args.push(left.remove(at).value);
-    }
-    Some(ast::Call { callee: call.callee, args, keywords: Vec::new() })
 }

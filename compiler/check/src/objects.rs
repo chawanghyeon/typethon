@@ -4,6 +4,7 @@ use types::{ExprId, ExprKind, FuncId, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::funcs::{Derive, SHOWS};
+use crate::names::{classes, functions};
 use crate::{Checked, Failed};
 
 fn special(op: Binary) -> &'static str {
@@ -91,7 +92,7 @@ impl FnCx<'_, '_> {
 
     fn new_added(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {
         let of = self.of(left);
-        let is_list = self.world.args_as(&of, "list").is_some();
+        let is_list = self.world.args_as(&of, classes::LIST).is_some();
         let is_moved = is_list && of == self.of(right) && self.is_new(left) && self.is_new(right);
         if !is_moved || self.world.is_shared_item(&of) {
             return Ok(None);
@@ -167,7 +168,7 @@ impl FnCx<'_, '_> {
             return self.among(left, right, span).map(Some);
         }
         if (self.of(left), self.of(right)) == (Type::Str, Type::Str) {
-            return self.library("str_holds", vec![right, left], span).map(Some);
+            return self.library(functions::STR_HOLDS, vec![right, left], span).map(Some);
         }
         self.held_in(left, right, taken, span)
     }
@@ -236,7 +237,7 @@ impl FnCx<'_, '_> {
     fn in_order(&mut self, op: Compare, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {
         let (a, b) = (self.of(left), self.of(right));
         if a == Type::Str && b == Type::Str {
-            let order = self.library("text_order", vec![left, right], span)?;
+            let order = self.library(functions::TEXT_ORDER, vec![left, right], span)?;
             let zero = self.literal_int(0, span);
             return Ok(Some(self.add(ExprKind::Compare(op, order, zero), Type::Bool, span)));
         }
@@ -265,14 +266,14 @@ impl FnCx<'_, '_> {
         let value = self.plain(value)?;
         let of = self.of(value);
         if let Type::Int | Type::Float | Type::Bool | Type::Str = of {
-            return self.library(&format!("hash_{of}"), vec![value], span);
+            return self.library_called(&format!("hash_{of}"), vec![value], span);
         }
         if of == Type::None {
             return Ok(self.literal_int(7, span));
         }
         if let Some(func) = self.method_of(value, "__hash__") {
             let made = self.send(func, value, Vec::new(), span)?;
-            return self.library("hash_given", vec![made], span);
+            return self.library(functions::HASH_GIVEN, vec![made], span);
         }
         if self.world.record_fields(&of).is_some() {
             let made = self.as_tuple(value);
@@ -290,8 +291,8 @@ impl FnCx<'_, '_> {
         self.can_show(value, span, true)?;
         match self.of(value) {
             Type::Str => return Ok(value),
-            Type::Int => return self.library("int_text", vec![value], span),
-            Type::Float => return self.library("float_text", vec![value], span),
+            Type::Int => return self.library(functions::INT_TEXT, vec![value], span),
+            Type::Float => return self.library(functions::FLOAT_TEXT, vec![value], span),
             of @ Type::Union(_) => {
                 let (_, maker, start) = self.maker(span)?;
                 let func = self.world.derived(Derive::Text, &of);
@@ -319,7 +320,7 @@ impl FnCx<'_, '_> {
         }
         let of = self.of(value);
         if matches!(of, Type::Int | Type::Float | Type::Bool | Type::Str) {
-            return self.library(&format!("show_{of}"), vec![maker, value], span);
+            return self.library_called(&format!("show_{of}"), vec![maker, value], span);
         }
         if let Some(func) = self.method_of(value, "__show__") {
             return self.send(func, value, vec![maker], span);
@@ -363,7 +364,7 @@ impl FnCx<'_, '_> {
     pub(crate) fn item_at(&mut self, of: ExprId, index: ExprId, span: Span) -> Checked<ExprId> {
         let kind = self.of(of);
         if (&kind, self.of(index)) == (&Type::Str, Type::Int) {
-            return self.library("str_item", vec![of, index], span);
+            return self.library(functions::STR_ITEM, vec![of, index], span);
         }
         match self.sent_one(of, "__getitem__", index, span)? {
             Some(made) => Ok(made),
@@ -393,7 +394,7 @@ impl FnCx<'_, '_> {
         let ends = self.slice_ends(ends, span)?;
         if self.of(of) == Type::Str {
             let given = std::iter::once(of).chain(ends).collect();
-            return self.library("str_slice", given, span);
+            return self.library(functions::STR_SLICE, given, span);
         }
         match self.method_of(of, "__slice__") {
             Some(func) => self.send(func, of, ends, span),

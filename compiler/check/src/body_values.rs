@@ -8,7 +8,7 @@ use crate::bases::Decl;
 use crate::flow::{each_expr, parts, walk};
 use crate::funcs::has;
 use crate::unset::{is_docstring, is_named, part_of, stores};
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 struct Given<'a> {
     stmt: &'a Stmt,
@@ -132,12 +132,12 @@ impl World<'_> {
     }
 
     fn below(&self, at: usize) -> Vec<usize> {
-        let own = self.classes_of(0);
+        let own = self.classes_of(PROGRAM);
         (0..own).filter(|one| *one != at && self.lineage(*one).contains(&at)).collect()
     }
 
     pub(crate) fn stored_by(&self, at: usize) -> BTreeSet<Name> {
-        let exprs = &self.units[0].module.exprs;
+        let exprs = &self.units[PROGRAM].module.exprs;
         let methods = self.class_decls[at].decl.body.iter().filter_map(|stmt| match &stmt.kind {
             StmtKind::Function(one) => Some(own_stores(exprs, one)),
             _ => None,
@@ -160,7 +160,7 @@ impl World<'_> {
         });
         let is_built = family.iter().all(|at| {
             let decl = self.class_decls[*at].decl;
-            let (_, span) = self.units[0].found.classes[*at];
+            let (_, span) = self.units[PROGRAM].found.classes[*at];
             let below = Decl { at: *at, decl, exprs, header: span };
             decl.bases.len() == 1
                 && match below.method("__init__") {
@@ -181,7 +181,7 @@ impl World<'_> {
                 on_class |= is_class && is_it(name);
             }
         };
-        crate::unset::each_inside(&self.units[0].module.body, &mut |stmt| {
+        crate::unset::each_inside(&self.units[PROGRAM].module.body, &mut |stmt| {
             parts(stmt).into_iter().for_each(|id| walk(exprs, id, &mut look));
         });
         given_below || !is_built || on_class
@@ -245,7 +245,7 @@ impl World<'_> {
         let is_bare = self.lineage(of.at).into_iter().all(|at| {
             let one = &self.class_decls[at];
             let (has_init, is_plain) = (one.method("__init__").is_some(), one.decl.decorators.is_empty());
-            one.unit == 0 && !has_init && is_plain
+            one.in_program() && !has_init && is_plain
         });
         let indent = self.input.sources.indent(last.stmt.span).filter(|_| is_bare)?;
         let inner = indent.repeat(2);

@@ -7,7 +7,7 @@ use types::syntax::{self as ast, ExprId, ExprKind as Ast, Exprs, Name, Param, St
 use crate::flow::{each_expr, each_stmt, walk};
 use crate::given::stored;
 use crate::narrow::{Narrowed, Start};
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Writes {
@@ -96,14 +96,14 @@ impl<'a> Look<'_, 'a> {
             Ast::Call(call) => call.callee,
             _ => decorator,
         };
-        let functions = &self.world.units[0].found.functions;
+        let functions = &self.world.units[PROGRAM].found.functions;
         matches!(&self.exprs[decorator].kind, Ast::Name(name) if functions.iter().any(|(one, _)| one.name == *name))
     }
 
     fn is_known(&self, callee: ExprId) -> bool {
         match &self.exprs[callee].kind {
             Ast::Name(name) => {
-                let found = &self.world.units[0].found;
+                let found = &self.world.units[PROGRAM].found;
                 let is_own = found.functions.iter().any(|(own, _)| own.name == *name)
                     || self.world.class_named(0, name).is_some();
                 is_own
@@ -118,7 +118,7 @@ impl<'a> Look<'_, 'a> {
 
 impl World<'_> {
     fn written_by_each(&self) -> Reach {
-        let exprs = &self.units[0].module.exprs;
+        let exprs = &self.units[PROGRAM].module.exprs;
         let fields: BTreeSet<Name> = self
             .classes
             .0
@@ -139,10 +139,10 @@ impl World<'_> {
             known.runs.extend(found.runs);
             known.any |= found.any;
         };
-        for (of, _) in &self.units[0].found.functions {
+        for (of, _) in &self.units[PROGRAM].found.functions {
             add(&of.name, look(of, false));
         }
-        for class in self.class_decls.iter().filter(|class| class.unit == 0) {
+        for class in self.class_decls.iter().filter(|class| class.in_program()) {
             for stmt in &class.decl.body {
                 let StmtKind::Function(of) = &stmt.kind else { continue };
                 let makes = matches!(&*of.name, "__init__" | "__post_init__");
@@ -169,7 +169,7 @@ impl World<'_> {
     }
 
     pub(crate) fn writes_of(&mut self, func: FuncId) -> Arc<Writes> {
-        if self.func(func).scope.unit > 0 {
+        if !self.func(func).scope.in_program() {
             return Arc::new(Writes { any: true, ..Writes::default() });
         }
         let name = match self.func(func).home.filter(|_| self.func(func).makes()) {

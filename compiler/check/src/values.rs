@@ -6,14 +6,14 @@ use types::{ExprKind, FuncId, Hold, LocalId, Stmt, StmtKind, Type};
 use crate::context::FnCx;
 use crate::funcs::{Func, Scope};
 use crate::signatures::told_mismatch;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 use crate::{Checked, Failed};
 
 impl World<'_> {
     pub(crate) fn loaded_result(&self, id: FuncId) -> Option<Type> {
         let func = self.func(id);
         let is_plain = func.decl.is_some() && func.scope.vars.is_empty() && func.around.is_empty();
-        let is_own = func.scope.unit == 0 && func.home.is_none();
+        let is_own = func.scope.in_program() && func.home.is_none();
         func.result.clone().filter(|of| self.loading.is_some() && is_plain && is_own && !of.is_unknown())
     }
 }
@@ -26,7 +26,7 @@ impl<'a> FnCx<'_, 'a> {
             let count = self.world.units[unit].found.values.len();
             (first..first + count).for_each(|at| out.extend(self.value_loaded(at)));
         }
-        let loads = std::mem::take(&mut self.world.units[0].found.loads);
+        let loads = std::mem::take(&mut self.world.units[PROGRAM].found.loads);
         for load in &loads {
             match load {
                 Load::Value(at) => out.extend(self.value_loaded(*at)),
@@ -37,7 +37,7 @@ impl<'a> FnCx<'_, 'a> {
                 }
             }
         }
-        self.world.units[0].found.loads = loads;
+        self.world.units[PROGRAM].found.loads = loads;
         self.world.loading = None;
         out
     }
@@ -100,7 +100,7 @@ impl<'a> FnCx<'_, 'a> {
     pub(crate) fn loaded(&mut self) -> Option<Stmt> {
         let func = self.world.func(self.id);
         let (names, span) = (func.loads.clone(), func.span);
-        if &*func.name == "<module>" && func.scope.unit == 0 {
+        if &*func.name == "<module>" && func.scope.in_program() {
             self.no_lasting_locals(&names);
         }
         if names.is_empty() || !self.reached {
@@ -148,7 +148,7 @@ impl<'a> FnCx<'_, 'a> {
         let made =
             if is_open { self.items_for(id, kind.as_ref()) } else { self.expected(id, kind.as_ref()) }?;
         let got = self.slot(made);
-        if kind.is_none() && self.is_open_type(&got) && self.scope.unit == 0 {
+        if kind.is_none() && self.is_open_type(&got) && self.scope.in_program() {
             self.world.open_value(at, Vec::new());
             return Err(Failed);
         }

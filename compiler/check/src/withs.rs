@@ -7,6 +7,7 @@ use types::{ExprId, ExprKind, FuncId, Handler, LocalId, Mode, Stmt, StmtKind, Ty
 
 use crate::context::FnCx;
 use crate::given::{names_in, stored};
+use crate::names::{Helper, functions, methods};
 use crate::{Checked, Failed};
 
 pub(crate) const EXIT: &str = "__exit__";
@@ -282,15 +283,15 @@ impl<'a> FnCx<'_, 'a> {
             return Err(Failed);
         };
         let of = [(*gives).clone(), result];
-        let asked = |cx: &mut Self, name: &str, args: Vec<ExprId>| {
+        let asked = |cx: &mut Self, name: Helper, args: Vec<ExprId>| {
             let func = cx.world.library_for(name, of.to_vec())?;
             cx.send(func, read, args, span)
         };
-        let first = asked(self, "entered", Vec::new())?;
+        let first = asked(self, functions::ENTERED, Vec::new())?;
         self.given_to(into, first, &mut before)?;
         let (caught, error) = self.caught_error(span)?;
-        let failed = vec![StmtKind::Expr(asked(self, "left_by", vec![error])?)];
-        let passed = vec![StmtKind::Expr(asked(self, "left", Vec::new())?)];
+        let failed = vec![StmtKind::Expr(asked(self, functions::LEFT_BY, vec![error])?)];
+        let passed = vec![StmtKind::Expr(asked(self, functions::LEFT, Vec::new())?)];
         self.lent_until(local, before, Ends { failed, caught, passed, swallows: true }, inside)
     }
 
@@ -331,20 +332,20 @@ impl<'a> FnCx<'_, 'a> {
         let Type::Raw(of) = gives else {
             return Err(Failed);
         };
-        let step = self.method_of(read, "step").ok_or(Failed)?;
-        let entered = self.world.library_for("entered_wait", vec![(*of).clone()])?;
+        let step = self.method_of(read, methods::STEP).ok_or(Failed)?;
+        let entered = self.world.library_for(functions::ENTERED_WAIT, vec![(*of).clone()])?;
         let first = self.send(step, read, Vec::new(), span)?;
         let first = self.waited_step(first, read, span)?;
         let first = self.send(entered, read, vec![first], span)?;
         self.given_to(into, first, &mut before)?;
         let (caught, error) = self.caught_error(span)?;
-        let thrown = self.world.library_for("thrown_into", vec![(*of).clone()])?;
+        let thrown = self.world.library_for(functions::THROWN_INTO, vec![(*of).clone()])?;
         let thrown = self.send(thrown, read, vec![error], span)?;
         let thrown = self.waited_step(thrown, read, span)?;
-        let failed = vec![StmtKind::Expr(self.library("thrown_wait", vec![thrown], span)?)];
+        let failed = vec![StmtKind::Expr(self.library(functions::THROWN_WAIT, vec![thrown], span)?)];
         let last = self.send(step, read, Vec::new(), span)?;
         let last = self.waited_step(last, read, span)?;
-        let passed = vec![StmtKind::Expr(self.library("left_wait", vec![last], span)?)];
+        let passed = vec![StmtKind::Expr(self.library(functions::LEFT_WAIT, vec![last], span)?)];
         self.lent_until(local, before, Ends { failed, caught, passed, swallows: true }, inside)
     }
 

@@ -54,7 +54,7 @@ fn symbol(op: Compare) -> &'static str {
 
 impl FnCx<'_, '_> {
     fn is_written(&self, id: ClassId) -> bool {
-        self.world.class_decls[self.world.infos[large(id.0)].decl].unit == 0
+        self.world.class_decls[self.world.infos[large(id.0)].decl].in_program()
     }
 
     fn orders_some(&self, id: ClassId) -> bool {

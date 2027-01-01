@@ -4,6 +4,7 @@ use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
+use crate::names::{functions, methods};
 use crate::sources::wrapped;
 
 struct Printing {
@@ -66,8 +67,8 @@ impl FnCx<'_, '_> {
         if let Some(flush) = flush {
             let test = self.truth(flush)?;
             let done = match into {
-                Some(into) => self.part_of(into, "flush", Vec::new(), span)?,
-                None => self.library("flush_output", Vec::new(), span)?,
+                Some(into) => self.part_of(into, methods::FLUSH, Vec::new(), span)?,
+                None => self.library(functions::FLUSH_OUTPUT, Vec::new(), span)?,
             };
             let nothing = self.literal(&Literal::None, span)?;
             writes.push(self.add(ExprKind::Choice(test, done, nothing), Type::None, span));
@@ -164,13 +165,13 @@ impl FnCx<'_, '_> {
         let of = self.of(value);
         if let Some(into) = into {
             let text = if of == Type::Str { value } else { self.shown_text(value, span)? };
-            return self.part_of(into, "write", vec![text], span);
+            return self.part_of(into, methods::WRITE, vec![text], span);
         }
         if matches!(of, Type::Int | Type::Float | Type::Bool | Type::Str) {
-            return self.library(&format!("write_{of}"), vec![value], span);
+            return self.library_called(&format!("write_{of}"), vec![value], span);
         }
         let text = self.shown_text(value, span)?;
-        self.library("write_str", vec![text], span)
+        self.library(functions::WRITE_STR, vec![text], span)
     }
 
     fn options(&mut self, call: &ast::Call, span: Span) -> Checked<Vec<(Name, ExprId)>> {

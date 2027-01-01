@@ -6,6 +6,7 @@ use types::{ClassId, ExprId, ExprKind, FuncId, Hold, LocalId, Mode, ParamType, T
 
 use crate::context::FnCx;
 use crate::flow::each_stmt;
+use crate::names::methods;
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -268,7 +269,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn thawed(&mut self, made: ExprId) -> Checked<ExprId> {
         let span = self.tree[made].span;
-        match self.method_of(made, "thawed") {
+        match self.method_of(made, methods::THAWED) {
             Some(thaw) => self.send(thaw, made, Vec::new(), span),
             None => Ok(made),
         }
@@ -285,7 +286,7 @@ impl FnCx<'_, '_> {
     fn shared_by(&mut self, func: FuncId, own: ExprId) -> Option<(FuncId, ExprId)> {
         let known = self.world.func(func);
         let name = known.name.clone();
-        let is_shares = known.scope.unit > 0
+        let is_shares = !known.scope.in_program()
             && known.has(&self.world.units[known.scope.unit].module.exprs, "shares")
             && known.params.as_ref()?.first()?.mode == Mode::Read;
         if !is_shares {
@@ -393,7 +394,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn takes_no_items(&mut self, own: ExprId, (name, mode): (&str, Mode)) -> Checked<()> {
-        let is_program = self.world.func(self.id).scope.unit == 0;
+        let is_program = self.world.func(self.id).scope.in_program();
         let borrows = self.world.classes.borrows(&self.of(own));
         if mode != Mode::Change || !is_program || !borrows || matches!(name, "sort" | "reverse" | "clear") {
             return Ok(());
@@ -404,8 +405,8 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn shares(&self, func: FuncId) -> bool {
         let known = self.world.func(func);
-        known.scope.unit > 0
-            && self.world.func(self.id).scope.unit == 0
+        !known.scope.in_program()
+            && self.world.func(self.id).scope.in_program()
             && known.has(&self.world.units[known.scope.unit].module.exprs, "shares")
             && known.params.as_ref().and_then(|params| params.first()).is_some_and(|p| p.mode == Mode::Change)
     }

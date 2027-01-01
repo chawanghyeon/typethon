@@ -79,7 +79,7 @@ impl Parts<'_> {
 impl World<'_> {
     pub(crate) fn yielded_parts(&self, id: FuncId, gives: &Type) -> Type {
         let func = self.func(id);
-        if self.classes.is_shared(gives) || func.scope.unit > 0 {
+        if self.classes.is_shared(gives) || !func.scope.in_program() {
             return gives.clone();
         }
         let exprs = &self.units[func.scope.unit].module.exprs;

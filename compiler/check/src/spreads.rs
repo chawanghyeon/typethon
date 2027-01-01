@@ -4,6 +4,7 @@ use types::{ExprId, ExprKind, LocalId, StmtKind, Type};
 
 use crate::args::Sent;
 use crate::context::FnCx;
+use crate::names::{classes, functions, methods};
 use crate::sources::{Gives, Source};
 use crate::{Checked, Failed};
 
@@ -36,7 +37,7 @@ impl FnCx<'_, '_> {
         };
         self.handed(func, Some(made), &[value])?;
         let value = if self.is_new(value) { value } else { self.add(ExprKind::Copy(value), of, span) };
-        let func = self.method_of(made, "own___setslice__").ok_or(Failed)?;
+        let func = self.method_of(made, methods::OWN_SETSLICE).ok_or(Failed)?;
         let (local, read) = self.kept(value);
         let mut args = self.slice_ends(ends, span)?;
         args.push(read);
@@ -56,7 +57,7 @@ impl FnCx<'_, '_> {
         let (local, read) = self.kept(part);
         let mut args = self.slice_ends(ends, span)?;
         args.push(read);
-        let sent = self.part_of(made, "set_bytes", args, span)?;
+        let sent = self.part_of(made, methods::SET_BYTES, args, span)?;
         Ok(vec![StmtKind::Set(local, part), StmtKind::Expr(sent)])
     }
 
@@ -157,7 +158,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn list_for(&mut self, many: Option<&Type>) -> Checked<Option<Type>> {
         let of = many.and_then(|many| self.world.many_of(many));
-        let decl = self.world.library_class("list").ok_or(Failed)?;
+        let decl = self.world.library_class(classes::LIST).ok_or(Failed)?;
         Ok(of.map(|of| self.world.class_type(decl, vec![of])))
     }
 
@@ -169,7 +170,7 @@ impl FnCx<'_, '_> {
         let (whole, read) = self.lent(of);
         let starts = self.starts(whole, of);
         let size = self.literal_int(i64::try_from(all.len()).map_err(|_| Failed)?, span);
-        let place = self.library("tuple_place", vec![index, size], span)?;
+        let place = self.library(functions::TUPLE_PLACE, vec![index, size], span)?;
         let (at, at_read) = self.kept(place);
         let part = |cx: &mut Self, at: usize| cx.add(ExprKind::Field(read, at), kind.clone(), span);
         let mut made = part(self, all.len() - 1);
@@ -209,14 +210,14 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn item_in(&self, of: &Type) -> Option<Type> {
         let info = &self.world.infos[large(of.class()?.0)];
-        let is_list = self.world.library_class("list") == Some(info.decl);
+        let is_list = self.world.library_class(classes::LIST) == Some(info.decl);
         info.args.first().filter(|_| is_list).cloned()
     }
 
     pub(crate) fn drained(&mut self, made: ExprId, span: Span) -> Checked<Source> {
         let made = match self.world.sides_of(&self.of(made)) {
             Some(all) => self.tuple_listed(made, &all, span)?,
-            None if self.method_of(made, "value_at").is_some() => made,
+            None if self.method_of(made, methods::VALUE_AT).is_some() => made,
             None => self.given_out(made, span)?,
         };
         let of = self.of(made);
@@ -252,6 +253,6 @@ impl FnCx<'_, '_> {
         if ends.len() == 2 {
             ends.push(self.literal_int(1, span));
         }
-        self.library("range_length", ends, span)
+        self.library(functions::RANGE_LENGTH, ends, span)
     }
 }

@@ -7,7 +7,7 @@ use crate::bases::Decl;
 use crate::flow::{each_expr, each_stmt, inner};
 use crate::funcs::has;
 use crate::goes::has_yield;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 const SETTER: &str =
     "a setter is `@name.setter` on a method of that name, right after the `@property` it sets";
@@ -95,7 +95,7 @@ pub(crate) fn only_returned(body: &[Stmt]) -> Option<(ast::ExprId, Span)> {
 
 impl World<'_> {
     pub(crate) fn runs_unseen(&self, body: &[Stmt]) -> bool {
-        let exprs = &self.units[0].module.exprs;
+        let exprs = &self.units[PROGRAM].module.exprs;
         let mut made = BTreeSet::new();
         let mut is_quiet = true;
         each_stmt(body, &mut |stmt| {
@@ -133,7 +133,7 @@ impl World<'_> {
     }
 
     fn is_generator(&self, name: &str) -> bool {
-        let unit = &self.units[0];
+        let unit = &self.units[PROGRAM];
         let mut all = unit.found.functions.iter().map(|(decl, _)| decl);
         all.any(|decl| *decl.name == *name && has_yield(&unit.module.exprs, &decl.body))
     }
@@ -166,7 +166,7 @@ impl World<'_> {
     pub(crate) fn told_pairs(&mut self, of: &Decl) {
         for (at, stmt) in of.decl.body.iter().enumerate() {
             let ast::StmtKind::Function(method) = &stmt.kind else { continue };
-            if stmt.span.file > 0 {
+            if !stmt.span.in_program() {
                 continue;
             }
             if let Some((param, span)) = self.compared_blindly(of, method, stmt.span) {

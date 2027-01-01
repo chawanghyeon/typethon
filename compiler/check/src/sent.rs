@@ -5,6 +5,7 @@ use types::{ClassId, ExprId, FuncId, StmtKind, Type};
 
 use crate::args::Sent;
 use crate::context::FnCx;
+use crate::names::methods;
 use crate::unknown::TEXTS;
 use crate::{Checked, Failed};
 
@@ -92,7 +93,7 @@ impl FnCx<'_, '_> {
     }
 
     fn sort_sent(&mut self, made: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
-        if !call.args.is_empty() || self.method_of(made, "sorted_order").is_none() {
+        if !call.args.is_empty() || self.method_of(made, methods::SORTED_ORDER).is_none() {
             return self.sent_to(made, name, call, span);
         }
         self.changeable(made)?;
@@ -286,9 +287,9 @@ impl FnCx<'_, '_> {
                 if self.world.is_generic(unit, decl) {
                     return self.library_over(&name, own, call, span);
                 }
-                let func = self.world.library(&name)?;
+                let func = self.world.library_called(&name, Vec::new())?;
                 let known = self.world.func(func);
-                if self.scope.unit == 0
+                if self.scope.in_program()
                     && known.has(&self.world.units[known.scope.unit].module.exprs, "inner")
                 {
                     break;
@@ -306,7 +307,7 @@ impl FnCx<'_, '_> {
         let made = self.expr(*table)?;
         let (_, args) = self.class_args(made)?;
         let held = args.last().cloned().ok_or(Failed)?;
-        let func = self.world.library_for(name, vec![held])?;
+        let func = self.world.library_called(name, vec![held])?;
         self.invoke(func, Sent { own: Some(own), call, made: vec![Some(made)] }, span)
     }
 }

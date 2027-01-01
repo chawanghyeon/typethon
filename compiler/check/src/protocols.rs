@@ -24,7 +24,7 @@ impl World<'_> {
     pub(crate) fn is_protocol(&self, decl: usize) -> bool {
         let class = &self.class_decls[decl];
         let exprs = &self.units[class.unit].module.exprs;
-        class.unit == 0 && has(exprs, &class.decl.bases, "Protocol")
+        class.in_program() && has(exprs, &class.decl.bases, "Protocol")
     }
 
     pub(crate) fn overrider(&self, id: ClassId, name: &str) -> Option<ClassId> {
@@ -32,7 +32,7 @@ impl World<'_> {
         let mut all = (0..self.infos.len()).map(|at| ClassId(small(at)));
         all.find(|one| {
             *one != id
-                && self.class_decls[self.infos[large(one.0)].decl].unit == 0
+                && self.class_decls[self.infos[large(one.0)].decl].in_program()
                 && self.classes.is_below(*one, id)
                 && self.find_method(*one, name) != own
         })
@@ -42,7 +42,7 @@ impl World<'_> {
         let mut left = Vec::new();
         for at in self.lineage(self.infos[large(id.0)].decl) {
             let home = &self.class_decls[at];
-            if home.unit > 0 {
+            if !home.in_program() {
                 continue;
             }
             let exprs = &self.units[home.unit].module.exprs;
@@ -55,7 +55,7 @@ impl World<'_> {
                 left.extend(parts.flat_map(|(_, parts)| *parts).copied());
             }
         }
-        let is_own = |(home, _): (usize, usize)| self.class_decls[home].unit == 0;
+        let is_own = |(home, _): (usize, usize)| self.class_decls[home].in_program();
         left.retain(|part| !self.find_method(id, part).is_some_and(is_own));
         left.sort_unstable();
         left.dedup();
@@ -83,7 +83,7 @@ impl World<'_> {
     pub(crate) fn note_fits(&mut self, id: ClassId) {
         let is_new = self.classes[id].is_protocol;
         for decl in (0..self.class_decls.len()).filter(|_| is_new) {
-            if self.class_decls[decl].unit == 0 && self.class_vars(decl).is_empty() {
+            if self.class_decls[decl].in_program() && self.class_vars(decl).is_empty() {
                 self.class(decl, Vec::new());
             }
         }
@@ -133,7 +133,7 @@ impl World<'_> {
 
     pub(crate) fn is_shown(&self, class: ClassId) -> bool {
         self.infos[large(class.0)].data.is_some_and(|data| data.shows)
-            || self.class_decls[self.infos[large(class.0)].decl].unit > 0
+            || !self.class_decls[self.infos[large(class.0)].decl].in_program()
             || self.find_method(class, "__repr__").is_some()
     }
 
@@ -187,7 +187,7 @@ impl World<'_> {
             self.classes[class].is_protocol
                 || !self.is_protocol(home)
                 || !self.is_left_open(home, at)
-                || self.class_decls[self.infos[large(protocol.0)].decl].unit > 0
+                || !self.class_decls[self.infos[large(protocol.0)].decl].in_program()
         })
     }
 
@@ -217,7 +217,7 @@ impl World<'_> {
     }
 
     fn has_members(&self, class: ClassId, protocol: ClassId) -> bool {
-        self.class_decls[self.infos[large(class.0)].decl].unit == 0
+        self.class_decls[self.infos[large(class.0)].decl].in_program()
             && !(self.members(protocol).is_empty() && self.classes[protocol].fields.is_empty())
             && self.lacks(class, protocol).is_none()
     }
@@ -281,7 +281,7 @@ impl World<'_> {
     pub(crate) fn check_bases(&mut self) {
         for at in 0..self.class_decls.len() {
             let class = &self.class_decls[at];
-            if class.unit > 0 || self.is_protocol(at) || !self.class_vars(at).is_empty() {
+            if !class.in_program() || self.is_protocol(at) || !self.class_vars(at).is_empty() {
                 continue;
             }
             for base in class.decl.bases.clone() {

@@ -3,7 +3,7 @@ use types::syntax::{ExprId, ExprKind as Ast, Exprs, Function, Name, StmtKind as 
 
 use crate::bases::Decl;
 use crate::flow::each_expr;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 struct Read {
     name: Name,
@@ -63,10 +63,10 @@ fn reads(exprs: &Exprs, method: &Function) -> Vec<Read> {
 
 impl World<'_> {
     fn home_of_part(&self, class: usize, name: &str) -> Option<usize> {
-        let exprs = &self.units[0].module.exprs;
+        let exprs = &self.units[PROGRAM].module.exprs;
         self.lineage(class).into_iter().find(|at| {
             let decl = &self.class_decls[*at];
-            decl.unit == 0
+            decl.in_program()
                 && decl.decl.body.iter().any(|stmt| match &stmt.kind {
                     Written::Function(function) => *function.name == *name,
                     Written::Assign(targets, _) => targets.iter().any(|id| named(exprs, *id, name)),
@@ -78,7 +78,7 @@ impl World<'_> {
 
     pub(crate) fn told_base_part(&mut self, of: &Decl) {
         let starts = of.method("__init__").is_some_and(|(init, _)| starts_base(of.exprs, init));
-        let base = self.lineage(of.at).get(1).copied().filter(|at| self.class_decls[*at].unit == 0);
+        let base = self.lineage(of.at).get(1).copied().filter(|at| self.class_decls[*at].in_program());
         let (Some(base), true) = (base, starts) else { return };
         let mut seen = vec![Name::from("__init__")];
         let mut waiting = seen.clone();

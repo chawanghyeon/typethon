@@ -64,7 +64,7 @@ impl FnCx<'_, '_> {
             ExprKind::Field(of, _) | ExprKind::Member(of) | ExprKind::Block(_, of) => vec![(of, span)],
             ExprKind::Choice(_, then, other) => vec![(then, span), (other, span)],
             ExprKind::Call(func, _) | ExprKind::Virtual(func, _) => {
-                let is_own = self.world.func(func).scope.unit == 0;
+                let is_own = self.world.func(func).scope.in_program();
                 let owners = self.owners_of(at).into_iter();
                 owners.map(|one| (one, if is_own { self.tree[one].span } else { span })).collect()
             }
@@ -82,7 +82,7 @@ impl FnCx<'_, '_> {
 
     fn bound_at(&self, local: LocalId, span: Span) -> Span {
         let held = &self.locals[large(local.0)];
-        if held.name.is_empty() || self.scope.unit > 0 {
+        if held.name.is_empty() || !self.scope.in_program() {
             return span;
         }
         self.looped_over(span).unwrap_or(held.span)
@@ -98,7 +98,7 @@ impl FnCx<'_, '_> {
         };
         let part = self.of(made);
         let lends = self.world.func(*func).lends || matches!(part, Type::To(_));
-        if self.scope.unit > 0 || !lends {
+        if !self.scope.in_program() || !lends {
             return Vec::new();
         }
         let classes = &self.world.classes;
@@ -139,7 +139,7 @@ impl FnCx<'_, '_> {
     fn changes_value(&mut self, at: usize, span: Span) -> Checked<()> {
         let name = self.world.value_name(at);
         let func = self.world.func(self.id);
-        if self.globals.contains(&name) || func.scope.unit > 0 || func.decl.is_none() {
+        if self.globals.contains(&name) || !func.scope.in_program() || func.decl.is_none() {
             return Ok(());
         }
         let all = func.span;
@@ -200,7 +200,7 @@ impl FnCx<'_, '_> {
     }
 
     fn not_shared(&mut self, place: ExprId, of: ExprId) -> Checked<()> {
-        let is_free = self.world.classes.is_shared(&self.of(place)) || self.scope.unit > 0;
+        let is_free = self.world.classes.is_shared(&self.of(place)) || !self.scope.in_program();
         if is_free || !self.holds_count(of) {
             return Ok(());
         }
@@ -218,7 +218,7 @@ impl FnCx<'_, '_> {
         };
         let (kind, span) = (self.of(place), self.tree[place].span);
         let classes = &self.world.classes;
-        let is_copied = classes.is_shared(&kind) && classes.needs_drop(&kind) && self.scope.unit == 0;
+        let is_copied = classes.is_shared(&kind) && classes.needs_drop(&kind) && self.scope.in_program();
         if is_copied && self.holds_count(of) { self.add(ExprKind::Copy(place), kind, span) } else { place }
     }
 

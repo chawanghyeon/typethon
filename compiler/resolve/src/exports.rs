@@ -87,7 +87,7 @@ pub(crate) fn exports(file: &mut File, found: &Resolved) {
     let mut told = Vec::new();
     let mut is_set = false;
     for stmt in &file.module.body {
-        let Some(value) = listed(exprs, stmt).filter(|_| stmt.span.file == 0) else { continue };
+        let Some(value) = listed(exprs, stmt).filter(|_| stmt.span.in_program()) else { continue };
         if is_set {
             let fix = Fix::help("list every exported name once");
             told.push(

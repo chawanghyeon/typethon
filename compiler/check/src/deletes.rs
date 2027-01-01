@@ -3,6 +3,7 @@ use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::names::classes;
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
@@ -68,7 +69,7 @@ impl FnCx<'_, '_> {
 
     fn keeps_items<T>(&mut self, made: ExprId, at: Span, span: Span) -> Checked<T> {
         let of = self.of(made);
-        if matches!(of, Type::Tuple(_)) || self.world.args_as(&of, "tuple").is_some() {
+        if matches!(of, Type::Tuple(_)) || self.world.args_as(&of, classes::TUPLE).is_some() {
             let fix = Fix::help("build a new tuple");
             let text = "a tuple cannot be changed in place".to_owned();
             return self.fail_with(Code::InvalidAssignment, at, text, fix);

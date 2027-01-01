@@ -54,7 +54,7 @@ impl World<'_> {
         if !seen.insert(class) || self.classes[class].is_protocol {
             return None;
         }
-        if self.class_decls[info.decl].unit > 0 {
+        if !self.class_decls[info.decl].in_program() {
             return info.args.iter().find_map(|one| self.unshown(one, false, seen));
         }
         if (is_text && has("__str__")) || has("__repr__") || has("__show__") {
@@ -75,7 +75,7 @@ impl World<'_> {
         let Some((first, last)) = home.decl.body.first().zip(home.decl.body.last()) else {
             return Fix::help(SAID);
         };
-        let Some(indent) = sources.indent(first.span).filter(|_| home.unit == 0) else {
+        let Some(indent) = sources.indent(first.span).filter(|_| home.in_program()) else {
             return Fix::help(SAID);
         };
         let fields = self.classes[class].fields.iter();
@@ -98,14 +98,14 @@ fn inside(indent: &str) -> &str {
 
 impl FnCx<'_, '_> {
     pub(crate) fn can_show(&mut self, value: ExprId, span: Span, is_text: bool) -> Checked<()> {
-        if self.scope.unit > 0 || span.file > 0 {
+        if !self.scope.in_program() || !span.in_program() {
             return Ok(());
         }
         let Some(of) = self.world.unshown(&self.of(value), is_text, &mut BTreeSet::new()) else {
             return Ok(());
         };
         let at = self.tree[value].span;
-        let at = if at.file == 0 { at } else { span };
+        let at = if at.in_program() { at } else { span };
         let text = format!("cannot show `{of}`: CPython prints its address");
         match of.class() {
             Some(class) => {

@@ -145,7 +145,7 @@ impl<'a> World<'a> {
             let (start, end) = (first.span.start, last.span.end);
             self.errors[..told]
                 .iter()
-                .any(|one| one.span.file == 0 && start <= one.span.start && one.span.end <= end)
+                .any(|one| one.span.in_program() && start <= one.span.start && one.span.end <= end)
         })
     }
 
@@ -258,7 +258,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn shows_field(&mut self, stmt: &ast::Stmt) {
-        if self.world.open_fields.is_empty() || self.scope.unit > 0 {
+        if self.world.open_fields.is_empty() || !self.scope.in_program() {
             return;
         }
         let Some((at, class, parts)) = self.part_given(stmt) else {

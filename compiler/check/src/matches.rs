@@ -105,7 +105,7 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn ends_seen(&self, of: &Type) -> bool {
-        self.scope.unit == 0 && of.class().is_some_and(|class| self.world.classes[class].ends.is_some())
+        self.scope.in_program() && of.class().is_some_and(|class| self.world.classes[class].ends.is_some())
     }
 
     fn ends_after(&self, case: &Case) -> Option<usize> {
@@ -418,7 +418,7 @@ impl<'a> FnCx<'_, 'a> {
         let seen = self.seen_as(subject, wanted.clone());
         let Some(id) = wanted.class().filter(|id| !self.is_self_matched(*id)) else {
             let first = named.first().map(|(_, one)| one).or_else(|| args.get(1));
-            if let Some(one) = first.filter(|_| span.file == 0) {
+            if let Some(one) = first.filter(|_| span.in_program()) {
                 let name = self.world.text(self.scope.unit, class);
                 let text =
                     format!("the pattern `{name}(...)` takes one pattern, for the whole value, and no names");
@@ -435,7 +435,7 @@ impl<'a> FnCx<'_, 'a> {
 
     fn is_self_matched(&self, id: ClassId) -> bool {
         let decl = &self.world.class_decls[self.world.infos[large(id.0)].decl];
-        decl.unit > 0 && SELF_MATCHED.contains(&&*decl.decl.name)
+        !decl.in_program() && SELF_MATCHED.contains(&&*decl.decl.name)
     }
 
     fn field_patterns(

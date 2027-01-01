@@ -1,5 +1,6 @@
 mod kind;
 mod lineage;
+pub mod natives;
 mod part;
 mod typed;
 

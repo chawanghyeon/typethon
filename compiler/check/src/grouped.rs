@@ -3,6 +3,7 @@ use types::syntax::{self as ast, Compare, ExprKind as Ast, Name};
 use types::{ClassId, ExprId, ExprKind, Handler, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::names::{classes, functions, methods};
 use crate::{Checked, Failed};
 
 impl<'a> FnCx<'_, 'a> {
@@ -39,10 +40,10 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn grouped(&mut self, handlers: &'a [ast::Handler], span: Span) -> Checked<Handler> {
-        let decl = self.world.library_class("Exception").ok_or(Failed)?;
+        let decl = self.world.library_class(classes::EXCEPTION).ok_or(Failed)?;
         let class = self.world.class(decl, Vec::new());
         let (caught, error) = self.error_held(class, span);
-        let decl = self.world.library_class("Clauses").ok_or(Failed)?;
+        let decl = self.world.library_class(classes::CLAUSES).ok_or(Failed)?;
         let made = self.made_object(decl, vec![error], span)?;
         let (clauses, read) = self.kept(made);
         let mut out = vec![StmtKind::Set(clauses, made)];
@@ -56,7 +57,7 @@ impl<'a> FnCx<'_, 'a> {
             ways.push((self.reached, self.narrowed.clone()));
         }
         self.meet(ways);
-        let left = self.part_of(read, "left", Vec::new(), span)?;
+        let left = self.part_of(read, methods::LEFT, Vec::new(), span)?;
         let (kept, left_read) = self.kept(left);
         out.push(StmtKind::Set(kept, left));
         let is_none = self.is_member(left_read, vec![Type::None], span);
@@ -78,7 +79,7 @@ impl<'a> FnCx<'_, 'a> {
         self.no_groups(handler)?;
         let classes = self.classes_caught(handler)?;
         let mut out = self.clause_tests(clauses, &classes, span)?;
-        let current = self.part_of(clauses, "current", Vec::new(), span)?;
+        let current = self.part_of(clauses, methods::CURRENT, Vec::new(), span)?;
         let of = self.of(current);
         let part = self.caught_as(handler, of);
         let loops = std::mem::replace(&mut self.loops, 0);
@@ -87,7 +88,7 @@ impl<'a> FnCx<'_, 'a> {
         (self.loops, self.clause) = (loops, clause);
         let body = body?;
         let (new, error) = self.error_held(any, span);
-        let mut keeps = vec![StmtKind::Expr(self.part_of(clauses, "keeps", vec![error], span)?)];
+        let mut keeps = vec![StmtKind::Expr(self.part_of(clauses, methods::KEEPS, vec![error], span)?)];
         let mut other = Vec::new();
         if is_last {
             keeps.push(self.raises_left(clauses, span)?);
@@ -99,13 +100,13 @@ impl<'a> FnCx<'_, 'a> {
         let again = Handler { classes: vec![any], caught: new, body: keeps };
         let runs = [StmtKind::Set(part, current), StmtKind::Try(body, vec![again], Vec::new())];
         let runs = runs.into_iter().map(|kind| Stmt { kind, span }).collect();
-        let takes = self.part_of(clauses, "takes", Vec::new(), span)?;
+        let takes = self.part_of(clauses, methods::TAKES, Vec::new(), span)?;
         out.push(StmtKind::If(takes, runs, other));
         Ok(out)
     }
 
     fn raises_left(&mut self, clauses: ExprId, span: Span) -> Checked<StmtKind> {
-        self.part_of(clauses, "surely_left", Vec::new(), span).map(StmtKind::Raise)
+        self.part_of(clauses, methods::SURELY_LEFT, Vec::new(), span).map(StmtKind::Raise)
     }
 
     pub(crate) fn split_sent(
@@ -115,7 +116,8 @@ impl<'a> FnCx<'_, 'a> {
         call: &ast::Call,
         span: Span,
     ) -> Checked<Option<ExprId>> {
-        let is_group = self.method_of(group, "derive").is_some() && matches!(&**name, "split" | "subgroup");
+        let is_group =
+            self.method_of(group, methods::DERIVE).is_some() && matches!(&**name, "split" | "subgroup");
         let ([only], true) = (call.args.as_slice(), is_group) else {
             return Ok(None);
         };
@@ -130,12 +132,12 @@ impl<'a> FnCx<'_, 'a> {
             let of = self.of(group);
             classes.extend(self.classes_tested(id, &of)?.iter().filter_map(Type::class));
         }
-        let decl = self.world.library_class("Clauses").ok_or(Failed)?;
+        let decl = self.world.library_class(classes::CLAUSES).ok_or(Failed)?;
         let made = self.made_object(decl, vec![group], span)?;
         let (clauses, read) = self.kept(made);
         let mut out = vec![StmtKind::Set(clauses, made)];
         out.extend(self.clause_tests(read, &classes, span)?);
-        let mut both = self.part_of(read, "whole", Vec::new(), span)?;
+        let mut both = self.part_of(read, methods::WHOLE, Vec::new(), span)?;
         if &**name == "subgroup" {
             let all = self.world.sides_of(&self.of(both)).ok_or(Failed)?;
             both = self.add(ExprKind::Field(both, 0), all[0].clone(), span);
@@ -144,20 +146,20 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn clause_tests(&mut self, clauses: ExprId, classes: &[ClassId], span: Span) -> Checked<Vec<StmtKind>> {
-        let count = self.part_of(clauses, "starts", Vec::new(), span)?;
+        let count = self.part_of(clauses, methods::STARTS, Vec::new(), span)?;
         let (most, most_read) = self.kept(count);
         let (at, start) = self.counter_from(0, span);
         let at_read = self.local_read(at, span);
-        let node = self.part_of(clauses, "node", vec![at_read], span)?;
+        let node = self.part_of(clauses, methods::NODE, vec![at_read], span)?;
         let (local, node_read) = self.kept(node);
         let mut hit = self.truth_of(false, span);
         for class in classes {
             let is = self.add(ExprKind::IsClass(node_read, *class), Type::Bool, span);
             hit = self.add(ExprKind::Or(hit, is), Type::Bool, span);
         }
-        let tells = self.part_of(clauses, "tells", vec![hit], span)?;
+        let tells = self.part_of(clauses, methods::TELLS, vec![hit], span)?;
         let one = self.literal_int(1, span);
-        let next = self.library("raw_wrap_add", vec![at_read, one], span)?;
+        let next = self.library(functions::RAW_WRAP_ADD, vec![at_read, one], span)?;
         let body = [StmtKind::Set(local, node), StmtKind::Expr(tells), StmtKind::Set(at, next)];
         let body = body.into_iter().map(|kind| Stmt { kind, span }).collect();
         let test = self.add(ExprKind::Compare(Compare::Less, at_read, most_read), Type::Bool, span);
@@ -167,7 +169,7 @@ impl<'a> FnCx<'_, 'a> {
     pub(crate) fn raised_again(&mut self, caught: LocalId, span: Span) -> Checked<Vec<StmtKind>> {
         let mut out = Vec::new();
         if let Some((clauses, _)) = self.clause.filter(|(_, part)| *part == caught) {
-            out.push(StmtKind::Expr(self.part_of(clauses, "raises_again", Vec::new(), span)?));
+            out.push(StmtKind::Expr(self.part_of(clauses, methods::RAISES_AGAIN, Vec::new(), span)?));
         }
         out.push(StmtKind::RaiseAgain(caught));
         Ok(out)

@@ -3,7 +3,7 @@ use types::syntax::{self as ast, ExprKind as Ast, Passing, StmtKind as Written};
 
 use crate::bases::Decl;
 use crate::funcs::has;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 const ALONE: [&str; 22] = [
     "str", "repr", "len", "bool", "iter", "reversed", "next", "neg", "pos", "invert", "abs", "int", "bytes",
@@ -90,7 +90,7 @@ impl World<'_> {
     fn told_params(&mut self, method: &ast::Function, span: Span) {
         let Some(count) = wanted(&method.name) else { return };
         let is_update = is_update(&method.name);
-        let result = method.result.map(|id| &self.units[0].module.exprs[id]);
+        let result = method.result.map(|id| &self.units[PROGRAM].module.exprs[id]);
         if let Some(result) =
             result.filter(|result| is_update && self.input.sources.text(result.span) == "None")
         {

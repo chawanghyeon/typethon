@@ -6,6 +6,7 @@ use crate::context::FnCx;
 use crate::derive::answered;
 use crate::funcs::{Derive, EQUALS};
 use crate::kinds::boxed;
+use crate::names::functions;
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -34,7 +35,7 @@ impl FnCx<'_, '_> {
     pub(crate) fn equal(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {
         let of = self.of(left);
         if of == Type::Str {
-            return self.library("same_text", vec![left, right], span).map(Some);
+            return self.library(functions::SAME_TEXT, vec![left, right], span).map(Some);
         }
         if of.is_number() || of == Type::Bool {
             return Ok(Some(self.add(ExprKind::Compare(Compare::Eq, left, right), Type::Bool, span)));
@@ -81,7 +82,7 @@ impl FnCx<'_, '_> {
 
     fn same_class_first(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
         let class = self.of(left).class().ok_or(Failed)?;
-        if self.scope.unit == 0 {
+        if self.scope.in_program() {
             self.one_equal(class, span)?;
         }
         if self.world.classes[class].is_protocol {
@@ -131,7 +132,7 @@ impl FnCx<'_, '_> {
         let is_open = |class: ClassId| matches!(of, Type::Class(..)) && self.world.classes[class].is_open;
         of.class().is_some_and(|class| {
             let home = self.world.find_method(class, "__eq__");
-            is_open(class) || home.is_some_and(|(home, _)| self.world.class_decls[home].unit == 0)
+            is_open(class) || home.is_some_and(|(home, _)| self.world.class_decls[home].in_program())
         })
     }
 
@@ -141,7 +142,7 @@ impl FnCx<'_, '_> {
             return self.compared(Compare::Eq, left, right, span);
         }
         let ((one, left_read), (other, right_read)) = (self.lent(left), self.lent(right));
-        let func = self.world.library_for("raw_is", vec![of])?;
+        let func = self.world.library_for(functions::RAW_IS, vec![of])?;
         let is = self.add(ExprKind::Call(func, vec![left_read, right_read]), Type::Bool, span);
         let equal = self.compared(Compare::Eq, left_read, right_read, span)?;
         let whole = self.add(ExprKind::Or(is, equal), Type::Bool, span);

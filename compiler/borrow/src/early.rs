@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
-use mir::types::{ClassId, FuncId, Program};
+use mir::types::{ClassId, FuncId, Program, natives};
 use mir::{
     Assigned, Body, Callee, Effect, End, HELD, Inside, Place, Root, Step, StepKind, Value, after, assigned,
     of_end, of_step,
@@ -33,7 +33,7 @@ impl Own {
             Callee::Direct(func) => self.calls.insert(func),
             Callee::Virtual(func) => self.slots.insert(func),
         };
-        self.calls.extend(known.resumed(callee, &["raw_step", "raw_throw", "raw_end"]));
+        self.calls.extend(known.resumed(callee, &[natives::STEP, natives::THROW, natives::END]));
     }
 }
 

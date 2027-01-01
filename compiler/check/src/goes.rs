@@ -6,7 +6,7 @@ use types::syntax::{Case, ExprId, ExprKind, Exprs, Function, Literal, Name, Stmt
 use crate::ahead::{Step, path_to, within};
 use crate::flow::{each_expr, each_stmt};
 use crate::given::{captures, stored};
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 fn never_ends(exprs: &Exprs, stmt: &Stmt) -> bool {
     let StmtKind::While(test, inside) = &stmt.kind else {
@@ -107,14 +107,14 @@ fn goes_on(exprs: &Exprs, path: &[Step], cases: &[Case]) -> bool {
 
 impl World<'_> {
     pub(crate) fn case_added(&self, left: &str, subject: Span) -> Option<Fix> {
-        let module = self.units[0].module;
+        let module = self.units[PROGRAM].module;
         let (exprs, sources) = (&module.exprs, self.input.sources);
         let path = path_to(&module.body, subject.start);
         let path = within(&path);
         let StmtKind::Match(_, cases) = &path.last()?.stmt().kind else {
             return None;
         };
-        let last = cases.last().filter(|_| subject.file == 0)?;
+        let last = cases.last().filter(|_| subject.in_program())?;
         let (runs, does) = if goes_on(exprs, path, cases) {
             ("pass", "does nothing")
         } else {

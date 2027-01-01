@@ -5,6 +5,7 @@ use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 use crate::context::FnCx;
 use crate::data::word;
 use crate::displays::Step;
+use crate::names::{classes, functions, methods};
 use crate::sources::{Around, Source, wrapped, wrapped_until};
 use crate::{Checked, Failed};
 
@@ -76,9 +77,9 @@ impl FnCx<'_, '_> {
     ) -> Option<Checked<ExprId>> {
         match fold {
             Fold::Fixed => Some(self.fixed(items, wanted, span)),
-            Fold::Frozen if self.scope.unit == 0 => Some(self.frozen(items, wanted, span)),
-            Fold::Bytes if self.scope.unit == 0 => Some(self.bytes_of(items, call, span)),
-            Fold::ByteArray if self.scope.unit == 0 => Some(self.bytearray_of(items, call, span)),
+            Fold::Frozen if self.scope.in_program() => Some(self.frozen(items, wanted, span)),
+            Fold::Bytes if self.scope.in_program() => Some(self.bytes_of(items, call, span)),
+            Fold::ByteArray if self.scope.in_program() => Some(self.bytearray_of(items, call, span)),
             _ => None,
         }
     }
@@ -91,7 +92,7 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<Option<ExprId>> {
         match fold {
-            _ if self.scope.unit > 0 => Ok(None),
+            _ if !self.scope.in_program() => Ok(None),
             Fold::Made(Many::Dict) => self.dict_by_words(call, wanted, span).map(Some),
             _ if !call.keywords.is_empty() => Ok(None),
             Fold::Made(how) => self.listed(*how, &[], wanted, span).map(Some),
@@ -99,7 +100,7 @@ impl FnCx<'_, '_> {
             Fold::Frozen => {
                 let hint = self.hints.get(&span.start).cloned();
                 let held = self.held_by(wanted.or(hint.as_ref()), "frozenset");
-                let decl = self.world.library_class("set").ok_or(Failed)?;
+                let decl = self.world.library_class(classes::SET).ok_or(Failed)?;
                 let of =
                     Some(held).filter(|held| !held.is_empty()).map(|held| self.world.class_type(decl, held));
                 let set = self.listed(Many::Set, &[], of.as_ref(), span)?;
@@ -120,7 +121,7 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<Option<ExprId>> {
-        if self.scope.unit > 0 {
+        if !self.scope.in_program() {
             return Ok(None);
         }
         let rows = self.rows_by_words(call, span)?;
@@ -145,7 +146,7 @@ impl FnCx<'_, '_> {
 
     fn made_frozen(&mut self, set: ExprId, span: Span) -> Checked<ExprId> {
         let (_, args) = self.class_args(set)?;
-        let func = self.world.library_for("frozen", args)?;
+        let func = self.world.library_for(functions::FROZEN, args)?;
         let result = self.result_of(func, span)?;
         Ok(self.add(ExprKind::Call(func, vec![set]), result, span))
     }
@@ -165,12 +166,12 @@ impl FnCx<'_, '_> {
     fn frozen(&mut self, items: ast::ExprId, wanted: Option<&Type>, span: Span) -> Checked<ExprId> {
         if matches!(self.exprs[items].kind, Ast::Name(_)) {
             let made = self.expr(items)?;
-            if self.method_of(made, "thawed").is_some() {
+            if self.method_of(made, methods::THAWED).is_some() {
                 return Ok(made);
             }
         }
-        let decl = self.world.library_class("set").ok_or(Failed)?;
-        let held = self.held_by(wanted, "frozenset");
+        let decl = self.world.library_class(classes::SET).ok_or(Failed)?;
+        let held = self.held_by(wanted, classes::FROZENSET);
         let of = Some(held).filter(|held| !held.is_empty()).map(|held| self.world.class_type(decl, held));
         let set = match (&self.exprs[items].kind, &of) {
             (Ast::Set(_), Some(_)) => self.expected(items, of.as_ref())?,
@@ -207,7 +208,7 @@ impl FnCx<'_, '_> {
     }
 
     fn needs_start(&self, of: &Type) -> bool {
-        self.scope.unit == 0 && *of == Type::Float
+        self.scope.in_program() && *of == Type::Float
     }
 
     fn no_start(&mut self, of: &Type, call: &ast::Call, span: Span) -> Checked<ExprId> {
@@ -295,12 +296,12 @@ impl FnCx<'_, '_> {
         let Some(key) = key else {
             let is_method = matches!(self.exprs[call.callee].kind, Ast::Attribute(..));
             self.must_order(list, (if is_method { "sort" } else { "sorted" }, call), span)?;
-            return Ok(vec![StmtKind::Expr(self.asked_of(list, "sort", vec![turned], span)?)]);
+            return Ok(vec![StmtKind::Expr(self.asked_of(list, methods::SORT, vec![turned], span)?)]);
         };
         let (mut body, keys) = self.keys_of(list, key, span)?;
         self.must_order_keys(keys, key)?;
-        let order = self.asked_of(keys, "sorted_order", vec![turned], span)?;
-        body.push(StmtKind::Expr(self.asked_of(list, "arrange", vec![order], span)?));
+        let order = self.asked_of(keys, methods::SORTED_ORDER, vec![turned], span)?;
+        body.push(StmtKind::Expr(self.asked_of(list, methods::ARRANGE, vec![order], span)?));
         Ok(body)
     }
 
@@ -407,7 +408,7 @@ impl FnCx<'_, '_> {
                 Ast::Many { .. } | Ast::Call(_) => self.collected(Many::List, *only, None, span)?,
                 _ => {
                     let made = self.expr(*only)?;
-                    match self.method_of(made, "best_at") {
+                    match self.method_of(made, methods::BEST_AT) {
                         Some(_) => made,
                         None => self.collected(Many::List, *only, None, span)?,
                     }
@@ -444,13 +445,13 @@ impl FnCx<'_, '_> {
             }
         };
         let largest = self.add(ExprKind::Literal(Literal::Bool(name == "max")), Type::Bool, span);
-        let at = self.asked_of(keys, "best_at", vec![largest], span)?;
+        let at = self.asked_of(keys, methods::BEST_AT, vec![largest], span)?;
         let (place, at_read) = self.kept(at);
         body.push(StmtKind::Set(place, at));
-        let best = self.asked_of(read, "at_spot", vec![at_read], span)?;
+        let best = self.asked_of(read, methods::AT_SPOT, vec![at_read], span)?;
         let Some(other) = other else {
             let text = self.text_literal(name, span);
-            let fails = self.library("fail_empty", vec![at_read, text], span)?;
+            let fails = self.library(functions::FAIL_EMPTY, vec![at_read, text], span)?;
             body.push(StmtKind::Expr(fails));
             return Ok(self.blocked(body, best, span));
         };

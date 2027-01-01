@@ -4,6 +4,7 @@ use types::syntax::{self as ast, Name};
 
 use crate::Checked;
 use crate::context::FnCx;
+use crate::names::classes;
 
 pub(crate) const TEXTS: [&str; 3] = ["str", "int", "float"];
 const HOLDERS: [&str; 4] = ["list", "dict", "set", "tuple"];
@@ -58,7 +59,7 @@ impl FnCx<'_, '_> {
         if *name == self.world.copied().home && !is_fixed && !self.is_open_type(of) {
             return self.no_copy(of, span);
         }
-        let class = self.world.args_as(of, "frozenset");
+        let class = self.world.args_as(of, classes::FROZENSET);
         let owners = self.owners(name);
         let (text, fix) = if let Some(held) = class.as_ref().and_then(|held| held.first())
             && owners.contains(&"set")
@@ -81,7 +82,7 @@ impl FnCx<'_, '_> {
 
     fn is_own_object(&self, of: &Type) -> bool {
         of.class()
-            .is_some_and(|class| self.world.class_decls[self.world.infos[large(class.0)].decl].unit == 0)
+            .is_some_and(|class| self.world.class_decls[self.world.infos[large(class.0)].decl].in_program())
     }
 
     fn told_apart(&self, of: &Type, name: &Name) -> Option<String> {
@@ -90,7 +91,7 @@ impl FnCx<'_, '_> {
             "send" | "asend" | "throw" | "athrow" if is_iterator => {
                 format!("`{name}` hands something to a generator, and here a generator only gives values")
             }
-            "keys" | "values" | "items" if self.world.args_as(of, "dict").is_some() => {
+            "keys" | "values" | "items" if self.world.args_as(of, classes::DICT).is_some() => {
                 format!("the view that `.{name}()` gives is read where it stands, and not kept as a value")
             }
             _ => return None,

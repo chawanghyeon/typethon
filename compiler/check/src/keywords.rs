@@ -5,6 +5,7 @@ use types::{ClassId, ExprId, ExprKind, FuncId, ParamType, Start, Type};
 use crate::context::FnCx;
 use crate::data::{Rule, Shape};
 use crate::displays::Step;
+use crate::names::{classes, functions};
 use crate::spreads::Unstarred;
 use crate::{Checked, Failed};
 
@@ -144,13 +145,13 @@ impl FnCx<'_, '_> {
     fn table_given(&mut self, id: ast::ExprId, span: Span) -> Checked<ExprId> {
         let whole = self.expr(id)?;
         let whole = if self.world.is_any(&self.of(whole)) {
-            let table = self.world.holds_any("dict")?;
+            let table = self.world.holds_any(classes::DICT)?;
             self.fitted(whole, &table).ok_or(Failed)?
         } else {
             whole
         };
         let of = self.of(whole);
-        if self.world.args_as(&of, "dict").is_some_and(|args| args.first() == Some(&Type::Str)) {
+        if self.world.args_as(&of, classes::DICT).is_some_and(|args| args.first() == Some(&Type::Str)) {
             return Ok(whole);
         }
         self.fail(Code::InvalidArgumentType, span, format!("`**` takes a dict with text keys, got {of}"))
@@ -170,11 +171,11 @@ impl FnCx<'_, '_> {
         args.extend(texts.map(|text| self.text_literal(text, span)));
         args.push(self.truth_of(table.takes_rest(), span));
         let of = self.table_item(table.read)?;
-        self.made_by("check_keywords", vec![of], args, span).ok_or(Failed)
+        self.made_by(functions::CHECK_KEYWORDS, vec![of], args, span).ok_or(Failed)
     }
 
     fn table_item(&self, read: ExprId) -> Checked<Type> {
-        self.world.args_as(&self.of(read), "dict").and_then(|args| args.last().cloned()).ok_or(Failed)
+        self.world.args_as(&self.of(read), classes::DICT).and_then(|args| args.last().cloned()).ok_or(Failed)
     }
 
     fn table_parts(&mut self, table: &Table, span: Span) -> Checked<Vec<(Option<Name>, ExprId)>> {
@@ -190,7 +191,7 @@ impl FnCx<'_, '_> {
             }
             let known = joined(table.open().map(|one| &one.name));
             let known = self.text_literal(&known, span);
-            let rest = self.made_by("other_keywords", vec![of], vec![table.read, known], span);
+            let rest = self.made_by(functions::OTHER_KEYWORDS, vec![of], vec![table.read, known], span);
             parts.push((None, rest.ok_or(Failed)?));
         }
         Ok(parts)
@@ -228,8 +229,11 @@ impl FnCx<'_, '_> {
         if let Some(ready) = ready {
             return Ok(ready);
         }
-        let of =
-            self.world.args_as(&param.kind, "dict").and_then(|args| args.last().cloned()).ok_or(Failed)?;
+        let of = self
+            .world
+            .args_as(&param.kind, classes::DICT)
+            .and_then(|args| args.last().cloned())
+            .ok_or(Failed)?;
         let value = self.expected(id, Some(&of))?;
         let got = self.of(value);
         let text = format!("argument {} of `{name}` must be {of}, got {got}", at + 1);
@@ -252,7 +256,7 @@ impl FnCx<'_, '_> {
                 None => self.merged_made(value, span)?,
             });
         }
-        let args = self.world.args_as(&param.kind, "dict").ok_or(Failed)?.to_vec();
+        let args = self.world.args_as(&param.kind, classes::DICT).ok_or(Failed)?.to_vec();
         self.filled(ast::Many::Dict, steps, args, span)
     }
 
@@ -300,4 +304,22 @@ impl FnCx<'_, '_> {
         let made = self.many_from(list, span)?;
         Ok(if before.is_empty() { made } else { self.blocked(before, made, span) })
     }
+}
+
+pub(crate) fn by_place(name: &str, call: &ast::Call) -> Option<ast::Call> {
+    let names: &[&str] = match name {
+        "round" => &["number", "ndigits"],
+        "pow" => &["base", "exp", "mod"],
+        "int" => &["x", "base"],
+        "str" => &["object", "encoding", "errors"],
+        _ => return None,
+    };
+    let mut args = call.args.clone();
+    let mut left: Vec<&ast::Keyword> = call.keywords.iter().collect();
+    while !left.is_empty() {
+        let wanted = names.get(args.len())?;
+        let at = left.iter().position(|word| word.name.as_deref() == Some(*wanted))?;
+        args.push(left.remove(at).value);
+    }
+    Some(ast::Call { callee: call.callee, args, keywords: Vec::new() })
 }

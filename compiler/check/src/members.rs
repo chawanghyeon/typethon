@@ -3,12 +3,14 @@ use types::syntax::{Compare, Literal};
 use types::{ExprId, ExprKind, LocalId, Mode, ParamType, Type};
 
 use crate::context::FnCx;
+use crate::names::{classes, functions};
 use crate::world::World;
 use crate::{Checked, Failed};
 
 impl World<'_> {
     pub(crate) fn is_shared_item(&self, of: &Type) -> bool {
-        self.args_as(of, "list").is_some_and(|args| args.iter().all(|item| self.classes.is_shared(item)))
+        self.args_as(of, classes::LIST)
+            .is_some_and(|args| args.iter().all(|item| self.classes.is_shared(item)))
     }
 
     fn is_looser(&self, name: &str, got: &Type, wanted: &Type) -> bool {
@@ -142,7 +144,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn wider_items(&self, one: &Type, other: &Type) -> Option<Type> {
-        let item = |of: &Type| self.world.args_as(of, "list").and_then(|args| args.first().cloned());
+        let item = |of: &Type| self.world.args_as(of, classes::LIST).and_then(|args| args.first().cloned());
         let (first, second) = (item(one)?, item(other)?);
         let is_wider = |narrow: &Type, wide: &Type| {
             narrow != wide && self.world.classes.is_shared(narrow) && self.world.fits(narrow, wide)
@@ -155,7 +157,7 @@ impl FnCx<'_, '_> {
 
     fn widens_items(&self, made: ExprId, wanted: &Type) -> bool {
         let got = self.of(made);
-        let items = |of: &Type| self.world.args_as(of, "list").and_then(|args| args.first().cloned());
+        let items = |of: &Type| self.world.args_as(of, classes::LIST).and_then(|args| args.first().cloned());
         let (Some(item), Some(wider)) = (items(&got), items(wanted)) else {
             return false;
         };
@@ -177,7 +179,7 @@ impl FnCx<'_, '_> {
             let inner = self.loosened(made, &member)?;
             return Some(self.add(ExprKind::Into(inner), wanted.clone(), span));
         }
-        let names = [("list", "rows_as"), ("dict", "table_as")];
+        let names = [("list", functions::ROWS_AS), ("dict", functions::TABLE_AS)];
         let (name, func) = names.into_iter().find(|(name, _)| self.world.args_as(&got, name).is_some())?;
         let item = self.world.args_as(&got, name)?.last()?.clone();
         let looser = self.world.args_as(wanted, name)?.last()?.clone();

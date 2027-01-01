@@ -3,6 +3,7 @@ use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::names::functions;
 use crate::sources::{Gives, Source};
 use crate::stores::Given;
 use crate::{Checked, Failed};
@@ -26,7 +27,7 @@ impl FnCx<'_, '_> {
                 let first = self.starts(local, made);
                 let mut before = vec![first];
                 if is_strict {
-                    let check = self.world.library_for("check_rows", vec![of.clone()])?;
+                    let check = self.world.library_for(functions::CHECK_ROWS, vec![of.clone()])?;
                     self.result_of(check, span)?;
                     before.push(StmtKind::Expr(self.add(
                         ExprKind::Call(check, vec![read]),
@@ -34,7 +35,7 @@ impl FnCx<'_, '_> {
                         span,
                     )));
                 }
-                let turn = self.world.library_for("turned_rows", vec![of])?;
+                let turn = self.world.library_for(functions::TURNED_ROWS, vec![of])?;
                 let result = self.result_of(turn, span)?;
                 let turned = self.add(ExprKind::Call(turn, vec![read]), result, span);
                 self.blocked(before, turned, span)
@@ -164,6 +165,6 @@ impl FnCx<'_, '_> {
         let is_empty = self.add(ExprKind::Compare(Compare::Eq, long, none), Type::Bool, span);
         let count = self.add(ExprKind::Choice(is_empty, none, wanted), Type::Int, span);
         let is_open = self.add(ExprKind::Literal(Literal::Bool(false)), Type::Bool, span);
-        self.library("fail_unpack", vec![count, wanted, is_open], span).map(StmtKind::Expr)
+        self.library(functions::FAIL_UNPACK, vec![count, wanted, is_open], span).map(StmtKind::Expr)
     }
 }

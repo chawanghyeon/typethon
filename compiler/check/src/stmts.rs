@@ -47,7 +47,7 @@ impl<'a> FnCx<'_, 'a> {
 
     fn stmt(&mut self, stmt: &'a ast::Stmt) -> Checked<Vec<StmtKind>> {
         let asking = self.world.asking;
-        if self.scope.unit == 0 && stmt.span.file == 0 {
+        if self.scope.in_program() && stmt.span.in_program() {
             self.world.asking = Some(stmt.span);
         }
         let made = self.stmt_asked(stmt);

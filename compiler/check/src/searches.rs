@@ -3,6 +3,7 @@ use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal, Many
 use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::names::{Helper, functions, methods};
 use crate::narrow::Spot;
 use crate::{Checked, Failed};
 
@@ -33,7 +34,7 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn by_table(&mut self, name: &str, made: Vec<ExprId>, span: Span) -> Checked<ExprId> {
+    fn by_table(&mut self, name: Helper, made: Vec<ExprId>, span: Span) -> Checked<ExprId> {
         let mut args: Vec<Type> = Vec::new();
         for one in &made {
             let of = self.held_by(Some(&self.of(*one)), "dict");
@@ -56,7 +57,7 @@ impl FnCx<'_, '_> {
         if op != Binary::BitXor || of.is_empty() {
             return self.combined(op, left, right, span);
         }
-        let func = self.world.library_for("set_xor", of)?;
+        let func = self.world.library_for(functions::SET_XOR, of)?;
         let result = self.result_of(func, span)?;
         Ok(self.add(ExprKind::Call(func, vec![left, right]), result, span))
     }
@@ -68,10 +69,10 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<Option<ExprId>> {
         let name = match op {
-            Binary::BitAnd => "keys_and",
-            Binary::BitOr => "keys_or",
-            Binary::BitXor => "keys_xor",
-            Binary::Sub => "keys_sub",
+            Binary::BitAnd => functions::KEYS_AND,
+            Binary::BitOr => functions::KEYS_OR,
+            Binary::BitXor => functions::KEYS_XOR,
+            Binary::Sub => functions::KEYS_SUB,
             _ => return Ok(None),
         };
         let (left, right) = (self.table(sides.0)?, self.table(sides.1)?);
@@ -80,10 +81,10 @@ impl FnCx<'_, '_> {
             (Some(left), Some(right)) if op == Binary::BitAnd => vec![left, right],
             (Some(table), None) | (None, Some(table)) if op == Binary::BitAnd => {
                 let set = self.expr(if left.is_some() { sides.1 } else { sides.0 })?;
-                let is_frozen = self.method_of(set, "thawed").is_some();
+                let is_frozen = self.method_of(set, methods::THAWED).is_some();
                 let set = self.thawed(set)?;
                 let is_frozen = self.literal(&Literal::Bool(is_frozen), span)?;
-                return self.by_table("keys_and_set", vec![table, set, is_frozen], span).map(Some);
+                return self.by_table(functions::KEYS_AND_SET, vec![table, set, is_frozen], span).map(Some);
             }
             (_, None) => return self.keys_and_more(op, sides, span).map(Some),
             (_, Some(right)) => {
@@ -159,7 +160,7 @@ impl FnCx<'_, '_> {
             if cx.of(made) != Type::Int {
                 return cx.refused("in range(...)", made, span);
             }
-            cx.library("range_holds", [vec![made], ends].concat(), span)
+            cx.library(functions::RANGE_HOLDS, [vec![made], ends].concat(), span)
         })?;
         Ok(self.blocked(before, found, span))
     }
@@ -281,7 +282,7 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         let of = self.of(item);
-        let is_home = self.method_of(home, "next_spot").is_some();
+        let is_home = self.method_of(home, methods::NEXT_SPOT).is_some();
         if taken.iter().any(Type::is_unknown) && !self.world.errors.is_empty() {
             return Err(Failed);
         }

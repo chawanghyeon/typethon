@@ -4,13 +4,14 @@ use types::{ExprId, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
+use crate::names::classes;
 
 impl FnCx<'_, '_> {
     fn sequence(&self, of: &Type) -> Option<&'static str> {
         match of {
             Type::Str => Some("string"),
-            _ if self.world.args_as(of, "bytes").is_some() => Some("bytes"),
-            _ => self.world.args_as(of, "list").map(|_| "list"),
+            _ if self.world.args_as(of, classes::BYTES).is_some() => Some("bytes"),
+            _ => self.world.args_as(of, classes::LIST).map(|_| "list"),
         }
     }
 
@@ -30,11 +31,11 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn no_item_set<T>(&mut self, of: &Type, whole: Span, place: Span) -> Checked<T> {
         let (text, help) = match of {
-            _ if self.world.sides_of(of).is_some() || self.world.args_as(of, "tuple").is_some() => {
+            _ if self.world.sides_of(of).is_some() || self.world.args_as(of, classes::TUPLE).is_some() => {
                 ("a tuple cannot be changed in place", "build a new tuple")
             }
             Type::Str => ("a string cannot be changed in place", "build a new string"),
-            _ if self.world.args_as(of, "bytes").is_some() => (
+            _ if self.world.args_as(of, classes::BYTES).is_some() => (
                 "bytes cannot be changed in place, as in CPython",
                 "build a new bytes, or change a `list[int]` and call `bytes(items)`",
             ),

@@ -19,7 +19,8 @@ impl FnCx<'_, '_> {
         let Some((_, adds)) = TAKES.iter().find(|(takes, _)| *takes == name) else {
             return Ok(None);
         };
-        let ([items], true) = (call.args.as_slice(), call.keywords.is_empty() && self.scope.unit == 0) else {
+        let ([items], true) = (call.args.as_slice(), call.keywords.is_empty() && self.scope.in_program())
+        else {
             return Ok(None);
         };
         if name == "extend" && self.is_bytearray(&self.of(made)) {
@@ -33,7 +34,7 @@ impl FnCx<'_, '_> {
         let Some(add) = self.world.method(class, adds).filter(|_| args.len() == 1) else {
             return Ok(None);
         };
-        if self.world.class_decls[decl].unit == 0 {
+        if self.world.class_decls[decl].in_program() {
             return Ok(None);
         }
         self.changeable(made)?;

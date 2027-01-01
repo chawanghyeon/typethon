@@ -16,7 +16,7 @@ impl FnCx<'_, '_> {
 
     fn infers_result(&self) -> bool {
         let is_open = |decl: &ast::Function| decl.result.is_none() && !decl.name.starts_with('<');
-        self.scope.unit == 0 && self.made.is_none() && self.world.func(self.id).decl.is_some_and(is_open)
+        self.scope.in_program() && self.made.is_none() && self.world.func(self.id).decl.is_some_and(is_open)
     }
 
     pub(crate) fn answers_also(&mut self, got: &Type) -> bool {
@@ -62,7 +62,7 @@ impl FnCx<'_, '_> {
         let func = self.world.func(self.id);
         let is_open = func.result.is_none() && self.yields.is_none();
         let (name, home) = (func.name.clone(), func.home?);
-        if !is_open || self.scope.unit > 0 || !is_stub(self.exprs, func.body) {
+        if !is_open || !self.scope.in_program() || !is_stub(self.exprs, func.body) {
             return None;
         }
         let mut found = Vec::new();

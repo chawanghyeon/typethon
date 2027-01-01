@@ -7,6 +7,7 @@ use crate::context::FnCx;
 use crate::data::Rule;
 use crate::funcs::Derive;
 use crate::keyed::Keyed;
+use crate::names::functions;
 
 type Parts = Vec<(usize, Option<Name>, Type)>;
 
@@ -94,7 +95,7 @@ impl FnCx<'_, '_> {
             let (a, b) = (self.part(left, at, &kind, span), self.part(right, at, &kind, span));
             let less = if equal && self.world.never_ordered(&kind, "__le__") {
                 let told = [self.text_literal("<=", span), self.text_literal(&kind.to_string(), span)];
-                self.library("not_ordered", told.to_vec(), span)?
+                self.library(functions::NOT_ORDERED, told.to_vec(), span)?
             } else {
                 self.compared(if equal { Compare::LessEq } else { Compare::Less }, a, b, span)?
             };
@@ -168,11 +169,11 @@ impl FnCx<'_, '_> {
         for (at, _, kind) in self.parts(of, |rule| rule.compares) {
             let part = self.part(value, at, &kind, span);
             let hash = self.hash(part, span)?;
-            whole = self.library("hash_more", vec![whole, hash], span)?;
+            whole = self.library(functions::HASH_MORE, vec![whole, hash], span)?;
             count += 1;
         }
         let count = self.literal_int(count, span);
-        let whole = self.library("hash_done", vec![whole, count], span)?;
+        let whole = self.library(functions::HASH_DONE, vec![whole, count], span)?;
         out.push(StmtKind::Return(Some(whole)));
         Ok(out)
     }
@@ -246,7 +247,7 @@ impl FnCx<'_, '_> {
         out.extend(self.each_key(value, keyed, span, |cx, at| {
             let order = cx.key_place(value, keyed, 0, span);
             let key = cx.text_literal(&keyed.fields[at].name, span);
-            let label = cx.library("key_shown", vec![order, key], span)?;
+            let label = cx.library(functions::KEY_SHOWN, vec![order, key], span)?;
             let label = StmtKind::Expr(cx.puts(maker, label, span)?);
             let part = cx.key_place(value, keyed, at, span);
             let part = cx.seen_as(part, keyed.known(at));

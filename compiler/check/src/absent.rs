@@ -5,7 +5,8 @@ use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, StmtKind as Wri
 use types::{ClassId, Copied, Type};
 
 use crate::given::stored;
-use crate::world::World;
+use crate::names::classes;
+use crate::world::{PROGRAM, World};
 
 const DEEPCOPY: &str = "deepcopy";
 const FUTURE: &str = "from __future__ ";
@@ -73,7 +74,7 @@ impl World<'_> {
 
     fn is_open_file(&self, of: &Type) -> bool {
         let decl = of.class().map(|class| self.infos[large(class.0)].decl);
-        decl.is_some() && decl == self.library_class("OpenFile")
+        decl.is_some() && decl == self.library_class(classes::OPEN_FILE)
     }
 
     pub(crate) fn holds_open(&self, all: &[Type]) -> bool {
@@ -84,14 +85,14 @@ impl World<'_> {
         let is_plain = |class: &ClassId| {
             let info = &self.infos[large(class.0)];
             let decl = &self.class_decls[info.decl];
-            decl.unit > 0
+            !decl.in_program()
                 && !self.classes[*class].borrows
                 && matches!(&*decl.decl.name, "list" | "dict" | "set")
                 && info.args.iter().all(|arg| self.classes.is_shared(arg))
         };
         let is_ending = |one: &Type| {
             let class = one.class().map(|class| &self.class_decls[self.infos[large(class.0)].decl]);
-            class.is_some_and(|class| class.unit == 0 && class.method("__del__").is_some())
+            class.is_some_and(|class| class.in_program() && class.method("__del__").is_some())
                 || self.is_open_file(one)
         };
         let ends = |class: &ClassId| {
@@ -100,13 +101,13 @@ impl World<'_> {
         };
         let all = || (0..self.infos.len()).map(|at| ClassId(small(at)));
         let home = (self.input.home_of)(DEEPCOPY).unwrap_or_default();
-        let found = &self.units[0].found;
-        let exprs = &self.units[0].module.exprs;
+        let found = &self.units[PROGRAM].found;
+        let exprs = &self.units[PROGRAM].module.exprs;
         let is_hidden = |decl: &ast::Function| {
             decl.params.iter().any(|param| param.name == home) || stored(exprs, &decl.body).contains(&home)
         };
         let is_free = found.bound(&home).is_none() && exprs.iter().any(|expr| expr.name() == Some(&home));
-        let mut decls = self.funcs.iter().filter(|func| func.scope.unit == 0).filter_map(|func| func.decl);
+        let mut decls = self.funcs.iter().filter(|func| func.scope.in_program()).filter_map(|func| func.decl);
         let is_taken = is_free || decls.any(is_hidden);
         let (call, line, is_there) = if is_taken {
             let line = format!("from {home} import {DEEPCOPY}");
@@ -136,14 +137,14 @@ impl World<'_> {
     }
 
     pub(crate) fn absent_name(&mut self, id: ast::ExprId) -> bool {
-        match &self.units[0].module.exprs[id].kind {
-            Ast::Name(name) => self.absent(name, self.units[0].module.exprs[id].span),
+        match &self.units[PROGRAM].module.exprs[id].kind {
+            Ast::Name(name) => self.absent(name, self.units[PROGRAM].module.exprs[id].span),
             _ => false,
         }
     }
 
     pub(crate) fn absent(&mut self, name: &Name, span: Span) -> bool {
-        if span.file > 0 || self.units[0].found.bound(name).is_some() {
+        if !span.in_program() || self.units[PROGRAM].found.bound(name).is_some() {
             return false;
         }
         let known = HOMES.iter().find(|(_, names)| names.contains(&&**name)).map(|(home, _)| (*home).into());
@@ -162,7 +163,7 @@ impl World<'_> {
     }
 
     fn read_through(&self, name: &Name, span: Span) -> (Span, String) {
-        let exprs = &self.units[0].module.exprs;
+        let exprs = &self.units[PROGRAM].module.exprs;
         let whole = exprs.iter().find(|expr| match &expr.kind {
             Ast::Attribute(of, _) => exprs[*of].span == span,
             _ => false,
@@ -175,9 +176,9 @@ impl World<'_> {
 
     pub(crate) fn decorator_imports(&mut self) {
         let mut all = Vec::new();
-        decorators_of(&self.units[0].module.body, &mut all);
+        decorators_of(&self.units[PROGRAM].module.body, &mut all);
         for id in all {
-            let exprs = &self.units[0].module.exprs;
+            let exprs = &self.units[PROGRAM].module.exprs;
             let named = match &exprs[id].kind {
                 Ast::Call(call) => call.callee,
                 _ => id,
@@ -189,7 +190,7 @@ impl World<'_> {
     }
 
     fn not_applied(&mut self, id: ast::ExprId) {
-        let unit = &self.units[0];
+        let unit = &self.units[PROGRAM];
         let exprs = &unit.module.exprs;
         let Some(name) = ast::decorator_name(exprs, id) else {
             return;

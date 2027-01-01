@@ -5,7 +5,7 @@ use types::syntax::diagnostics::{Code, Diagnostic, Fix, Span};
 use types::syntax::{self as ast, ExprId, ExprKind as Ast, Name, StmtKind as Written};
 
 use crate::flow::inner;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 type Given = BTreeMap<Name, Option<usize>>;
 
@@ -77,7 +77,7 @@ impl Loading<'_, '_> {
 
     fn is_inner_later(&self, name: &Name, used: Span) -> bool {
         let is_bare = name.contains('.') && !self.world.input.sources.text(used).contains('.');
-        let found = &self.world.units[0].found;
+        let found = &self.world.units[PROGRAM].found;
         is_bare && found.classes.iter().any(|(class, span)| class.name == *name && span.start > used.start)
     }
 
@@ -120,7 +120,7 @@ impl Loading<'_, '_> {
             return None;
         };
         let name = self.exprs[*targets.first()?].name()?;
-        if !matches!(self.world.units[0].found.bound(name), Some(Bound::Alias(_))) {
+        if !matches!(self.world.units[PROGRAM].found.bound(name), Some(Bound::Alias(_))) {
             return None;
         }
         let (later, id) = self.later(*value, coming)?;
@@ -142,7 +142,7 @@ impl Loading<'_, '_> {
     fn unready_default(&self, stmt: &ast::Stmt, coming: &BTreeSet<Name>) -> Option<Diagnostic> {
         match &stmt.kind {
             Written::Function(function) => {
-                let found = &self.world.units[0].found;
+                let found = &self.world.units[PROGRAM].found;
                 let is_plain =
                     |name: &Name| found.value(name).is_some_and(|at| found.values[at].start.is_some());
                 let coming: BTreeSet<Name> = coming.iter().filter(|name| !is_plain(name)).cloned().collect();
@@ -190,7 +190,7 @@ type Told<'t> = &'t dyn Fn(&Loading, &ast::Stmt, &BTreeSet<Name>) -> Option<Diag
 
 impl World<'_> {
     fn loaded(&mut self, told: Told) {
-        let module = self.units[0].module;
+        let module = self.units[PROGRAM].module;
         let mut loading = Loading { world: self, exprs: &module.exprs, given: Given::new() };
         let mut coming = loading.coming(&module.body);
         coming.retain(|name| !crate::bases::is_builtin(name));
@@ -210,7 +210,7 @@ impl World<'_> {
     }
 
     pub(crate) fn annotations_ready(&mut self) {
-        let module = self.units[0].module;
+        let module = self.units[PROGRAM].module;
         let is_later = |stmt: &ast::Stmt| match &stmt.kind {
             Written::Import(import) => import.from.as_deref() == Some("__future__") && future(&import.names),
             _ => false,

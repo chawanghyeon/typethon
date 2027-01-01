@@ -6,8 +6,10 @@ use crate::context::FnCx;
 use crate::data::Data;
 use crate::funcs::Scope;
 use crate::kinds::annotated;
+use crate::names::{classes, methods};
 use crate::protocols::PARTS;
 use crate::world::World;
+use crate::world::in_program;
 use crate::{Checked, Failed};
 
 impl World<'_> {
@@ -15,7 +17,7 @@ impl World<'_> {
         let unit = self.class_decls[decl].unit;
         let exprs = &self.units[unit].module.exprs;
         let head = match &exprs[base].kind {
-            Ast::Subscript(head, _) if unit == 0 => *head,
+            Ast::Subscript(head, _) if in_program(unit) => *head,
             _ => return None,
         };
         let name = self.special(unit, exprs[head].name()?)?;
@@ -64,7 +66,7 @@ impl World<'_> {
         for at in 0..self.infos.len() {
             let class = ClassId(small(at));
             let decl = self.infos[at].decl;
-            if self.class_decls[decl].unit > 0 {
+            if !self.class_decls[decl].in_program() {
                 continue;
             }
             let Some((above, field, wanted)) = self.other_field(class) else {
@@ -237,7 +239,7 @@ impl FnCx<'_, '_> {
     }
 
     fn item_kept(&self, made: ExprId) -> Option<Type> {
-        self.world.args_as(&self.of(made), "dict")?.last().cloned()
+        self.world.args_as(&self.of(made), classes::DICT)?.last().cloned()
     }
 
     pub(crate) fn table_of_mapping(&mut self, items: ast::ExprId, span: Span) -> Checked<Option<ExprId>> {
@@ -245,7 +247,7 @@ impl FnCx<'_, '_> {
             return Ok(None);
         }
         let made = self.expr(items)?;
-        self.part_of(made, "as_table", Vec::new(), span).map(Some)
+        self.part_of(made, methods::AS_TABLE, Vec::new(), span).map(Some)
     }
 
     fn object_named(&mut self, items: ast::ExprId) -> Option<Type> {
@@ -255,13 +257,13 @@ impl FnCx<'_, '_> {
     }
 
     fn poured(&mut self, made: ExprId, items: ast::ExprId, span: Span) -> Checked<Option<ExprId>> {
-        if self.method_of(made, "update_table").is_none() {
+        if self.method_of(made, methods::UPDATE_TABLE).is_none() {
             return Ok(None);
         }
         let given = self.expr(items)?;
         let (of, own) = (self.of(given), self.of(made));
         let name = match () {
-            () if self.world.args_as(&of, "dict").is_some() => "update_table",
+            () if self.world.args_as(&of, classes::DICT).is_some() => "update_table",
             () if of.class() == own.class() => "update_same",
             () => "update_rows",
         };

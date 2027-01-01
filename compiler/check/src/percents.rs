@@ -7,6 +7,7 @@ use types::{ExprId, ExprKind, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
+use crate::names::functions;
 use crate::templates::{Kept, Part};
 
 const UNREAD: &str = "not all arguments converted during string formatting";
@@ -244,7 +245,7 @@ impl FnCx<'_, '_> {
         };
         let (wide_star, exact_star) = (star(self, &mark.wide), star(self, &mark.exact));
         let given = vec![flags, wide, wide_star, exact, exact_star, kind];
-        let spec = self.library("percent_spec", given, span)?;
+        let spec = self.library(functions::PERCENT_SPEC, given, span)?;
         Ok(Part::Value {
             value,
             shown,
@@ -257,8 +258,8 @@ impl FnCx<'_, '_> {
         let of = self.of(value);
         match (kind, &of) {
             ('r' | 's' | 'a', _) | ('c', Type::Str) => Ok(value),
-            ('d', Type::Float) => self.library("float_to_int", vec![value], span),
-            ('c', Type::Int) => self.library("percent_letter", vec![value], span),
+            ('d', Type::Float) => self.library(functions::FLOAT_TO_INT, vec![value], span),
+            ('c', Type::Int) => self.library(functions::PERCENT_LETTER, vec![value], span),
             ('o' | 'x' | 'X', Type::Float) => self.wrong_format(&wrong(kind, &of), span),
             (_, Type::Int | Type::Bool | Type::Float) if kind != 'c' => Ok(value),
             _ => self.wrong_format(&wrong(kind, &of), span),

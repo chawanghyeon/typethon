@@ -3,6 +3,7 @@ use types::syntax::{self as ast, ExprKind as AstKind};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
+use crate::names::functions;
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
@@ -96,7 +97,7 @@ impl FnCx<'_, '_> {
             return Ok(None);
         }
         self.apart_from(sides, span)?;
-        let find = self.world.library_for("raw_spot", vec![of.clone()])?;
+        let find = self.world.library_for(functions::RAW_SPOT, vec![of.clone()])?;
         let result = self.result_of(find, span)?;
         let mut out = Vec::new();
         let mut spots = Vec::new();
@@ -106,7 +107,7 @@ impl FnCx<'_, '_> {
             out.push(StmtKind::Set(local, spot));
             spots.push(read);
         }
-        let swap = self.world.library_for("swapped", vec![of])?;
+        let swap = self.world.library_for(functions::SWAPPED, vec![of])?;
         self.result_of(swap, span)?;
         out.push(StmtKind::Expr(self.add(ExprKind::Call(swap, spots), Type::None, span)));
         let known = [second, first].map(|place| self.known_of(place));
@@ -229,7 +230,7 @@ impl FnCx<'_, '_> {
         let of = &self.of(before);
         let mut out = Vec::new();
         if self.may_raise(place) {
-            let find = self.world.library_for("raw_spot", vec![of.clone()])?;
+            let find = self.world.library_for(functions::RAW_SPOT, vec![of.clone()])?;
             let result = self.result_of(find, span)?;
             out.push(StmtKind::Expr(self.add(ExprKind::Call(find, vec![before]), result, span)));
         }
@@ -238,7 +239,7 @@ impl FnCx<'_, '_> {
             return Ok(None);
         };
         let spot = self.spot_in(place)?.ok_or(Failed)?;
-        let func = self.world.library_for("exchanged", vec![of.clone()])?;
+        let func = self.world.library_for(functions::EXCHANGED, vec![of.clone()])?;
         let result = self.result_of(func, span)?;
         let known = self.known_of(spot);
         let old = self.add(ExprKind::Call(func, vec![spot, new]), result, span);

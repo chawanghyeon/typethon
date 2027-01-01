@@ -8,7 +8,8 @@ use types::{Constant, FuncId, Mode, ParamType, Start, Type};
 use crate::flow::each_expr;
 use crate::funcs::{Func, Scope};
 use crate::withs::is_exit;
-use crate::world::World;
+use crate::world::in_program;
+use crate::world::{PROGRAM, World};
 use crate::{Checked, Failed, evidence, kinds};
 
 pub(crate) const DEFAULT: &str =
@@ -64,7 +65,7 @@ pub(crate) fn values(world: &mut World) {
         let got = start.as_ref().map(literal_type);
         let told = start.as_ref().map(told_literal);
         let Some(annotation) = annotation else {
-            if got == Some(Type::None) && written_changes && unit == 0 {
+            if got == Some(Type::None) && written_changes && in_program(unit) {
                 world.open_value(at, vec![Type::None]);
             } else {
                 world.values[at].kind = got;
@@ -109,7 +110,7 @@ fn answer(world: &mut World, scope: &Scope, decl: &ast::Function) -> (bool, Opti
     }
     let pointed = world.pointed(&of);
     let is_held = decl.is_async || matches!(pointed.lent(), Some(Type::Union(_)));
-    if scope.unit == 0 && is_held && matches!(pointed, Type::To(_)) {
+    if scope.in_program() && is_held && matches!(pointed, Type::To(_)) {
         return (false, Some(pointed));
     }
     (true, Some(of))
@@ -306,7 +307,7 @@ fn made_once(
         _ if world.func(func).lends => "lends",
         _ => return Ok(()),
     };
-    let Some(id) = id.filter(|_| unit == 0 && !world.classes.is_shared(kind)) else {
+    let Some(id) = id.filter(|_| in_program(unit) && !world.classes.is_shared(kind)) else {
         return Ok(());
     };
     let text = format!(
@@ -368,7 +369,8 @@ pub(crate) fn missing(world: &mut World) {
     for at in 0..world.funcs.len() {
         let id = FuncId(small(at));
         let func = world.func(id);
-        let Some(decl) = func.decl.filter(|decl| func.scope.unit == 0 && !decl.name.starts_with('<')) else {
+        let Some(decl) = func.decl.filter(|decl| func.scope.in_program() && !decl.name.starts_with('<'))
+        else {
             continue;
         };
         let skipped = usize::from(func.home.is_some());
@@ -431,7 +433,7 @@ fn written_fix(world: &World, after: Span, written: &str) -> Fix {
 }
 
 fn async_fix(world: &World, id: FuncId, after: Span) -> Fix {
-    let (func, exprs) = (world.func(id), &world.units[0].module.exprs);
+    let (func, exprs) = (world.func(id), &world.units[PROGRAM].module.exprs);
     let mut is_bare = is_lender(func, exprs);
     each_expr(exprs, func.body, &mut |id| {
         is_bare &= !matches!(exprs[id].kind, ast::ExprKind::Yield(Some(_)))
@@ -447,11 +449,11 @@ pub(crate) fn is_lender(func: &Func, exprs: &ast::Exprs) -> bool {
 }
 
 fn lends_at(world: &World, signature_end: Span) -> bool {
-    let exprs = &world.units[0].module.exprs;
+    let exprs = &world.units[PROGRAM].module.exprs;
     let is_it = |func: &&Func| func.decl.is_some_and(|decl| decl.signature_end == signature_end);
     world.funcs.iter().find(is_it).is_some_and(|func| is_lender(func, exprs))
 }
 
 fn gives_value(world: &World, unit: usize, of: &Type) -> bool {
-    unit == 0 && world.classes.is_shared(of)
+    in_program(unit) && world.classes.is_shared(of)
 }

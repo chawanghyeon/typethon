@@ -11,6 +11,7 @@ use crate::flow::{each_expr, each_stmt};
 use crate::given::names_in;
 use crate::owning::OWN;
 use crate::unset::is_docstring;
+use crate::world::PROGRAM;
 
 const KEEPS_TYPE: &str = "a variable keeps one type";
 const KEEPS_VALUE: &str = "the caller's variable does not change";
@@ -107,7 +108,7 @@ impl<'a> FnCx<'_, 'a> {
 
     pub(crate) fn reassigned(&mut self, name: &Name, local: LocalId, target: ExprId) -> Checked<()> {
         let kind = self.locals[large(local.0)].kind.clone();
-        let is_read = self.scope.unit == 0 && self.modes.get(large(local.0)) == Some(&Mode::Read);
+        let is_read = self.scope.in_program() && self.modes.get(large(local.0)) == Some(&Mode::Read);
         let is_shared = self.world.classes.is_shared(&kind) && !self.is_any_read(local);
         if !is_read || is_shared || self.is_walked(name) {
             return Ok(());
@@ -146,7 +147,7 @@ impl<'a> FnCx<'_, 'a> {
         if self.changes_or_keeps(name) {
             return self.declared_as(name, OWN);
         }
-        let whole = path_to(&self.world.units[0].module.body, target.start);
+        let whole = path_to(&self.world.units[PROGRAM].module.body, target.start);
         let path = within(&whole);
         let (given, around) = (path.last()?, path.get(path.len().checked_sub(2)?)?);
         let (StmtKind::Assign(_, value), StmtKind::If { test, then, other }) =

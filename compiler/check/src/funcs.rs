@@ -7,8 +7,10 @@ use types::{ClassId, FuncId, Mode, ParamType, Type};
 
 use crate::context::FnCx;
 use crate::functions::Adapt;
+use crate::names::classes;
 use crate::nested::Nested;
-use crate::world::World;
+use crate::world::in_program;
+use crate::world::{LIBRARY, PROGRAM, World};
 use crate::{Checked, Failed, signatures};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -52,6 +54,12 @@ pub(crate) struct Scope {
     pub(crate) unit: usize,
     pub(crate) vars: Vec<(Name, Type)>,
     pub(crate) own: Option<Type>,
+}
+
+impl Scope {
+    pub(crate) fn in_program(&self) -> bool {
+        in_program(self.unit)
+    }
 }
 
 pub(crate) struct Func<'a> {
@@ -120,7 +128,7 @@ impl<'a> Func<'a> {
     }
 
     pub(crate) fn is_written(&self) -> bool {
-        self.scope.unit == 0 && self.decl.is_some_and(|decl| !decl.name.starts_with('<'))
+        self.scope.in_program() && self.decl.is_some_and(|decl| !decl.name.starts_with('<'))
     }
 
     pub(crate) fn is_whole(&self) -> bool {
@@ -157,11 +165,13 @@ pub(crate) fn has(exprs: &ast::Exprs, decorators: &[ast::ExprId], name: &str) ->
 
 impl<'a> World<'a> {
     pub(crate) fn declare_functions(&mut self) -> usize {
-        for at in 0..self.units[0].found.functions.len() {
-            let (decl, span) = self.units[0].found.functions[at];
+        for at in 0..self.units[PROGRAM].found.functions.len() {
+            let (decl, span) = self.units[PROGRAM].found.functions[at];
             let scope = Scope::default();
-            let id =
-                self.push(Key::Function { unit: 0, at, args: Vec::new() }, Func::written(scope, decl, span));
+            let id = self.push(
+                Key::Function { unit: PROGRAM, at, args: Vec::new() },
+                Func::written(scope, decl, span),
+            );
             if !self.is_generic(0, decl) {
                 signatures::collect(self, id);
             } else {
@@ -263,7 +273,7 @@ impl<'a> World<'a> {
             return *id;
         }
         let name = Name::from(format!("{how:?} {of}"));
-        let mut func = Func::new(Scope { unit: 1, ..Scope::default() }, name, self.library_span());
+        let mut func = Func::new(Scope { unit: LIBRARY, ..Scope::default() }, name, self.library_span());
         func.derived = Some((how, of.clone()));
         let param = |name: &str, kind: &Type, mode| ParamType {
             name: name.into(),
@@ -303,7 +313,7 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn maker(&mut self) -> Option<Type> {
-        let decl = self.library_class("TextMaker")?;
+        let decl = self.library_class(classes::TEXT_MAKER)?;
         Some(self.class_type(decl, Vec::new()))
     }
 
@@ -314,7 +324,7 @@ impl<'a> World<'a> {
     pub(crate) fn start(&mut self) -> Option<FuncId> {
         let computed =
             |value: &crate::world::Global| self.units[value.unit].found.values[value.at].start.is_none();
-        let runs = self.units[0].found.loads.iter().any(|one| matches!(one, Load::Run(..)));
+        let runs = self.units[PROGRAM].found.loads.iter().any(|one| matches!(one, Load::Run(..)));
         if !runs && !self.values.iter().any(computed) {
             return None;
         }
@@ -350,7 +360,7 @@ impl<'a> World<'a> {
             return;
         }
         func.state = State::Running;
-        let asked = func.asked.filter(|_| func.scope.unit > 0);
+        let asked = func.asked.filter(|_| !func.scope.in_program());
         let asking = std::mem::replace(&mut self.asking, asked);
         let before = self.errors.len();
         if !self.is_raw(id) {
@@ -376,9 +386,9 @@ impl<'a> World<'a> {
 
     fn told_where_asked(&mut self, before: usize, asked: Span) {
         let found = self.errors.split_off(before);
-        let inside = found.iter().position(|error| error.span.file > 0);
+        let inside = found.iter().position(|error| !error.span.in_program());
         for (at, mut error) in found.into_iter().enumerate() {
-            if error.span.file > 0 {
+            if !error.span.in_program() {
                 (error.span, error.fix) = (asked, error.fix.filter(|fix| fix.edits.is_empty()));
             }
             if error.span != asked || inside == Some(at) {
@@ -391,7 +401,7 @@ impl<'a> World<'a> {
         let func = self.func(id);
         let exprs = &self.units[func.scope.unit].module.exprs;
         matches!(func.body, [ast::Stmt { kind: StmtKind::Expr(only), .. }]
-            if func.scope.unit > 0 && matches!(exprs[*only].kind, ExprKind::Ellipsis))
+            if !func.scope.in_program() && matches!(exprs[*only].kind, ExprKind::Ellipsis))
     }
 
     pub(crate) fn at_least_checked(&mut self, id: FuncId) -> &Func<'a> {

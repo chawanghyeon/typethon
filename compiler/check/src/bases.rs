@@ -3,7 +3,7 @@ use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Name, StmtKind as Written};
 
 use crate::funcs::has;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 pub(crate) struct Decl<'a> {
     pub(crate) at: usize,
@@ -72,9 +72,9 @@ fn merged(orders: Vec<Vec<usize>>) -> Option<Vec<usize>> {
 
 impl<'a> World<'a> {
     pub(crate) fn class_rules(&mut self) {
-        for at in 0..self.classes_of(0) {
-            let (decl, span) = self.units[0].found.classes[at];
-            let exprs = &self.units[0].module.exprs;
+        for at in 0..self.classes_of(PROGRAM) {
+            let (decl, span) = self.units[PROGRAM].found.classes[at];
+            let exprs = &self.units[PROGRAM].module.exprs;
             let header = self.past_decorators(&decl.decorators, span);
             let known = self.errors.len();
             let of = Decl { at, decl, exprs, header };
@@ -98,7 +98,7 @@ impl<'a> World<'a> {
         let Some(last) = decorators.last() else {
             return span;
         };
-        let end = self.units[0].module.exprs[*last].span.end;
+        let end = self.units[PROGRAM].module.exprs[*last].span.end;
         let text = self.input.sources.text(Span { start: end, ..span });
         let line = text.split_inclusive('\n').scan(0, |at, line| {
             let start = *at;
@@ -152,7 +152,7 @@ impl<'a> World<'a> {
         if is_stood {
             return;
         }
-        if let (Some(help), true) = (base_help(name), self.units[0].found.bound(name).is_none()) {
+        if let (Some(help), true) = (base_help(name), self.units[PROGRAM].found.bound(name).is_none()) {
             let text =
                 format!("a class cannot extend `{name}`, a builtin type whose methods are compiled in place");
             return self.error_with(Code::InvalidClassDefinition, span, text, Fix::help(help));
@@ -179,11 +179,12 @@ impl<'a> World<'a> {
 
     fn stands_above(&self, name: &Name, of: &Decl) -> bool {
         let class = self.class_named(0, name);
-        let known =
-            |at: usize| at >= self.classes_of(0) || self.units[0].found.classes[at].1.start < of.header.start;
+        let known = |at: usize| {
+            at >= self.classes_of(PROGRAM) || self.units[PROGRAM].found.classes[at].1.start < of.header.start
+        };
         &**name == "object"
             || class.is_some_and(|at| {
-                known(at) && at != of.at && (at < self.classes_of(0) || self.is_error_class(at))
+                known(at) && at != of.at && (at < self.classes_of(PROGRAM) || self.is_error_class(at))
             })
     }
 

@@ -4,13 +4,13 @@ use types::{FuncId, Type};
 
 use crate::ahead::path_to;
 use crate::flow::each_expr;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 type Group<'a> = (&'a Stmt, Vec<(usize, Span, Name)>);
 
 impl<'a> World<'a> {
     pub(crate) fn is_declared_around(&self, span: Span, name: &Name) -> bool {
-        let module = self.units[0].module;
+        let module = self.units[PROGRAM].module;
         let declares = |stmt: &Stmt| matches!(&stmt.kind, StmtKind::Global(names) if names.contains(name));
         path_to(&module.body, span.start)
             .iter()
@@ -18,7 +18,7 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn declare_globals_together(&mut self) {
-        let module: &'a ast::Module = self.units[0].module;
+        let module: &'a ast::Module = self.units[PROGRAM].module;
         let all = std::mem::take(&mut self.undeclared);
         let owner = |span: Span| {
             let path = path_to(&module.body, span.start);
@@ -57,7 +57,7 @@ impl<'a> World<'a> {
 
     pub(crate) fn none_at_end(&self, id: FuncId, result: &Type) -> Option<Fix> {
         let func = self.func(id);
-        let body = &func.decl.filter(|_| func.scope.unit == 0)?.body;
+        let body = &func.decl.filter(|_| func.scope.in_program())?.body;
         let sources = self.input.sources;
         let (first, last) = body.first().zip(body.last())?;
         let indent = sources.indent(first.span).filter(|_| result.members().contains(&Type::None))?;
@@ -66,7 +66,7 @@ impl<'a> World<'a> {
     }
 
     fn global_fix(&self, function: &ast::Function, names: &[&Name]) -> Fix {
-        let (exprs, sources) = (&self.units[0].module.exprs, self.input.sources);
+        let (exprs, sources) = (&self.units[PROGRAM].module.exprs, self.input.sources);
         let all = names.iter().map(|name| name.to_string()).collect::<Vec<_>>().join(", ");
         let is_text = |stmt: &Stmt| match &stmt.kind {
             StmtKind::Expr(id) => matches!(exprs[*id].kind, ExprKind::Literal(Literal::Str(_))),

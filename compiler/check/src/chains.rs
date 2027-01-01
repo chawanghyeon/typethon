@@ -4,7 +4,9 @@ use types::{ExprId, ExprKind, Handler, Hold, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::flow;
+use crate::names::functions;
 use crate::world::World;
+use crate::world::in_program;
 use crate::{Checked, Failed};
 
 const CHAIN: [&str; 3] = ["__cause__", "__context__", "__suppress_context__"];
@@ -50,7 +52,7 @@ impl FnCx<'_, '_> {
             let read = self.local_read(local, span);
             both.push(self.fitted(read, &base).ok_or(Failed)?);
         }
-        Ok(StmtKind::Expr(self.library("join_errors", both, span)?))
+        Ok(StmtKind::Expr(self.library(functions::JOIN_ERRORS, both, span)?))
     }
 
     pub(crate) fn caused(
@@ -59,7 +61,7 @@ impl FnCx<'_, '_> {
         cause: Option<ExprId>,
         span: Span,
     ) -> Checked<(Vec<StmtKind>, ExprId)> {
-        if self.scope.unit != 0 || !self.world.reads_chains() {
+        if !self.scope.in_program() || !self.world.reads_chains() {
             return Ok((cause.map(StmtKind::Expr).into_iter().collect(), made));
         }
         let (local, read) = self.kept(made);
@@ -69,7 +71,7 @@ impl FnCx<'_, '_> {
             let error = self.local_read(local, span);
             let error = self.fitted(error, &base).ok_or(Failed)?;
             let cause = self.fitted(cause, &Type::union([base, Type::None])).ok_or(Failed)?;
-            out.push(StmtKind::Expr(self.library("cause_error", vec![error, cause], span)?));
+            out.push(StmtKind::Expr(self.library(functions::CAUSE_ERROR, vec![error, cause], span)?));
         }
         if let Some(caught) = self.caught.last().copied() {
             out.push(self.joined_to(local, caught, span)?);
@@ -94,7 +96,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn linked(&mut self, caught: LocalId, body: Vec<Stmt>, span: Span) -> Checked<Vec<Stmt>> {
-        if self.scope.unit != 0 || !self.world.reads_chains() {
+        if !self.scope.in_program() || !self.world.reads_chains() {
             return Ok(body);
         }
         let base = self.world.error_type()?;
@@ -123,7 +125,7 @@ impl FnCx<'_, '_> {
             Type::Tuple(all) => all.iter().any(holds),
             _ => of.class().is_some_and(|class| {
                 let info = &self.world.infos[large(class.0)];
-                let is_own = self.world.class_decls[info.decl].unit == 0;
+                let is_own = self.world.class_decls[info.decl].in_program();
                 let fields = self.world.classes[class].fields.iter().filter(|_| is_own);
                 info.args.iter().any(holds) || fields.map(|field| &field.kind).any(holds)
             }),
@@ -148,7 +150,7 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<()> {
         let copies = |name| crate::funcs::has(&self.world.units[unit].module.exprs, &func.decorators, name);
-        if unit > 0 && (copies("shares") || copies("separates")) && self.world.holds_open(args) {
+        if !in_program(unit) && (copies("shares") || copies("separates")) && self.world.holds_open(args) {
             let text = format!("`{}` cannot copy an open file", func.name);
             let fix = Fix::help("hand on the file itself, or open it again");
             return self.fail_with(Code::InvalidArgumentType, span, text, fix);
@@ -168,10 +170,13 @@ impl FnCx<'_, '_> {
             !is_one && self.world.classes.has_counted(of)
         });
         let exprs = &self.world.units[unit].module.exprs;
-        if unit > 0 && self.scope.unit == 0 && crate::funcs::has(exprs, &func.decorators, "shares") {
+        if !in_program(unit)
+            && self.scope.in_program()
+            && crate::funcs::has(exprs, &func.decorators, "shares")
+        {
             return self.shares_parts(func, args, span);
         }
-        if unit == 0 || !is_shared || !crate::funcs::has(exprs, &func.decorators, "separates") {
+        if in_program(unit) || !is_shared || !crate::funcs::has(exprs, &func.decorators, "separates") {
             return Ok(());
         }
         let text = format!("`{}` copies one exception at a time, and this value holds some", func.name);
@@ -190,7 +195,7 @@ impl FnCx<'_, '_> {
             return Ok(None);
         };
         let of = self.of(own);
-        if !self.is_error(&of)? || self.world.func(func).scope.unit == 0 {
+        if !self.is_error(&of)? || self.world.func(func).scope.in_program() {
             return Ok(None);
         }
         let class = of.class().ok_or(Failed)?;

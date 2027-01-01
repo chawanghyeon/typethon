@@ -8,6 +8,7 @@ use types::{ClassId, Classes, Ends, Fails, FuncId, Function, Program, Signature,
 
 use crate::classes::ClassInfo;
 use crate::funcs::{Func, Key};
+use crate::names::{Helper, classes, functions};
 use crate::open_fields::OpenField;
 use crate::protocols::is_stub;
 use crate::reach::{Reach, Writes};
@@ -34,6 +35,13 @@ pub(crate) struct Global {
     pub(crate) unit: usize,
     pub(crate) at: usize,
     pub(crate) kind: Option<Type>,
+}
+
+pub(crate) const PROGRAM: usize = 0;
+pub(crate) const LIBRARY: usize = 1;
+
+pub(crate) fn in_program(unit: usize) -> bool {
+    unit == PROGRAM
 }
 
 pub(crate) struct World<'a> {
@@ -122,6 +130,7 @@ pub fn check(input: Input) -> (Option<Program>, Vec<Diagnostic>) {
         world.unit(module, false);
         world.offer();
     }
+    world.names_known();
     let modules = world.input.modules;
     for (name, module) in modules {
         world.modules.insert(name.clone(), world.units.len());
@@ -136,7 +145,7 @@ pub fn check(input: Input) -> (Option<Program>, Vec<Diagnostic>) {
     let own = world.declare_functions();
     signatures::values(&mut world);
     let starts = world.start();
-    for at in 0..world.classes_of(0) {
+    for at in 0..world.classes_of(PROGRAM) {
         world.whole_class(at);
     }
     for at in 0..own {
@@ -205,7 +214,7 @@ impl<'a> World<'a> {
             return Some(self.second_named(&known).unwrap_or(known));
         }
         let (home, bound) = self.library.get(name)?;
-        let is_seen = unit > 0 || self.units[*home].found.exported.contains(name);
+        let is_seen = !in_program(unit) || self.units[*home].found.exported.contains(name);
         is_seen.then(|| (*home, bound.clone()))
     }
 
@@ -227,11 +236,15 @@ impl<'a> World<'a> {
         }
     }
 
-    pub(crate) fn library(&mut self, name: &str) -> Checked<FuncId> {
-        self.library_for(name, Vec::new())
+    pub(crate) fn library(&mut self, helper: Helper) -> Checked<FuncId> {
+        self.library_for(helper, Vec::new())
     }
 
-    pub(crate) fn library_for(&mut self, name: &str, args: Vec<Type>) -> Checked<FuncId> {
+    pub(crate) fn library_for(&mut self, helper: Helper, args: Vec<Type>) -> Checked<FuncId> {
+        self.library_called(helper.text(), args)
+    }
+
+    pub(crate) fn library_called(&mut self, name: &str, args: Vec<Type>) -> Checked<FuncId> {
         match self.library.get(name).cloned() {
             Some((unit, Bound::Function(at))) => self.instance(unit, at, args),
             _ => {
@@ -266,17 +279,18 @@ impl<'a> World<'a> {
     }
 
     pub(crate) fn stops(&mut self, is_async: bool, waits: bool) -> Vec<(ClassId, FuncId)> {
-        let all: &[(&str, &str)] = match (is_async, waits) {
-            (false, _) => &[("StopIteration", "fail_stopped")],
-            (true, true) => &[("StopIteration", "fail_stopped_wait")],
-            (true, false) => {
-                &[("StopIteration", "fail_stopped_async"), ("StopAsyncIteration", "fail_stopped_each")]
-            }
+        let all: &[(&str, Helper)] = match (is_async, waits) {
+            (false, _) => &[("StopIteration", functions::FAIL_STOPPED)],
+            (true, true) => &[("StopIteration", functions::FAIL_STOPPED_WAIT)],
+            (true, false) => &[
+                ("StopIteration", functions::FAIL_STOPPED_ASYNC),
+                ("StopAsyncIteration", functions::FAIL_STOPPED_EACH),
+            ],
         };
         let mut out = Vec::new();
         for (class, fails) in all {
             let class = self.library_class(class).and_then(|decl| self.class_type(decl, Vec::new()).class());
-            if let (Some(class), Ok(fails)) = (class, self.library(fails)) {
+            if let (Some(class), Ok(fails)) = (class, self.library(*fails)) {
                 self.at_least_checked(fails);
                 out.push((class, fails));
             }
@@ -286,13 +300,13 @@ impl<'a> World<'a> {
 
     fn fails(&mut self) -> Checked<Fails> {
         Ok(Fails {
-            too_big: self.library("fail_too_big")?,
-            int_by_zero: self.library("fail_int_by_zero")?,
-            modulo_by_zero: self.library("fail_modulo_by_zero")?,
-            float_by_zero: self.library("fail_float_by_zero")?,
-            too_deep: self.library("fail_too_deep")?,
-            closed: self.library("fail_closed")?,
-            last_words: self.library("last_words")?,
+            too_big: self.library(functions::FAIL_TOO_BIG)?,
+            int_by_zero: self.library(functions::FAIL_INT_BY_ZERO)?,
+            modulo_by_zero: self.library(functions::FAIL_MODULO_BY_ZERO)?,
+            float_by_zero: self.library(functions::FAIL_FLOAT_BY_ZERO)?,
+            too_deep: self.library(functions::FAIL_TOO_DEEP)?,
+            closed: self.library(functions::FAIL_CLOSED)?,
+            last_words: self.library(functions::LAST_WORDS)?,
         })
     }
 
@@ -307,7 +321,7 @@ impl<'a> World<'a> {
                 .chain([fails.too_deep, fails.closed, fails.last_words])
                 .for_each(|id| self.function(id));
         }
-        let error = self.library_class("BaseException").map(|decl| self.class_type(decl, Vec::new()));
+        let error = self.library_class(classes::BASE_EXCEPTION).map(|decl| self.class_type(decl, Vec::new()));
         let mut seen = 0;
         while let Some(class) = self.classes.0.get(seen) {
             let made = [class.ends, class.copies];
@@ -351,7 +365,8 @@ impl<'a> World<'a> {
                 result: func.result.clone().unwrap_or(Type::None),
                 lends: func.lends,
                 is_adapter: func.adapts.is_some(),
-                is_rare: func.scope.unit > 0 && func.has(&self.units[func.scope.unit].module.exprs, "rare"),
+                is_rare: !func.scope.in_program()
+                    && func.has(&self.units[func.scope.unit].module.exprs, "rare"),
                 captured: func.captured,
                 is_native: !written.contains(&FuncId(small(at))),
                 yields: func.result.as_ref().is_some_and(|result| self.classes.is_iterator(result)),
@@ -389,7 +404,7 @@ impl<'a> World<'a> {
             start: written.start.clone(),
             kind: global.kind.clone().unwrap_or(Type::Unknown),
             changes: written.changes,
-            is_library: global.unit > 0,
+            is_library: !in_program(global.unit),
             span: unit.module.exprs[written.target].span,
         }
     }
@@ -408,7 +423,7 @@ impl<'a> World<'a> {
 
     pub(crate) fn asked_at<T>(&mut self, span: Span, work: impl FnOnce(&mut Self) -> T) -> T {
         let asking = self.asking;
-        if span.file == 0 {
+        if span.in_program() {
             self.asking = Some(span);
         }
         let made = work(self);

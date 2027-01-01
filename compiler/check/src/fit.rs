@@ -4,6 +4,7 @@ use types::{ClassId, ExprId, ExprKind, Type};
 
 use crate::context::FnCx;
 use crate::displays::Step;
+use crate::names::{classes, functions};
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -15,7 +16,7 @@ impl World<'_> {
     pub(crate) fn many_of(&self, of: &Type) -> Option<Type> {
         let class = of.class()?;
         let info = &self.infos[large(class.0)];
-        let is_many = self.library_class("tuple") == Some(info.decl);
+        let is_many = self.library_class(classes::TUPLE) == Some(info.decl);
         info.args.first().filter(|_| is_many).cloned()
     }
 
@@ -84,14 +85,14 @@ impl FnCx<'_, '_> {
     pub(crate) fn many_from(&mut self, list: ExprId, span: Span) -> Checked<ExprId> {
         let class = self.of(list).class().ok_or(Failed)?;
         let args = self.world.infos[large(class.0)].args.clone();
-        let func = self.world.library_for("tuple_of", args)?;
+        let func = self.world.library_for(functions::TUPLE_OF, args)?;
         let result = self.result_of(func, span)?;
         Ok(self.add(ExprKind::Call(func, vec![list]), result, span))
     }
 
     pub(crate) fn expected(&mut self, id: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
         self.wanted = wanted.map(|wanted| match wanted {
-            Type::Lent(inner) | Type::To(inner) if self.scope.unit == 0 => (**inner).clone(),
+            Type::Lent(inner) | Type::To(inner) if self.scope.in_program() => (**inner).clone(),
             other => other.clone(),
         });
         let made = self.expr(id);
@@ -122,7 +123,7 @@ impl FnCx<'_, '_> {
             return self.as_part(made, wanted);
         }
         let told = self.told_of(made);
-        let is_seen = got.class().is_none() || self.is_new(made) || self.scope.unit > 0;
+        let is_seen = got.class().is_none() || self.is_new(made) || !self.scope.in_program();
         if is_seen && self.world.fits_erased(&told, wanted) {
             return Some(made);
         }

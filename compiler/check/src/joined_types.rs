@@ -2,6 +2,7 @@ use types::syntax::diagnostics::large;
 use types::syntax::{ExprId, ExprKind, Passing};
 use types::{ClassId, Type};
 
+use crate::names::classes;
 use crate::signatures::literal_type;
 use crate::world::World;
 
@@ -65,7 +66,7 @@ impl World<'_> {
         let infos = all.iter().map(|kind| Some(&self.infos[large(kind.class()?.0)]));
         let infos = infos.collect::<Option<Vec<_>>>()?;
         let first = infos.first()?;
-        let is_function = self.library_class("Callable") == Some(first.decl);
+        let is_function = self.library_class(classes::CALLABLE) == Some(first.decl);
         if is_function || first.args.is_empty() || infos.iter().any(|info| info.decl != first.decl) {
             return None;
         }

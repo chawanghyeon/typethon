@@ -4,6 +4,7 @@ use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::displays::Step;
+use crate::names::{classes, functions, methods};
 use crate::sources::Source;
 use crate::{Checked, Failed};
 
@@ -63,7 +64,7 @@ impl FnCx<'_, '_> {
     ) -> Checked<()> {
         let ExprKind::Call(_, args) = &self.tree[made].kind else { return Ok(()) };
         let home = args.first().map(|of| self.of(*of));
-        let home = home.filter(|of| self.world.args_as(of, "dict").is_some());
+        let home = home.filter(|of| self.world.args_as(of, classes::DICT).is_some());
         let (Ast::Tuple(_), Some(of)) = (&self.exprs[target].kind, home) else { return Ok(()) };
         if self.of(made) != Type::Str {
             return Ok(());
@@ -116,7 +117,7 @@ impl FnCx<'_, '_> {
     ) -> Checked<Vec<ExprId>> {
         let is_fixed = star.is_some()
             && (self.world.many_of(&self.of(made)).is_some() || self.method_of(made, "__slice__").is_none());
-        let list = match self.method_of(made, "at_spot") {
+        let list = match self.method_of(made, methods::AT_SPOT) {
             Some(_) if !is_fixed => made,
             _ => {
                 let mut source = self.object_source(made, span)?;
@@ -133,7 +134,7 @@ impl FnCx<'_, '_> {
         let least = least(count, star)?;
         let wanted = self.literal_int(least, span);
         let more = self.add(ExprKind::Literal(Literal::Bool(star.is_some())), Type::Bool, span);
-        out.push(StmtKind::Expr(self.library("fail_unpack", vec![long, wanted, more], span)?));
+        out.push(StmtKind::Expr(self.library(functions::FAIL_UNPACK, vec![long, wanted, more], span)?));
         self.items_apart((count, star), (read, long), span)
     }
 
@@ -162,7 +163,7 @@ impl FnCx<'_, '_> {
             } else {
                 self.literal_int(number, span)
             };
-            parts.push(self.part_of(read, "at_spot", vec![at], span)?);
+            parts.push(self.part_of(read, methods::AT_SPOT, vec![at], span)?);
         }
         Ok(parts)
     }
@@ -224,7 +225,7 @@ impl FnCx<'_, '_> {
             return self.combined(op, read, more, span).map(Some);
         }
         let more = if self.is_new(more) { more } else { self.add(ExprKind::Copy(more), Type::Str, span) };
-        out.push(StmtKind::Expr(self.library("str_extend", vec![read, more], span)?));
+        out.push(StmtKind::Expr(self.library(functions::STR_EXTEND, vec![read, more], span)?));
         Ok(None)
     }
 
@@ -247,7 +248,7 @@ impl FnCx<'_, '_> {
     fn added_items(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
         let of = self.of(right);
         let is_tuple = matches!(of, Type::Tuple(_)) || self.world.many_of(&of).is_some();
-        let (left, decl) = (self.of(left), self.world.library_class("list"));
+        let (left, decl) = (self.of(left), self.world.library_class(classes::LIST));
         let is_list = left.class().is_some_and(|class| Some(self.world.infos[large(class.0)].decl) == decl);
         if !is_tuple || !is_list {
             return Ok(right);

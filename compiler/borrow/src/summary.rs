@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use mir::types::syntax::diagnostics::{large, small};
-use mir::types::{ClassId, FuncId, Mode, Program, Type};
+use mir::types::{ClassId, FuncId, Mode, Program, Type, natives};
 use mir::{BlockId, Body, Callee, Effect, End, Operand, Place, Root, Value, of_end, of_step, operands};
 
 use crate::replaced::{Handed, Slot, handed, slots};
@@ -143,8 +143,8 @@ impl<'a> Summaries<'a> {
             if let End::Call { callee, args, .. } = &block.end {
                 found.calls.extend(self.called(*callee));
                 found.calls.extend(self.emptied(*callee));
-                found.resumes.extend(self.resumed(*callee, &["raw_step", "raw_throw"]));
-                found.ends.extend(self.resumed(*callee, &["raw_end"]));
+                found.resumes.extend(self.resumed(*callee, &[natives::STEP, natives::THROW]));
+                found.ends.extend(self.resumed(*callee, &[natives::END]));
                 args.iter().for_each(|arg| lent.lent(arg));
                 let is_changed = |arg: &&Operand| matches!(arg, Operand::Refer(_, Mode::Change));
                 args.iter().filter(is_changed).for_each(|arg| traced.lent(arg));
@@ -196,7 +196,7 @@ impl<'a> Summaries<'a> {
     fn emptied(&self, callee: Callee) -> Vec<FuncId> {
         let (Callee::Direct(func) | Callee::Virtual(func)) = callee;
         let signature = &self.program.signatures[large(func.0)];
-        let given = signature.params.first().filter(|_| &*signature.name == "raw_drop");
+        let given = signature.params.first().filter(|_| &*signature.name == natives::DROP);
         given.map_or_else(Vec::new, |param| self.enders(&param.kind))
     }
 

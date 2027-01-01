@@ -162,7 +162,7 @@ impl Moves<'_> {
             let of = self.body.kind(&part, &self.program.classes, &self.program.values);
             let is_part = !matches!(place.path[long], Inside::Deref | Inside::Lent | Inside::Open(_));
             let ends = of.class().and_then(|class| self.program.classes[class].ends);
-            is_part && ends.is_some_and(|ends| self.program.signatures[large(ends.0)].span.file == 0)
+            is_part && ends.is_some_and(|ends| self.program.signatures[large(ends.0)].span.in_program())
         })
     }
 

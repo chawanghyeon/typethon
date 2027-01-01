@@ -7,7 +7,7 @@ use crate::ahead::{path_to, within};
 use crate::context::FnCx;
 use crate::flow::{each_expr, each_stmt};
 use crate::given::stored;
-use crate::world::World;
+use crate::world::{PROGRAM, World};
 
 fn named(exprs: &Exprs, body: &[Stmt], name: &Name) -> Vec<Span> {
     let mut found = Vec::new();
@@ -39,7 +39,7 @@ fn has_functions(exprs: &Exprs, body: &[Stmt]) -> bool {
 impl<'a> World<'a> {
     fn called_in_place(&self, span: Span) -> Option<Fix> {
         let sources = self.input.sources;
-        let ast = self.units[0].module;
+        let ast = self.units[PROGRAM].module;
         let exprs = &ast.exprs;
         let whole = path_to(&ast.body, span.start);
         let path = within(&whole);

@@ -5,6 +5,7 @@ use types::{ExprId, ExprKind, Type};
 use crate::Checked;
 use crate::context::FnCx;
 use crate::matches::Matched;
+use crate::names::classes;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Shape {
@@ -87,7 +88,7 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn is_row(&self, of: &Type) -> bool {
-        self.world.many_of(of).is_some() || self.world.args_as(of, "list").is_some()
+        self.world.many_of(of).is_some() || self.world.args_as(of, classes::LIST).is_some()
     }
 
     pub(crate) fn sequence_pattern(
@@ -133,7 +134,7 @@ impl FnCx<'_, '_> {
         let Some(name) = name else {
             return Ok(Matched::always(Vec::new()));
         };
-        let is_list = self.world.args_as(&self.of(part), "list").is_some();
+        let is_list = self.world.args_as(&self.of(part), classes::LIST).is_some();
         let made = if is_list { part } else { self.list_from(part, span)? };
         Ok(Matched::always(vec![(name.clone(), span, made)]))
     }

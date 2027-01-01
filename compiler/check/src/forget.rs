@@ -142,7 +142,7 @@ impl FnCx<'_, '_> {
             Start::Local(local) => {
                 let name = &self.locals[large(local.0)].name;
                 let is_used =
-                    !known.fields.is_empty() && (self.scope.unit > 0 || self.inside.1.contains(name));
+                    !known.fields.is_empty() && (!self.scope.in_program() || self.inside.1.contains(name));
                 !is_used && !self.inside.0.contains(name)
             }
         });

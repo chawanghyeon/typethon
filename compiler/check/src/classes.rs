@@ -11,6 +11,7 @@ use crate::enums::Members;
 use crate::funcs::{Derive, EQUALS, Func, Key, NAMES, NUMBERS, SHOWS, Scope, has};
 use crate::functions::CALLS;
 use crate::world::World;
+use crate::world::in_program;
 use crate::{Checked, Failed, kinds, signatures};
 
 pub(crate) struct ClassInfo {
@@ -127,11 +128,11 @@ impl<'a> World<'a> {
     fn made_class(&mut self, decl: usize, args: Vec<Type>) -> ClassId {
         let class = &self.class_decls[decl];
         let mut name = class.decl.own_name();
-        let is_iterator = class.unit > 0 && matches!(&*name, "Generator" | "AsyncGenerator");
-        let is_function = class.unit > 0 && &*name == "Callable";
+        let is_iterator = !class.in_program() && matches!(&*name, "Generator" | "AsyncGenerator");
+        let is_function = !class.in_program() && &*name == "Callable";
         let exprs = &self.units[class.unit].module.exprs;
         let [is_counted, is_handle] =
-            ["counted", "handle"].map(|word| class.unit > 0 && has(exprs, &class.decl.decorators, word));
+            ["counted", "handle"].map(|word| !class.in_program() && has(exprs, &class.decl.decorators, word));
         let shown = shown_class(&name, &args, (is_counted, is_iterator));
         if matches!(args.as_slice(), [Type::Func(_)]) {
             name = shown.clone();
@@ -305,7 +306,7 @@ impl<'a> World<'a> {
                         id,
                         name,
                         kind,
-                        Rule { is_inner: scope.unit > 0 && !name.ends_with("__"), ..rule.beside() },
+                        Rule { is_inner: !scope.in_program() && !name.ends_with("__"), ..rule.beside() },
                     );
                 }
                 None => self.open_field((id, scope), name, init, places),
@@ -318,7 +319,9 @@ impl<'a> World<'a> {
         let StmtKind::Function(decl) = &class.decl.body[at].kind else {
             return true;
         };
-        unit > 0 || class.unit == 0 || !has(&self.units[class.unit].module.exprs, &decl.decorators, "inner")
+        !in_program(unit)
+            || class.in_program()
+            || !has(&self.units[class.unit].module.exprs, &decl.decorators, "inner")
     }
 
     pub(crate) fn find_method(&self, id: ClassId, name: &str) -> Option<(usize, usize)> {

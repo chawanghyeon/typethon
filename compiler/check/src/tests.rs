@@ -4,6 +4,7 @@ use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Unary};
 use types::{Constant, ExprId, ExprKind, Type};
 
 use crate::context::FnCx;
+use crate::names::functions;
 use crate::narrow::{Known, Sides, either};
 use crate::{Checked, Failed};
 
@@ -198,7 +199,7 @@ impl FnCx<'_, '_> {
             return self.fail_none_test(id, text, !is);
         }
         let is_put = || self.spot(made).is_some_and(|spot| self.put.contains(&spot));
-        if of == Type::None && span.file == 0 && !self.held_none(made) && !is_put() {
+        if of == Type::None && span.in_program() && !self.held_none(made) && !is_put() {
             return self.fail_none_test(id, "this value is always None".to_owned(), is);
         }
         let test = self.is_member(made, vec![Type::None], span);
@@ -291,7 +292,7 @@ impl FnCx<'_, '_> {
         if members.is_empty() && ["list", "dict", "tuple"].contains(&&*name) {
             return self.world.holds_any(&name).map(|one| vec![one]);
         }
-        if members.is_empty() && self.world.class_decls[decl].unit == 0 {
+        if members.is_empty() && self.world.class_decls[decl].in_program() {
             return Ok(of.members().iter().filter_map(|one| self.world.class_below(decl, one)).collect());
         }
         Ok(members)
@@ -383,7 +384,7 @@ impl FnCx<'_, '_> {
     }
 
     fn text_truth(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
-        let long = self.library("raw_text_bytes", vec![made], span)?;
+        let long = self.library(functions::RAW_TEXT_BYTES, vec![made], span)?;
         let zero = self.literal_int(0, span);
         Ok(self.add(ExprKind::Compare(Compare::NotEq, long, zero), Type::Bool, span))
     }
@@ -465,7 +466,7 @@ impl FnCx<'_, '_> {
         if let Type::Tuple(all) = &of {
             return Ok(self.add(ExprKind::Literal(Literal::Bool(!all.is_empty())), Type::Bool, span));
         }
-        if let Some(count) = self.key_told(made, "key_count", span)? {
+        if let Some(count) = self.key_told(made, functions::KEY_COUNT, span)? {
             return self.truth(count);
         }
         if let Some(class) = of.class() {

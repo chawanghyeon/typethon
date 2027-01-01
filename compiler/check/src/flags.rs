@@ -7,6 +7,7 @@ use crate::displays::Step;
 use crate::enums::{Members, is_auto};
 use crate::funcs::has;
 use crate::world::World;
+use crate::world::in_program;
 use crate::{Checked, Failed};
 
 const MOST: i64 = 1 << 62;
@@ -41,7 +42,7 @@ impl World<'_> {
     pub(crate) fn is_flag(&self, decl_at: usize) -> bool {
         self.lineage(decl_at).iter().any(|at| {
             let decl = &self.class_decls[*at];
-            decl.unit > 0 && has(&self.units[decl.unit].module.exprs, &decl.decl.decorators, "bits")
+            !decl.in_program() && has(&self.units[decl.unit].module.exprs, &decl.decl.decorators, "bits")
         })
     }
 
@@ -62,7 +63,7 @@ impl World<'_> {
         let all = known.iter().fold(0, |mask, (_, value)| mask | value);
         let single =
             known.iter().filter(|(_, value)| is_single(*value)).fold(0, |mask, (_, value)| mask | value);
-        if unit == 0 && (all != single || single == 0) {
+        if in_program(unit) && (all != single || single == 0) {
             let text = "every bit of a flag value is the value of a member with that one bit";
             let fix = Fix::help("add a member for each single bit that a combined member uses");
             let (_, span) = self.units[unit].found.classes[decl_at - self.units[unit].classes];

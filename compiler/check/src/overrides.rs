@@ -6,6 +6,7 @@ use crate::context::FnCx;
 use crate::funcs::{Scope, State};
 use crate::kinds;
 use crate::world::World;
+use crate::world::in_program;
 use crate::{Checked, Failed};
 
 const COPIES: usize = 8;
@@ -200,7 +201,8 @@ impl<'a> World<'a> {
         for at in 0..self.infos.len() {
             let decl = self.infos[at].decl;
             let unit = self.class_decls[decl].unit;
-            if unit > 0 || told.contains(&decl) || !self.classes.is_within_itself(ClassId(small(at))) {
+            if !in_program(unit) || told.contains(&decl) || !self.classes.is_within_itself(ClassId(small(at)))
+            {
                 continue;
             }
             told.push(decl);

@@ -4,6 +4,7 @@ use types::{ClassId, ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::flow::each_expr;
+use crate::names::{classes, methods};
 use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
@@ -19,7 +20,7 @@ impl FnCx<'_, '_> {
         handles: impl FnOnce(&mut Self) -> Checked<Vec<Stmt>>,
     ) -> Checked<Vec<Stmt>> {
         let is_stop = |class: &ClassId| {
-            Some(self.world.infos[large(class.0)].decl) == self.world.library_class("StopIteration")
+            Some(self.world.infos[large(class.0)].decl) == self.world.library_class(classes::STOP_ITERATION)
         };
         let Some(name) = handler.name.as_ref().filter(|_| matches!(classes, [one] if is_stop(one))) else {
             return handles(self);
@@ -120,17 +121,17 @@ impl FnCx<'_, '_> {
         if result.is_none_or(|result| matches!(result, Type::None | Type::Never)) {
             return Ok(Vec::new());
         }
-        let forget = self.method_of(held, "forget").ok_or(Failed)?;
+        let forget = self.method_of(held, methods::FORGET).ok_or(Failed)?;
         Ok(vec![StmtKind::Expr(self.send(forget, held, Vec::new(), span)?)])
     }
 
     pub(crate) fn own_answer(&mut self, held: ExprId, span: Span) -> Checked<ExprId> {
-        let answer = self.method_of(held, "answer").ok_or(Failed)?;
+        let answer = self.method_of(held, methods::ANSWER).ok_or(Failed)?;
         self.send(answer, held, Vec::new(), span)
     }
 
     pub(crate) fn answer_if_any(&mut self, held: ExprId, span: Span) -> Checked<ExprId> {
-        let has = self.method_of(held, "has_answer").ok_or(Failed)?;
+        let has = self.method_of(held, methods::HAS_ANSWER).ok_or(Failed)?;
         let test = self.send(has, held, Vec::new(), span)?;
         let value = self.own_answer(held, span)?;
         let joined = Type::union([self.of(value), Type::None]);

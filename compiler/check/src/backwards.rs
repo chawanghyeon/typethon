@@ -4,6 +4,7 @@ use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
+use crate::names::{functions, methods};
 use crate::sources::{Gives, Source};
 
 impl FnCx<'_, '_> {
@@ -14,7 +15,7 @@ impl FnCx<'_, '_> {
         if let Some(("range", inner)) = self.known_call(of) {
             let args = inner.args.clone();
             let ends = self.range_ends(&args, span)?.to_vec();
-            let list = self.library("range_turned", ends, span)?;
+            let list = self.library(functions::RANGE_TURNED, ends, span)?;
             return self.object_source(list, span);
         }
         let view = self.view_behind(of)?;
@@ -27,18 +28,19 @@ impl FnCx<'_, '_> {
             let turned = self.send(own, made, Vec::new(), span)?;
             return self.object_source(turned, span);
         }
-        if self.scope.unit == 0 && self.method_of(made, "is_live").is_some() {
+        if self.scope.in_program() && self.method_of(made, methods::IS_LIVE).is_some() {
             let text = "`reversed` takes a list, a dict, a str or range(...)";
             return self.fail(Code::InvalidArguments, span, text);
         }
         let made = self.turned_items(made, span)?;
         let (local, read) = self.lent(made);
-        let (Some(long), Some(item)) = (self.method_of(read, "__len__"), self.method_of(read, "at_spot"))
+        let (Some(long), Some(item)) =
+            (self.method_of(read, "__len__"), self.method_of(read, methods::AT_SPOT))
         else {
             let text = format!("cannot loop over reversed {}", self.of(made));
             return self.fail(Code::InvalidLoop, span, text);
         };
-        if self.method_of(read, "spot_before").is_some() {
+        if self.method_of(read, methods::SPOT_BEFORE).is_some() {
             let start = self.starts(local, made);
             return self.spots_back(read, view.map(|(_, name)| name), start, span);
         }
@@ -64,26 +66,20 @@ impl FnCx<'_, '_> {
         let (at, first, at_read) = self.places(span);
         let size = self.part_of(read, "__len__", Vec::new(), span)?;
         let (known, size_read) = self.kept(size);
-        let next = self.asked(read, "spot_before", at_read, span)?;
+        let next = self.asked(read, methods::SPOT_BEFORE, at_read, span)?;
         let found = self.is_spot(at_read, span);
         let test = self.add(ExprKind::Set(at, next, found), Type::Bool, span);
-        let still = self.part_of(read, "same_size", vec![size_read], span)?;
+        let still = self.part_of(read, methods::SAME_SIZE, vec![size_read], span)?;
         let test = self.blocked(vec![StmtKind::Expr(still)], test, span);
-        let key = self.asked(read, "at_spot", at_read, span)?;
-        let value = self.asked(read, "value_at", at_read, span)?;
-        let gives = match view.as_deref() {
-            None | Some("keys") => Gives::One(key),
-            Some("values") => Gives::One(value),
-            Some(_) => Gives::Many(vec![Gives::One(key), Gives::One(value)]),
-        };
+        let gives = self.entry(read, view.as_deref().unwrap_or("keys"), at_read, span)?;
         Ok(Source::new(vec![start, StmtKind::Set(known, size), first], test, gives))
     }
 
     fn turned_items(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
         Ok(match self.of(made) {
-            Type::Str => self.library("str_letters", vec![made], span)?,
+            Type::Str => self.library(functions::STR_LETTERS, vec![made], span)?,
             Type::Tuple(all) => self.tuple_listed(made, &all, span)?,
-            of if self.world.is_any(&of) => self.library("any_rows", vec![made], span)?,
+            of if self.world.is_any(&of) => self.library(functions::ANY_ROWS, vec![made], span)?,
             _ => made,
         })
     }
@@ -105,6 +101,6 @@ impl FnCx<'_, '_> {
             return Ok(None);
         };
         let made = self.expr(of)?;
-        Ok(self.method_of(made, "value_at").map(|_| (made, name)))
+        Ok(self.method_of(made, methods::VALUE_AT).map(|_| (made, name)))
     }
 }

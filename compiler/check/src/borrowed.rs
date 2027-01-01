@@ -4,6 +4,8 @@ use types::{ExprId, ExprKind, FuncId, LocalId, Mode, Type};
 use crate::context::FnCx;
 use crate::flow::only_called;
 use crate::funcs::has;
+use crate::names::methods;
+use crate::world::in_program;
 use crate::{Checked, Failed};
 
 #[derive(PartialEq)]
@@ -55,7 +57,7 @@ impl FnCx<'_, '_> {
                 let known = self.world.func(*func);
                 let (first, rest) = args.split_first().unzip();
                 known.lends
-                    && known.scope.unit > 0
+                    && !known.scope.in_program()
                     && first.is_some_and(|first| is_part(*first))
                     && rest.is_none_or(|rest| rest.iter().all(|one| self.of(*one) == Type::Int))
             }
@@ -77,7 +79,7 @@ impl FnCx<'_, '_> {
         let [Mode::Change, rest @ ..] = modes.as_slice() else {
             return false;
         };
-        known.scope.unit > 0 && self.scope.unit == 0 && rest.iter().all(|mode| *mode == Mode::Read)
+        !known.scope.in_program() && self.scope.in_program() && rest.iter().all(|mode| *mode == Mode::Read)
     }
 
     pub(crate) fn copied_apart(&mut self, func: FuncId, own: ExprId, arg: ExprId) -> ExprId {
@@ -101,10 +103,10 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn given_out(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
-        if self.scope.unit > 0 || !self.is_new(made) || self.world.classes.borrows(&self.of(made)) {
+        if !self.scope.in_program() || !self.is_new(made) || self.world.classes.borrows(&self.of(made)) {
             return Ok(made);
         }
-        match self.method_of(made, "own_items") {
+        match self.method_of(made, methods::OWN_ITEMS) {
             Some(gives) if self.item_kinds(made).iter().any(|of| !self.world.classes.is_shared(of)) => {
                 self.send(gives, made, Vec::new(), span)
             }
@@ -123,7 +125,7 @@ impl FnCx<'_, '_> {
             classes.is_shared(of) || !classes.borrows(of) && self.is_new(*one)
         };
         let own = *all.first()?;
-        if self.scope.unit > 0 || classes.is_shared(&self.of(own)) || !all.iter().all(is_taken) {
+        if !self.scope.in_program() || classes.is_shared(&self.of(own)) || !all.iter().all(is_taken) {
             return None;
         }
         let known = self.world.func(func);
@@ -145,10 +147,10 @@ impl FnCx<'_, '_> {
         let ([of], [Some(one)]) = (args, made) else {
             return Ok(None);
         };
-        if unit == 0 || !self.world.classes.borrows(of) || !has(exprs, &func.decorators, "separates") {
+        if in_program(unit) || !self.world.classes.borrows(of) || !has(exprs, &func.decorators, "separates") {
             return Ok(None);
         }
-        let Some(owned) = self.method_of(*one, "owned_items") else {
+        let Some(owned) = self.method_of(*one, methods::OWNED_ITEMS) else {
             return Ok(None);
         };
         self.result_of(owned, span).map_err(|_| Failed)?;

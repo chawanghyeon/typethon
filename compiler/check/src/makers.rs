@@ -7,6 +7,7 @@ use crate::context::FnCx;
 use crate::data::{Data, Rule};
 use crate::funcs::has;
 use crate::infer::{Binding, Maker};
+use crate::names::classes;
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -148,7 +149,7 @@ impl FnCx<'_, '_> {
         (call, wanted): (&ast::Call, Option<&Type>),
         span: Span,
     ) -> Checked<ExprId> {
-        if &**name == "fromkeys" && self.world.library_class("dict") == Some(decl) {
+        if &**name == "fromkeys" && self.world.library_class(classes::DICT) == Some(decl) {
             return self.keyed_by(call, wanted, span);
         }
         let class = &self.world.class_decls[decl];
@@ -204,7 +205,7 @@ impl FnCx<'_, '_> {
         };
         let mut step = self.steps_over(keys, span)?;
         let mut body = step.starts();
-        let held = self.held_by(wanted, "dict");
+        let held = self.held_by(wanted, classes::DICT);
         let value = match value {
             Some(value) => self.expected(value, held.get(1))?,
             None => self.literal(&Literal::None, span)?,

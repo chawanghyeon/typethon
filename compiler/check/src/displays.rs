@@ -4,6 +4,7 @@ use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::given::{given_by, given_by_parts, names_in};
+use crate::names::{classes, display, methods};
 use crate::sources::{Around, Gives, Source, wrapped};
 use crate::{Checked, Failed};
 
@@ -47,14 +48,6 @@ impl Step {
     }
 }
 
-pub(crate) fn library(how: Many) -> (&'static str, &'static str) {
-    match how {
-        Many::Set => ("set", "add"),
-        Many::Dict => ("dict", "__setitem__"),
-        Many::List | Many::Each => ("list", "append"),
-    }
-}
-
 impl FnCx<'_, '_> {
     pub(crate) fn held_by(&self, of: Option<&Type>, name: &str) -> Vec<Type> {
         let Some(decl) = self.world.library_class(name) else {
@@ -68,7 +61,7 @@ impl FnCx<'_, '_> {
 
     fn merged(&mut self, whole: ast::ExprId, span: Span) -> Checked<Step> {
         let made = self.expr(whole)?;
-        if self.method_of(made, "value_at").is_none() {
+        if self.method_of(made, methods::VALUE_AT).is_none() {
             let text = format!("`**` takes a dict, got {}", self.of(made));
             return self.fail(Code::InvalidArgumentType, self.exprs[whole].span, text);
         }
@@ -99,7 +92,8 @@ impl FnCx<'_, '_> {
         if how != Many::Set || !(is_looped || rows.len() > 2) || !rows.iter().all(is_plain) {
             return Ok(made);
         }
-        let again = self.method_of(made, if is_looped { "folded" } else { "displayed" }).ok_or(Failed)?;
+        let again =
+            self.method_of(made, if is_looped { methods::FOLDED } else { "displayed" }).ok_or(Failed)?;
         self.send(again, made, Vec::new(), span)
     }
 
@@ -110,9 +104,9 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<Vec<Type>> {
-        let mut held = self.held_by(wanted, library(how).0);
+        let mut held = self.held_by(wanted, display(how).0);
         if held.is_empty() {
-            held = self.held_by(self.hints.get(&span.start), library(how).0);
+            held = self.held_by(self.hints.get(&span.start), display(how).0);
         }
         if held.is_empty() && rows.len() > 1 {
             held = self.held_functions(rows)?.unwrap_or_default();
@@ -289,7 +283,7 @@ impl FnCx<'_, '_> {
         let Ast::Many { how, made, value, over } = &exprs[id].kind else {
             return Err(Failed);
         };
-        let held = self.held_by(wanted, library(*how).0);
+        let held = self.held_by(wanted, display(*how).0);
         let made: Vec<ast::ExprId> = std::iter::once(*made).chain(*value).collect();
         let step = self.inside(over, &made, &held)?;
         self.filled(*how, vec![step], held, span)
@@ -329,7 +323,7 @@ impl FnCx<'_, '_> {
         let errors = self.world.errors.len();
         let of = self.expr(items).map(|made| self.of(made));
         self.world.errors.truncate(errors);
-        of.is_ok_and(|of| self.world.args_as(&of, "dict").is_some())
+        of.is_ok_and(|of| self.world.args_as(&of, classes::DICT).is_some())
     }
 
     pub(crate) fn gathered(
@@ -342,7 +336,7 @@ impl FnCx<'_, '_> {
         if how == Many::Dict {
             step.made = self.pair(&step.made, span)?;
         }
-        let held = self.held_by(wanted, library(how).0);
+        let held = self.held_by(wanted, display(how).0);
         self.filled(how, vec![step], held, span)
     }
 
@@ -365,7 +359,8 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn tuple_listed(&mut self, made: ExprId, all: &[Type], span: Span) -> Checked<ExprId> {
-        let takes = self.scope.unit == 0 && self.is_new(made) && !self.world.classes.borrows(&self.of(made));
+        let takes =
+            self.scope.in_program() && self.is_new(made) && !self.world.classes.borrows(&self.of(made));
         let (local, read) = if takes { self.kept(made) } else { self.lent(made) };
         let mut steps = Vec::new();
         for (at, kind) in all.iter().enumerate() {
@@ -386,7 +381,7 @@ impl FnCx<'_, '_> {
         if how != Many::Set || !step.is_whole || !self.world.classes.is_shared(&self.of(item)) {
             return None;
         }
-        let fill = self.method_of(read, "fill_set")?;
+        let fill = self.method_of(read, methods::FILL_SET)?;
         self.result_of(fill, span).ok()?;
         let takes = &self.world.func(fill).params.as_ref()?.get(1)?.kind;
         (takes == of).then(|| self.send(fill, read, vec![out], span))
@@ -429,7 +424,7 @@ impl FnCx<'_, '_> {
         held: Vec<Type>,
         span: Span,
     ) -> Checked<ExprId> {
-        let (name, adds) = library(how);
+        let (name, adds) = display(how);
         let is_told = !held.is_empty();
         let args = self.item_types(how, &steps, held, span)?;
         let decl = self.world.library_class(name).ok_or(Failed)?;

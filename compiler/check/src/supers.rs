@@ -4,6 +4,7 @@ use types::{ClassId, ExprId, ExprKind, FuncId, Type};
 
 use crate::args::Sent;
 use crate::context::FnCx;
+use crate::names::classes;
 use crate::world::World;
 use crate::{Checked, Failed};
 
@@ -27,7 +28,7 @@ fn starts_above(exprs: &ast::Exprs, stmt: &ast::Stmt) -> bool {
 
 impl World<'_> {
     pub(crate) fn is_told(&self, class: ClassId) -> bool {
-        let Some(base) = self.library_class("BaseException") else {
+        let Some(base) = self.library_class(classes::BASE_EXCEPTION) else {
             return false;
         };
         let Some((home, _)) = self.find_method(class, "__init__").filter(|(home, _)| *home != base) else {
@@ -142,7 +143,7 @@ impl FnCx<'_, '_> {
 
     fn told_above(&mut self, init: FuncId, base: ClassId, span: Span) -> Checked<()> {
         let home = self.world.func(init).home;
-        let is_program = home.is_some_and(|home| self.world.class_decls[home].unit == 0);
+        let is_program = home.is_some_and(|home| self.world.class_decls[home].in_program());
         if is_program && self.world.func(init).is_told {
             let own = self.own_name().ok_or(Failed)?;
             let own = self.named(&own, span)?;

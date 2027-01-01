@@ -56,7 +56,7 @@ impl<'a> FnCx<'_, 'a> {
         let AstKind::Attribute(of, name) = &self.exprs[call.callee].kind else {
             return Ok(());
         };
-        if self.alone == Some(id) || self.scope.unit > 0 || !crate::method_rules::is_update(name) {
+        if self.alone == Some(id) || !self.scope.in_program() || !crate::method_rules::is_update(name) {
             return Ok(());
         }
         let own = self.world.text(self.scope.unit, *of);
