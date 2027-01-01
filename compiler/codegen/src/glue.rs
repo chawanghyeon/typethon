@@ -1,9 +1,11 @@
 use std::fmt::Write;
 
+use mir::types::syntax::Name;
 use mir::types::{ClassId, Type};
 
 use crate::emit::Out;
 use crate::kinds::PAIR;
+use crate::tables::Cell;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Glue {
@@ -267,21 +269,19 @@ impl Out<'_> {
         parts.add(&format!("store ptr {room}, ptr {into}"));
     }
 
-    fn offsets(&self, id: ClassId, of: &Type) -> Vec<String> {
+    fn cell(&self, id: ClassId, of: &Type, cell: Option<Cell>) -> String {
         let classes = self.kinds.classes;
-        let held = self.kinds.held(of);
-        let mut found = Vec::new();
-        for (protocol, at) in classes.protocol_fields() {
-            let name = &classes[protocol].fields[at].name;
-            let own = classes[id].fields.iter().position(|field| field.name == *name);
-            found.push(match own.filter(|_| classes.is_below(id, protocol)) {
-                Some(at) => {
-                    format!("i64 ptrtoint (ptr getelementptr ({held}, ptr null, i32 0, i32 {at}) to i64)")
-                }
-                None => "i64 0".to_owned(),
-            });
+        match cell {
+            None => "ptr null".to_owned(),
+            Some(Cell::Method(method)) => format!("ptr {}", self.symbol(method)),
+            Some(Cell::Field(number)) => {
+                let (held, fields) = (self.kinds.held(of), classes.protocol_fields());
+                let named = |name: &Name| classes[id].fields.iter().position(|field| field.name == *name);
+                let wanted = fields.get(number).map(|(protocol, at)| &classes[*protocol].fields[*at].name);
+                let at = wanted.and_then(named).unwrap_or(0);
+                format!("i64 ptrtoint (ptr getelementptr ({held}, ptr null, i32 0, i32 {at}) to i64)")
+            }
         }
-        found
     }
 
     pub(crate) fn infos(&mut self) -> String {
@@ -302,10 +302,7 @@ impl Out<'_> {
             slots.push(format!("i64 {}", class.name.len()));
             slots.push(format!("i64 {}", self.kinds.bytes(&of)));
             slots.extend([shows, drops, copies].map(|one| format!("ptr {one}")));
-            for slot in &class.slots {
-                slots.push(slot.map_or("ptr null".to_owned(), |slot| format!("ptr {}", self.symbol(slot))));
-            }
-            slots.extend(self.offsets(id, &of));
+            slots.extend(self.kinds.tables.row(id).iter().map(|cell| self.cell(id, &of, *cell)));
             let kinds: Vec<&str> = slots.iter().map(|s| s.split(' ').next().unwrap_or("")).collect();
             let _ = writeln!(
                 out,

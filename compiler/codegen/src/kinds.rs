@@ -1,25 +1,43 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use mir::types::syntax::Literal;
 use mir::types::{Classes, Type};
 
+use crate::tables::Tables;
+
 pub(crate) const TEXT: &str = "{ ptr, i64 }";
 pub(crate) const PAIR: &str = "{ ptr, ptr }";
+const NUMBERS: u64 = 4000;
 
 pub(crate) struct Kinds<'a> {
     pub(crate) classes: &'a Classes,
+    pub(crate) tables: Tables,
     numbers: BTreeMap<Type, usize>,
+    taken: BTreeSet<usize>,
 }
 
 impl<'a> Kinds<'a> {
     pub(crate) fn new(classes: &'a Classes) -> Self {
-        Self { classes, numbers: BTreeMap::new() }
+        let first = [Type::None, Type::Int, Type::Float, Type::Bool, Type::Str];
+        let numbers: BTreeMap<Type, usize> = first.into_iter().enumerate().map(|(at, of)| (of, at)).collect();
+        let taken = numbers.values().copied().collect();
+        Self { classes, tables: Tables::new(classes), numbers, taken }
     }
 
     pub(crate) fn number(&mut self, of: &Type) -> usize {
-        let next = self.numbers.len();
-        *self.numbers.entry(of.clone()).or_insert(next)
+        if let Some(known) = self.numbers.get(of) {
+            return *known;
+        }
+        let mut hasher = DefaultHasher::new();
+        of.to_string().hash(&mut hasher);
+        let start = usize::try_from(hasher.finish() % NUMBERS).unwrap_or(0);
+        let is_free = |number: &usize| !self.taken.contains(number);
+        let number = (start..).find(is_free).unwrap_or(start);
+        self.taken.insert(number);
+        self.numbers.insert(of.clone(), number);
+        number
     }
 
     fn size(&self, of: &Type) -> (usize, usize) {

@@ -63,8 +63,7 @@ impl FuncOut<'_, '_> {
         let classes = self.out.kinds.classes;
         let fields = classes.protocol_fields();
         let at = fields.iter().position(|(id, at)| Some(*id) == of.class() && *at == field);
-        let slots = of.class().map_or(0, |class| classes[class].slots.len());
-        let at = SLOTS + slots + at.unwrap_or(0);
+        let at = SLOTS + self.out.kinds.tables.field(at.unwrap_or(0));
         let place = self.line(&format!("getelementptr i64, ptr {info}, i64 {at}"));
         let offset = self.line(&format!("load i64, ptr {place}"));
         self.line(&format!("getelementptr i8, ptr {data}, i64 {offset}"))

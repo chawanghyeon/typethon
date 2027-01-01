@@ -10,6 +10,7 @@ mod places;
 mod ranks;
 mod recursion;
 mod shared;
+mod tables;
 mod values;
 mod widen;
 

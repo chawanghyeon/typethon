@@ -81,9 +81,7 @@ impl FuncOut<'_, '_> {
         if let Some(first) = given.first_mut() {
             *first = format!("ptr {data}");
         }
-        let classes = &self.out.kinds.classes.0;
-        let slot = classes.iter().find_map(|class| class.slots.iter().position(|one| *one == Some(func)));
-        let at = SLOTS + slot.unwrap_or(0);
+        let at = SLOTS + self.out.kinds.tables.slot(self.out.kinds.classes, func);
         let slot = self.line(&format!("getelementptr ptr, ptr {info}, i64 {at}"));
         (self.line(&format!("load ptr, ptr {slot}")), given)
     }
