@@ -10,3 +10,5 @@ TypeError expected tuple[int, int], got a tuple of 3 item(s)
 enter hides
 exit hides <class 'ValueError'> cannot reshape array of size 2 into shape (3,)
 TypeError expected int, got None
+TypeError expected a value of JSON, got tinypkg.Box
+TypeError expected str, got int

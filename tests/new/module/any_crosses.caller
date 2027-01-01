@@ -1,0 +1,12 @@
+import contextlib
+import io
+import sys
+
+sys.path.append("tests/packages")
+with contextlib.redirect_stdout(io.StringIO()):
+    import tinypkg
+
+import any_crosses
+
+any_crosses.main()
+print(any_crosses.told([1, {"a": (1,)}]))

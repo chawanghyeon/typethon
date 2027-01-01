@@ -1,0 +1,8 @@
+{'a': 1, 'b': 2} 1
+[1, 2.5] 2.5
+["{'a': {1}, 'b': (Box(1), None), 'c': [1, 'x']}"]
+3 ["{'n': 1, 'xs': [1, None, True], 't': {'u': 2.5}}"]
+{'n': 1, 'xs': [1, None, True], 't': {'u': 2.5}}
+["{'k': [1, 2]}", '[1, 2]']
+told(x: Any) -> str None {'x': 'Any', 'return': 'str'} told any_crosses
+[1, {'a': (1,)}]

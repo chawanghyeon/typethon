@@ -1,3 +1,5 @@
+from typing import Any
+
 import numpy as np
 import tinypkg
 
@@ -32,3 +34,13 @@ def parts() -> str:
 def swallowed() -> int:
     with tinypkg.guard("hides", ValueError):
         return int(np.array([1, 2]).reshape(3).sum())
+
+
+def boxed() -> str:
+    one: Any = tinypkg.box(1)
+    return str(one)
+
+
+def keyed() -> str:
+    both: Any = tinypkg.table().__class__([(1, 2)])
+    return str(both)

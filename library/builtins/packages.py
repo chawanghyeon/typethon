@@ -522,6 +522,11 @@ def package_of_dict[K, V](given: dict[K, V]) -> PackageObject:
     return package(py_of_table(keys.items, items.items, keys.size))
 
 
+def package_of_rows(rows: list[PackageObject]) -> PackageObject:
+    keys, items = rows[::2], rows[1::2]
+    return package(py_of_table(keys.items, items.items, keys.size))
+
+
 def not_expected(of: PackageObject, wanted: str) -> NoReturn:
     raise TypeError(f"expected {wanted}, got {py_class(of.at)}")
 
@@ -623,3 +628,46 @@ def dict_of_package[K, V](of: PackageObject, wanted: str) -> dict[K, V]:
         parts = package_items(row)
         table[raw_typed(parts[0], keys)] = raw_typed(parts[1], items)
     return table
+
+
+def package_of_any(x: Any) -> PackageObject:
+    value = x.value
+    if value is None:
+        return package_of_none()
+    if isinstance(value, bool):
+        return package_of_bool(value)
+    if isinstance(value, int):
+        return package_of_int(value)
+    if isinstance(value, float):
+        return package_of_float(value)
+    if isinstance(value, str):
+        return package_of_str(value)
+    if isinstance(value, Held[list[Any]]):
+        return package_of_list(value.read())
+    if isinstance(value, Held[dict[str, Any]]):
+        return package_of_dict(value.read())
+    return package_of_many(value)
+
+
+def any_of_package(of: PackageObject, wanted: str) -> Any:
+    kind = py_kind(of.at)
+    if kind == 0:
+        return Any(None)
+    if kind == 1 or kind == INDEXED:
+        return Any(int_of_package(of, wanted))
+    if kind == 2:
+        return Any(float_of_package(of, wanted))
+    if kind == 3:
+        return Any(py_truth(of.at) != 0)
+    if kind == 4 or kind == 12:
+        return Any(str_of_package(of, wanted))
+    if kind == LIST:
+        return any_of_rows(list_of_package(of, wanted))
+    if kind == TUPLE:
+        many: tuple[Any, ...] = many_of_package(of, wanted)
+        return Any(many)
+    if kind == DICT:
+        return any_of_table(dict_of_package(of, wanted))
+    if kind == 11:
+        int_of_package(of, wanted)
+    raise TypeError(f"expected a value of JSON, got {py_class(of.at)}")

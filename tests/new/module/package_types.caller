@@ -24,3 +24,5 @@ for n in range(4):
 tried(package_types.rows)
 tried(package_types.parts)
 tried(package_types.swallowed)
+tried(package_types.boxed)
+tried(package_types.keyed)

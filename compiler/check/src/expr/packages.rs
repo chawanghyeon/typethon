@@ -7,7 +7,9 @@ use crate::expr::displays::Step;
 use crate::{Checked, Failed};
 use declare::name::names::{Helper, classes, functions};
 
+const LIST: i64 = 5;
 const TUPLE: i64 = 6;
+const SET: i64 = 8;
 
 fn of_scalar(of: &Type) -> Option<(Helper, Helper, i64)> {
     Some(match of {
@@ -20,11 +22,13 @@ fn of_scalar(of: &Type) -> Option<(Helper, Helper, i64)> {
     })
 }
 
+const ANYTHING: (Helper, Helper, i64) = (functions::PACKAGE_OF_ANY, functions::ANY_OF_PACKAGE, 14);
+
 const HOLDERS: [(&str, Helper, Helper, i64); 5] = [
-    (classes::LIST, functions::PACKAGE_OF_LIST, functions::LIST_OF_PACKAGE, 5),
+    (classes::LIST, functions::PACKAGE_OF_LIST, functions::LIST_OF_PACKAGE, LIST),
     (classes::TUPLE, functions::PACKAGE_OF_MANY, functions::MANY_OF_PACKAGE, TUPLE),
     (classes::DICT, functions::PACKAGE_OF_DICT, functions::DICT_OF_PACKAGE, 7),
-    (classes::SET, functions::PACKAGE_OF_SET, functions::SET_OF_PACKAGE, 8),
+    (classes::SET, functions::PACKAGE_OF_SET, functions::SET_OF_PACKAGE, SET),
     (classes::FROZENSET, functions::PACKAGE_OF_FROZENSET, functions::FROZENSET_OF_PACKAGE, 9),
 ];
 
@@ -49,6 +53,10 @@ fn number_of(op: Binary) -> i64 {
 impl FnCx<'_, '_> {
     pub(crate) fn is_package(&self, of: &Type) -> bool {
         self.scope.in_program() && self.is_object(of)
+    }
+
+    fn plain_border(&self, of: &Type) -> Option<(Helper, Helper, i64)> {
+        if self.world.is_any(of) { Some(ANYTHING) } else { of_scalar(of) }
     }
 
     fn is_object(&self, of: &Type) -> bool {
@@ -86,7 +94,7 @@ impl FnCx<'_, '_> {
         match of {
             Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.goes_out(one)),
             Type::Lent(inner) | Type::To(inner) => self.goes_out(inner),
-            _ if of_scalar(of).is_some() || self.is_object(of) => true,
+            _ if self.plain_border(of).is_some() || self.is_object(of) => true,
             _ => HOLDERS
                 .iter()
                 .find_map(|(name, ..)| self.world.args_as(of, name))
@@ -99,7 +107,7 @@ impl FnCx<'_, '_> {
         if self.is_object(&of) {
             return Some(made);
         }
-        if let Some((maker, ..)) = of_scalar(&of) {
+        if let Some((maker, ..)) = self.plain_border(&of) {
             let none = Vec::new();
             let args = if of == Type::None { none } else { vec![made] };
             return self.library(maker, args, span).ok();
@@ -176,7 +184,7 @@ impl FnCx<'_, '_> {
             return Some(made);
         }
         let shown = self.text_literal(title, span);
-        if let Some((_, reader, _)) = of_scalar(wanted) {
+        if let Some((_, reader, _)) = self.plain_border(wanted) {
             return self.library(reader, vec![made, shown], span).ok();
         }
         match wanted {
@@ -209,7 +217,7 @@ impl FnCx<'_, '_> {
             let holder = HOLDERS.iter().find(|(name, ..)| self.world.args_as(one, name).is_some());
             let kind = match one {
                 Type::Tuple(_) => TUPLE,
-                _ => of_scalar(one).map(|known| known.2).or(holder.map(|known| known.3))?,
+                _ => self.plain_border(one).map(|known| known.2).or(holder.map(|known| known.3))?,
             };
             let kind = self.literal_int(kind, span);
             let is = self.library(functions::PACKAGE_IS_KIND, vec![made, kind], span).ok()?;
@@ -220,7 +228,13 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn sent_outside(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
-        if self.is_package(wanted) { self.package_from(made) } else { self.any_from(made) }
+        if self.is_package(wanted) {
+            self.package_from(made)
+        } else if self.is_package(&self.of(made)) {
+            self.typed_from(made, wanted)
+        } else {
+            self.any_from(made)
+        }
     }
 
     pub(crate) fn read_from_outside(&mut self, made: ExprId, got: &Type, wanted: &Type) -> Option<ExprId> {
@@ -256,9 +270,52 @@ impl FnCx<'_, '_> {
         if let Some(function) = self.function_given(id)? {
             return Ok(function);
         }
+        if let Some(shown) = self.display_given(id)? {
+            return Ok(shown);
+        }
         let made = self.expr(id)?;
         let made = self.has_value(id, made)?;
         self.as_package(made)
+    }
+
+    fn display_given(&mut self, id: ast::ExprId) -> Checked<Option<ExprId>> {
+        let exprs = self.exprs;
+        let span = exprs[id].span;
+        let is_plain = |all: &[ast::ExprId]| !all.iter().any(|one| matches!(exprs[*one].kind, Ast::Star(_)));
+        let (kind, all) = match &exprs[id].kind {
+            Ast::List(all) => (LIST, all),
+            Ast::Tuple(all) => (TUPLE, all),
+            Ast::Set(all) => (SET, all),
+            Ast::Dict(rows) => return self.rows_given(rows, span),
+            _ => return Ok(None),
+        };
+        if !is_plain(all) {
+            return Ok(None);
+        }
+        let list = self.all_given(all.iter().copied(), span)?;
+        let kind = self.literal_int(kind, span);
+        self.library(functions::PACKAGE_OF_PARTS, vec![kind, list], span).map(Some)
+    }
+
+    fn all_given(&mut self, all: impl Iterator<Item = ast::ExprId>, span: Span) -> Checked<ExprId> {
+        let mut steps = Vec::new();
+        for one in all {
+            steps.push(Step::of(self.package_given(one)?));
+        }
+        self.packages_listed(steps, span)
+    }
+
+    fn rows_given(
+        &mut self,
+        rows: &[(Option<ast::ExprId>, ast::ExprId)],
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        if rows.iter().any(|(key, _)| key.is_none()) {
+            return Ok(None);
+        }
+        let list =
+            self.all_given(rows.iter().flat_map(|(key, item)| key.iter().copied().chain([*item])), span)?;
+        self.library(functions::PACKAGE_OF_ROWS, vec![list], span).map(Some)
     }
 
     pub(crate) fn package_called(&mut self, own: ExprId, call: &ast::Call, span: Span) -> Checked<ExprId> {
