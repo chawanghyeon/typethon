@@ -226,6 +226,11 @@ fn special(world: &mut World, scope: &Scope, what: &str, span: Span) -> Checked<
         ("Self", Some(own)) => Ok(boxed(own)),
         ("NoReturn" | "Never", _) => Ok(Type::Never),
         ("Any", _) => world.any_type(),
+        ("Final", _) => {
+            let text = "`Final` marks a constant of the module or of a class, and not a variable or a field";
+            world.error_with(Code::InvalidTypeForm, span, text, Fix::help("leave it out, or write its type"));
+            Err(Failed)
+        }
         _ => {
             world.error(Code::InvalidTypeForm, span, format!("typethon does not have the type `{what}` yet"));
             Err(Failed)

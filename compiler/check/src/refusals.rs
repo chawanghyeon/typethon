@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Code, Edit, Fix, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Name, StmtKind as Written};
-use types::{ExprId, Type};
+use types::{ClassId, ExprId, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
@@ -13,7 +13,39 @@ pub(crate) const MISPLACED: [(&str, &str); 3] = [
     ("own", "`own[...]` is written around the whole type of a parameter, and nowhere else"),
 ];
 
+pub(crate) const LEFT_OUT: [(&str, &str, &str); 4] = [
+    (
+        "NotImplemented",
+        "`NotImplemented` asks Python to try the other operand, and typethon picks the method by the written types",
+        "give the parameter the type the method takes; a call with another type is refused when it compiles",
+    ),
+    (
+        "object",
+        "an `object()` has no type that tells it from another value",
+        "write a class for the mark, as `class Missing:`, or use `None`",
+    ),
+    (
+        "type",
+        "`type` makes a class while the program runs, and every class is known when it compiles",
+        "write the class with `class`; `type(x)` of one value is compared with `==` or read as `type(x).__name__`",
+    ),
+    (
+        "vars",
+        "`vars` gives the fields of an object by name, and they are known when the program compiles",
+        "read each field, or write a dataclass and use `asdict`",
+    ),
+];
+
 impl FnCx<'_, '_> {
+    pub(crate) fn no_member<T>(&mut self, module: &str, name: &str, span: Span) -> Checked<T> {
+        self.unsupported(&format!("`{module}.{name}`"), span)
+    }
+
+    pub(crate) fn changed_slice<T>(&mut self, span: Span) -> Checked<T> {
+        let text = "a slice can be assigned or deleted, and not changed with an operator";
+        self.fail_with(Code::UnsupportedSyntax, span, text, Fix::help("write `xs[a:b] = xs[a:b] + ys`"))
+    }
+
     pub(crate) fn refused_call(&mut self, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
         let what = self.world.special(self.scope.unit, name);
         let what = what.as_deref().unwrap_or(name);
@@ -47,6 +79,28 @@ impl FnCx<'_, '_> {
             "end every path of it with `return self`; for a new object define the method without the `i`, as `__add__`, which `x += y` calls where a class has no `__iadd__`",
         );
         self.fail_with(Code::InvalidReturnType, span, text, fix)
+    }
+
+    pub(crate) fn open_strict(&mut self, span: Span) -> Checked<bool> {
+        let text = "`strict` of `zip` must be written out as `True` or `False`, because the loop is compiled for one of them";
+        let fix = Fix::help("write one loop for each in an `if`, or compare the lengths before the loop");
+        self.fail_with(Code::InvalidArgumentType, span, text, fix)
+    }
+
+    pub(crate) fn maybe_below(
+        &mut self,
+        (class, name): (ClassId, &Name),
+        of: &Type,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let own = self.world.classes[class].name.clone();
+        let text = format!(
+            "`{own}.{name}` is compiled for a {own} alone, and this {of} may be an object of a subclass"
+        );
+        let fix = Fix::help(format!(
+            "call `{name}` on the object, which runs the method of its own class, or move what every class shares into a function"
+        ));
+        self.fail_with(Code::InvalidCall, span, text, fix)
     }
 
     pub(crate) fn no_such_place(&mut self, all: &[Type], span: Span) -> Checked<ExprId> {
@@ -88,6 +142,13 @@ impl FnCx<'_, '_> {
                 "write the character itself, as `\\U0001f600`, or the replacement character `\\ufffd`",
             );
             return self.fail_with(Code::InvalidSyntax, span, text, fix);
+        }
+        if let Ast::Ellipsis = self.exprs[id].kind {
+            let text = "a body of `...` gives no value, and this function has a result";
+            let fix = Fix::help(
+                "write `@abstractmethod` above it, in a class that extends `ABC`, or write its body",
+            );
+            return self.fail_with(Code::InvalidReturnType, span, text, fix);
         }
         self.unsupported("this expression", span)
     }

@@ -37,7 +37,7 @@ fn blocks_changed(stmt: &mut Stmt) -> Vec<&mut Vec<Stmt>> {
 impl Reader<'_> {
     pub(crate) fn updates(&mut self, made: &mut Function) {
         let own = made.params.first().map(|param| param.name.clone());
-        let (Some(own), Some(result)) = (own, made.result) else { return };
+        let Some(own) = own else { return };
         let mut body = made.body.clone();
         if !UPDATES.contains(&&*made.name)
             || !self.ends_with(&body, &own)
@@ -45,9 +45,11 @@ impl Reader<'_> {
         {
             return;
         }
-        let span = self.exprs[result].span;
         made.body = body;
-        made.result = Some(self.exprs.add(ExprKind::Literal(Literal::None), span));
+        if let Some(result) = made.result {
+            let span = self.exprs[result].span;
+            made.result = Some(self.exprs.add(ExprKind::Literal(Literal::None), span));
+        }
     }
 
     fn ends_with(&self, body: &[Stmt], own: &Name) -> bool {

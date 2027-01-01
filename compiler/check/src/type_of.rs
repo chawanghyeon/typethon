@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Span, large};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Name};
 use types::{ClassId, ExprId, ExprKind, Type};
 
@@ -230,8 +230,9 @@ impl FnCx<'_, '_> {
     pub(crate) fn type_number(&mut self, made: ExprId, span: Span) -> Checked<ExprId> {
         let of = self.of(made);
         let Some(class) = of.class() else {
-            let text = format!("typethon does not compare the type of {of} with another one");
-            return self.fail(Code::UnsupportedSyntax, span, text);
+            let text = format!("the type of this value is always {of}, so the comparison has one answer");
+            let fix = Fix::help("leave the comparison out");
+            return self.fail_with(Code::UnsupportedSyntax, span, text, fix);
         };
         if self.exact_class(made).is_some() {
             return Ok(self.literal_int(i64::from(class.0), span));

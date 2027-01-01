@@ -77,9 +77,11 @@ impl<'a> FnCx<'_, 'a> {
             return Ok(done);
         }
         self.unpacks = self.awaited_parts(targets, value);
+        let before = self.world.errors.len();
         let made = self.made_for(targets, (value, wanted.as_ref()));
         if made.is_err() {
             self.told_by_side(targets, value);
+            self.renamed_items(targets, value, before);
         }
         let made = self.given_value(targets, value, made?)?;
         if let [target] = targets {
@@ -454,6 +456,9 @@ impl<'a> FnCx<'_, 'a> {
         span: Span,
     ) -> Checked<Vec<StmtKind>> {
         if let AstKind::Subscript(of, at) = self.exprs[to].kind {
+            if let AstKind::Slice(_) = self.exprs[at].kind {
+                return self.changed_slice(self.exprs[to].span);
+            }
             return self.item_changed((of, at), op, by, span);
         }
         if let Some(out) = self.property_changed((to, op, by), span)? {

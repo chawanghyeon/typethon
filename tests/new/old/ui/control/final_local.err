@@ -1,7 +1,8 @@
-error[invalid-type-form]: typethon does not have the type `Final` yet
+error[invalid-type-form]: `Final` marks a constant of the module or of a class, and not a variable or a field
  --> final_local.py:5:8
   |
 5 |     n: Final = 3
   |        ^^^^^
+  = help: leave it out, or write its type
 
 1 error

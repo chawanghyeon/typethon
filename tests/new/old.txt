@@ -1313,7 +1313,6 @@ ui/functions/nonlocal_after_use.py
 ui/functions/object_annotation.py
 ui/functions/optional_handed_on_in_display.py
 ui/functions/param_body_uses_disagree.py
-ui/functions/param_calls_disagree.py
 ui/functions/param_needs_annotation.py
 ui/functions/param_never_called.py
 ui/functions/param_passed_none.py
@@ -1386,7 +1385,6 @@ ui/optionals/comprehension_item_none.py
 ui/optionals/conditional_branch_none.py
 ui/optionals/dict_value_none.py
 ui/optionals/exchanged_name_forgotten_by_a_call.py
-ui/optionals/field_narrowing_ended_by_assignment.py
 ui/optionals/field_narrowing_ended_by_borrow.py
 ui/optionals/field_narrowing_ended_by_inout_call.py
 ui/optionals/field_narrowing_ended_by_new_object.py

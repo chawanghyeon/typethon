@@ -328,6 +328,9 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn is_none_here<T>(&mut self, held: ExprId, span: Span) -> Checked<T> {
+        if self.is_none_field(held) {
+            return self.always_none(held, "use it", span);
+        }
         let of = self.maybe_none(held).unwrap_or(Type::None);
         let fix = self.not_none(held, &of);
         self.fail_with(Code::OptionalValue, span, format!("this value is {of}"), fix)
@@ -341,8 +344,22 @@ impl FnCx<'_, '_> {
         self.world.not_none_before(at, self.world.classes.is_shared(&rest)).unwrap_or_else(help)
     }
 
+    fn is_none_field(&self, of: ExprId) -> bool {
+        self.of(of) == Type::None && self.spot(of).is_some_and(|spot| !spot.fields.is_empty())
+    }
+
+    fn always_none<T>(&mut self, of: ExprId, what: &str, span: Span) -> Checked<T> {
+        let shown = self.world.input.sources.text(self.tree[of].span).to_owned();
+        let text = format!("`{shown}` is always None here, so typethon cannot {what}");
+        let fix = Fix::help(format!("give `{shown}` a value first, or read it before it becomes None"));
+        self.fail_with(Code::OptionalValue, span, text, fix)
+    }
+
     pub(crate) fn may_be_none<T>(&mut self, what: &str, of: ExprId, span: Span) -> Checked<T> {
         let shown = self.world.input.sources.text(self.tree[of].span).to_owned();
+        if self.is_none_field(of) {
+            return self.always_none(of, what, span);
+        }
         let text = format!("`{shown}` may be None, so typethon cannot {what}");
         let fix = self.not_none(of, &self.of(of));
         self.fail_with(Code::OptionalValue, span, text, fix)

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
-use types::syntax::{self as ast, ExprId, ExprKind, Name, Stmt, StmtKind};
+use types::syntax::{self as ast, ExprId, ExprKind, Many, Name, Stmt, StmtKind};
 use types::{LocalId, Mode, Type};
 
 use crate::Checked;
@@ -42,7 +42,30 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn named_by_type(&self, target: Span, got: &Type) -> Fix {
-        let found = self.world.rebound(target, &self.word_of(got));
+        self.named_by(target, &self.word_of(got))
+    }
+
+    pub(crate) fn renamed_items(&mut self, targets: &[ExprId], value: ExprId, before: usize) {
+        let word = match &self.exprs[value].kind {
+            ExprKind::Many { how: Many::List, .. } => "list",
+            ExprKind::Many { how: Many::Set, .. } => "set",
+            ExprKind::Many { how: Many::Dict, .. } => "dict",
+            _ => return,
+        };
+        let [target] = targets else { return };
+        let is_known = self.exprs[*target].name().is_some_and(|name| self.names.contains_key(name));
+        let fix = self.named_by(self.exprs[*target].span, word);
+        let (from, to) = (self.exprs[value].span.start, self.exprs[value].span.end);
+        for error in self.world.errors[before..].iter_mut().filter(|_| is_known) {
+            let is_item = error.code == Code::MismatchedTypes && (from..to).contains(&error.span.start);
+            if is_item && error.fix.is_none() {
+                error.fix = Some(fix.clone());
+            }
+        }
+    }
+
+    fn named_by(&self, target: Span, word: &str) -> Fix {
+        let found = self.world.rebound(target, word);
         found.map_or_else(
             || Fix::help(format!("{KEEPS_TYPE}; give the new value a name of its own")),
             |made| Fix::safe(format!("{KEEPS_TYPE}; name the new value `{}`", made.name), made.edits),

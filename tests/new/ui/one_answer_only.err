@@ -1,0 +1,71 @@
+error[readonly-parameter]: this keeps `first`, which the caller only lends
+  --> one_answer_only.py:11:35
+   |
+11 |         self.first: Node | None = first
+   |                                   ^^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[missing-annotation]: function `Tally.__iadd__` needs a return annotation
+  --> one_answer_only.py:28:5
+   |
+28 |     def __iadd__(self: inout["Tally"], k: int):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> Tally` (safe fix)
+
+error[optional-value]: `h.first` is always None here, so typethon cannot use it
+  --> one_answer_only.py:35:11
+   |
+35 |     print(h.first.label)
+   |           ^^^^^^^^^^^^^
+   = help: give `h.first` a value first, or read it before it becomes None
+
+error[invalid-argument-type]: `strict` of `zip` must be written out as `True` or `False`, because the loop is compiled for one of them
+  --> one_answer_only.py:39:17
+   |
+39 |     for a, b in zip([1], [2], strict=strict):
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write one loop for each in an `if`, or compare the lengths before the loop
+
+error[invalid-call]: `Shape.area` is compiled for a Shape alone, and this Shape may be an object of a subclass
+  --> one_answer_only.py:44:12
+   |
+44 |     return Shape.area(s)
+   |            ^^^^^^^^^^^^^
+   = help: call `area` on the object, which runs the method of its own class, or move what every class shares into a function
+
+error[invalid-assignment]: cannot assign list[str] to `line` of type str
+  --> one_answer_only.py:48:12
+   |
+48 |     line = line.split(" ")
+   |            ^^^^^^^^^^^^^^^
+   = help: a variable keeps one type; name the new value `line_list` (safe fix)
+
+error[unsupported-syntax]: the type of this value is always int, so the comparison has one answer
+  --> one_answer_only.py:54:12
+   |
+54 |     return type(a) == type(b)
+   |            ^^^^^^^^^^^^^^^^^^
+   = help: leave the comparison out
+
+error[missing-annotation]: parameter `seen` needs a type annotation
+  --> one_answer_only.py:57:10
+   |
+57 | def note(seen, name: str) -> None:
+   |          ^^^^
+   = help: its calls pass an empty set: write what it holds, as `seen: set[...]`
+
+error[missing-annotation]: parameter `x` needs a type annotation
+  --> one_answer_only.py:61:12
+   |
+61 | def double(x):
+   |            ^
+   = help: its calls pass int and str, and `x + x` needs one type: write a function for each
+
+error[missing-annotation]: cannot infer the type of `seen`; add to it or annotate it like `set[int]`
+  --> one_answer_only.py:71:5
+   |
+71 |     seen = set()
+   |     ^^^^
+   = help: write `seen: set[...] = ...`
+
+10 errors

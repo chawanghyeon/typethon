@@ -1,5 +1,5 @@
 use types::Type;
-use types::syntax::diagnostics::{Edit, Fix};
+use types::syntax::diagnostics::{Edit, Fix, large};
 use types::syntax::{ExprId, ExprKind, Exprs, Literal, Passing, Stmt, StmtKind, Unary};
 
 use crate::flow::{each_expr, each_stmt};
@@ -18,6 +18,9 @@ pub(crate) fn for_param(world: &World, at: usize, index: usize) -> Fix {
             .map_or(String::new(), |u| format!("; the body uses it in `{u}`"));
         return Fix::help(format!("write its type after the name, as `{}: TYPE{none}`{used}", param.name));
     };
+    if let Some(help) = unsettled(world, at, index, &param.name) {
+        return Fix::help(help);
+    }
     let text = format!(": {shown}");
     let mut edits = vec![Edit { span: param.span.at_end(), text: text.clone() }];
     let exprs = &world.units[world.funcs[at].scope.unit].module.exprs;
@@ -26,6 +29,37 @@ pub(crate) fn for_param(world: &World, at: usize, index: usize) -> Fix {
         edits[0].text.push_str(" = ");
     }
     Fix::safe(format!("write the type its calls pass: `{text}`"), edits)
+}
+
+fn unsettled(world: &World, at: usize, index: usize, name: &str) -> Option<String> {
+    let kinds = &world.funcs[at].passed[index];
+    let is_empty = |kind: &&Type| {
+        let args = kind.class().map(|class| &world.infos[large(class.0)].args);
+        args.is_some_and(|args| args.iter().any(Type::is_unknown)) || world.holds_nothing(kind)
+    };
+    if let Some(kind) = kinds.iter().find(is_empty) {
+        let shown = kind.to_string();
+        let kind = shown.split('[').next().unwrap_or(&shown);
+        return Some(format!(
+            "its calls pass an empty {kind}: write what it holds, as `{name}: {kind}[...]`"
+        ));
+    }
+    let members: Vec<&Type> = kinds.iter().flat_map(Type::members).collect();
+    let one = members.iter().find(|one| !matches!(one, Type::None | Type::Int | Type::Float | Type::Bool))?;
+    let other = members.iter().find(|other| *other != one && ***other != Type::None)?;
+    let func = &world.funcs[at];
+    let exprs = &world.units[func.scope.unit].module.exprs;
+    let is_it = |id: ExprId| exprs[id].name().is_some_and(|of| **of == *name);
+    let mut found = None;
+    each_expr(exprs, func.body, &mut |id| {
+        if let ExprKind::Binary(_, left, right) = exprs[id].kind
+            && (is_it(left) || is_it(right))
+        {
+            found = found.or(Some(id));
+        }
+    });
+    let used = world.text(func.scope.unit, found?);
+    Some(format!("its calls pass {other} and {one}, and `{used}` needs one type: write a function for each"))
 }
 
 pub(crate) fn passed(world: &World, at: usize, index: usize) -> Option<String> {

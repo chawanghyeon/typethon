@@ -5,10 +5,11 @@ error[invalid-argument-type]: this value is always V, so the test has one answer
   |                       ^^^^^
   = help: leave out `isinstance(other, V)`, which is always True (safe fix)
 
-error[unresolved-reference]: typethon does not have the builtin `NotImplemented` here
+error[unresolved-reference]: `NotImplemented` asks Python to try the other operand, and typethon picks the method by the written types
  --> unreachable_not_implemented.py:8:16
   |
 8 |         return NotImplemented
   |                ^^^^^^^^^^^^^^
+  = help: give the parameter the type the method takes; a call with another type is refused when it compiles
 
 2 errors

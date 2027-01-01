@@ -92,10 +92,6 @@ impl FnCx<'_, '_> {
         if self.is_variable(name) { None } else { self.world.module_unit(self.scope.unit, name) }
     }
 
-    pub(crate) fn no_member<T>(&mut self, module: &str, name: &str, span: Span) -> Checked<T> {
-        self.unsupported(&format!("`{module}.{name}`"), span)
-    }
-
     fn not_called(&mut self, call: &ast::Call, span: Span) -> Checked<ExprId> {
         if let Some(class) = self.class_written(call.callee) {
             return self.construct_class(class, (call, Vec::new()), span);
@@ -423,7 +419,7 @@ impl FnCx<'_, '_> {
             return self.sent_to(own, name, &call, span);
         }
         let Some(known) = known.filter(|_| !is_open) else {
-            return self.unsupported(&format!("`{name}` of a class called on a {of}"), span);
+            return self.maybe_below((class, name), &of, span);
         };
         let call = ast::Call { callee: call.callee, args: rest.to_vec(), keywords: call.keywords.clone() };
         let (func, made) = self.method_for(known, at, &call, span)?;

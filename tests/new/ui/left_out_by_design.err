@@ -1,0 +1,50 @@
+error[unresolved-reference]: an `object()` has no type that tells it from another value
+ --> left_out_by_design.py:3:11
+  |
+3 | MISSING = object()
+  |           ^^^^^^
+  = help: write a class for the mark, as `class Missing:`, or use `None`
+
+error[invalid-return-type]: a body of `...` gives no value, and this function has a result
+ --> left_out_by_design.py:7:30
+  |
+7 |     def area(self) -> float: ...
+  |                              ^^^
+  = help: write `@abstractmethod` above it, in a class that extends `ABC`, or write its body
+
+error[unresolved-reference]: `NotImplemented` asks Python to try the other operand, and typethon picks the method by the written types
+  --> left_out_by_design.py:15:16
+   |
+15 |         return NotImplemented
+   |                ^^^^^^^^^^^^^^
+   = help: give the parameter the type the method takes; a call with another type is refused when it compiles
+
+error[invalid-type-form]: `Final` marks a constant of the module or of a class, and not a variable or a field
+  --> left_out_by_design.py:19:8
+   |
+19 |     n: Final = 3
+   |        ^^^^^
+   = help: leave it out, or write its type
+
+error[unsupported-syntax]: a slice can be assigned or deleted, and not changed with an operator
+  --> left_out_by_design.py:21:5
+   |
+21 |     xs[1:] += [4]
+   |     ^^^^^^
+   = help: write `xs[a:b] = xs[a:b] + ys`
+
+error[unresolved-reference]: `vars` gives the fields of an object by name, and they are known when the program compiles
+  --> left_out_by_design.py:22:18
+   |
+22 |     print(n, xs, vars(V(1)), type("A", (), {}))
+   |                  ^^^^
+   = help: read each field, or write a dataclass and use `asdict`
+
+error[unresolved-reference]: `type` makes a class while the program runs, and every class is known when it compiles
+  --> left_out_by_design.py:22:30
+   |
+22 |     print(n, xs, vars(V(1)), type("A", (), {}))
+   |                              ^^^^
+   = help: write the class with `class`; `type(x)` of one value is compared with `==` or read as `type(x).__name__`
+
+7 errors

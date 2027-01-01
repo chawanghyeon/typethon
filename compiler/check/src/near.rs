@@ -184,6 +184,9 @@ impl FnCx<'_, '_> {
                 format!("`{name}(...)` is looped over, or kept in a variable of its own, and nowhere else");
             return (text, Some(Fix::help("make a list of its items first: `list(...)`")));
         }
+        if let Some((_, text, help)) = crate::refusals::LEFT_OUT.iter().find(|(word, ..)| *word == &**name) {
+            return ((*text).to_owned(), Some(Fix::help(*help)));
+        }
         if ABSENT.contains(&&**name) {
             return (format!("typethon does not have the builtin `{name}` here"), None);
         }

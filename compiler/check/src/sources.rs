@@ -263,7 +263,7 @@ impl FnCx<'_, '_> {
             [] => false,
             [word] if word.name.as_deref() == Some("strict") => match self.exprs[word.value].kind {
                 Ast::Literal(Literal::Bool(strict)) => strict,
-                _ => return self.unsupported("a `strict` that is worked out", span),
+                _ => return self.open_strict(span),
             },
             _ => return self.fail(Code::InvalidArguments, span, "`zip` takes no keyword but `strict`"),
         })

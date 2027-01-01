@@ -1,0 +1,8 @@
+error[optional-value]: `h.first` is always None here, so typethon cannot use it
+  --> field_narrowing_ended_by_assignment.py:24:15
+   |
+24 |         print(h.first.label)
+   |               ^^^^^^^^^^^^^
+   = help: give `h.first` a value first, or read it before it becomes None
+
+1 error

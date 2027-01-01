@@ -380,6 +380,8 @@ pub(crate) fn missing(world: &mut World) {
             }
         }
         let shown = if open { world.shown_result(id) } else { asked_result(world, at) };
+        let own = world.func(id).scope.own.clone().filter(|_| crate::method_rules::is_update(&decl.name));
+        let shown = own.or(shown);
         if let (None, Some(result)) = (decl.result, shown) {
             let span = world.func(id).span;
             let home = world.func(id).home.map(|home| format!("{}.", world.class_decls[home].decl.name));

@@ -1,0 +1,8 @@
+error[missing-annotation]: parameter `x` needs a type annotation
+ --> param_calls_disagree.py:1:12
+  |
+1 | def double(x):
+  |            ^
+  = help: its calls pass int and str, and `x + x` needs one type: write a function for each
+
+1 error
