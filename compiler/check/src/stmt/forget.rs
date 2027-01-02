@@ -6,7 +6,7 @@ use crate::context::FnCx;
 use declare::kind::narrow::{Narrowed, Spot, Start};
 
 impl FnCx<'_, '_> {
-    fn everywhere(&mut self, forget: impl Fn(&mut Self)) {
+    pub(super) fn everywhere(&mut self, forget: impl Fn(&mut Self)) {
         forget(self);
         for at in 0..self.guards.len() {
             std::mem::swap(&mut self.narrowed, &mut self.guards[at]);
@@ -42,6 +42,7 @@ impl FnCx<'_, '_> {
             let mut kept = before;
             cx.world.keeps_known(&mut kept, func);
             cx.narrowed.extend(kept);
+            cx.forget_steady_here();
         });
     }
 
@@ -122,6 +123,7 @@ impl FnCx<'_, '_> {
                 self.narrowed.insert(spot, whole.without(|one| *one == Type::None));
             }
         }
+        self.forget_steady_here();
     }
 
     fn is_one_of_some(&self, spot: &Spot) -> bool {
@@ -134,6 +136,7 @@ impl FnCx<'_, '_> {
     }
 
     fn may_change_here(&mut self) {
+        self.forget_steady_here();
         let values = &self.world.values;
         let units = &self.world.units;
         self.narrowed.retain(|known, _| match known.start {

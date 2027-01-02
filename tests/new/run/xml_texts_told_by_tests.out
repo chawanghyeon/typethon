@@ -1,0 +1,11 @@
+['ONE', 'nothing', 'THREE'] ['one| tail', 'no text', 'three']
+['one', 'three']
+[3, 5]
+one gone
+start
+None <list><a /> tail<b /><c x="1" /></list>
+b'<list><a /> tail<b k="a &amp; &lt;b&gt;" />after<c x="1" /></list>' b'<list><a /> tail<b /><c x="1" /></list>'
+ other None
+3 "it's &lt;" <&
+2714 301 end
+mismatched tag: line 1, column 8 7 (1, 8)

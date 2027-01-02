@@ -1,0 +1,108 @@
+<a>
+<c  b="x" d="&w;"/></a> -> undefined entity: line 2, column 0 11
+<a>
+ x&w;</a> -> undefined entity: line 2, column 2 11
+<!DOCTYPE a [<!ENTITY u SYSTEM "x"><!NOTATION n SYSTEM "y"><!ENTITY v SYSTEM "x" NDATA n>] -> undefined entity: line 2, column 0 11
+<!DOCTYPE a [<!ENTITY u SYSTEM "x"><!NOTATION n SYSTEM "y"><!ENTITY v SYSTEM "x" NDATA n>] -> undefined entity: line 2, column 2 11
+<!DOCTYPE a><a>
+<c  b="x" d="&w;"/></a> -> undefined entity: line 2, column 0 11
+<!DOCTYPE a><a>
+ x&w;</a> -> undefined entity: line 2, column 2 11
+<?xml version="1.0" standalone="yes"?><a>
+<c  b="x" d="&w;"/></a> -> undefined entity: line 2, column 0 11
+<?xml version="1.0" standalone="yes"?><a>
+ x&w;</a> -> undefined entity: line 2, column 2 11
+<a>
+<c b="x" d="" /></a>
+<!DOCTYPE a SYSTEM "e"><a>
+ x&w;</a> -> undefined entity &w;: line 2, column 2 11
+<a>
+<c  b="x" d="&u;"/></a> -> undefined entity: line 2, column 0 11
+<a>
+ x&u;</a> -> undefined entity: line 2, column 2 11
+<!DOCTYPE a [<!ENTITY u SYSTEM "x"><!NOTATION n SYSTEM "y"><!ENTITY v SYSTEM "x" NDATA n>] -> reference to external entity in attribute: line 2, column 13 16
+<!DOCTYPE a [<!ENTITY u SYSTEM "x"><!NOTATION n SYSTEM "y"><!ENTITY v SYSTEM "x" NDATA n>] -> undefined entity &u;: line 2, column 2 11
+<!DOCTYPE a><a>
+<c  b="x" d="&u;"/></a> -> undefined entity: line 2, column 0 11
+<!DOCTYPE a><a>
+ x&u;</a> -> undefined entity: line 2, column 2 11
+<?xml version="1.0" standalone="yes"?><a>
+<c  b="x" d="&u;"/></a> -> undefined entity: line 2, column 0 11
+<?xml version="1.0" standalone="yes"?><a>
+ x&u;</a> -> undefined entity: line 2, column 2 11
+<a>
+<c b="x" d="" /></a>
+<!DOCTYPE a SYSTEM "e"><a>
+ x&u;</a> -> undefined entity &u;: line 2, column 2 11
+<a>
+<c  b="x" d="&v;"/></a> -> undefined entity: line 2, column 0 11
+<a>
+ x&v;</a> -> undefined entity: line 2, column 2 11
+<!DOCTYPE a [<!ENTITY u SYSTEM "x"><!NOTATION n SYSTEM "y"><!ENTITY v SYSTEM "x" NDATA n>] -> reference to binary entity: line 2, column 13 15
+<!DOCTYPE a [<!ENTITY u SYSTEM "x"><!NOTATION n SYSTEM "y"><!ENTITY v SYSTEM "x" NDATA n>] -> reference to binary entity: line 2, column 2 15
+<!DOCTYPE a><a>
+<c  b="x" d="&v;"/></a> -> undefined entity: line 2, column 0 11
+<!DOCTYPE a><a>
+ x&v;</a> -> undefined entity: line 2, column 2 11
+<?xml version="1.0" standalone="yes"?><a>
+<c  b="x" d="&v;"/></a> -> undefined entity: line 2, column 0 11
+<?xml version="1.0" standalone="yes"?><a>
+ x&v;</a> -> undefined entity: line 2, column 2 11
+<a>
+<c b="x" d="" /></a>
+<!DOCTYPE a SYSTEM "e"><a>
+ x&v;</a> -> undefined entity &v;: line 2, column 2 11
+<a>
+<c  b="x" d="&#1;"/></a> -> reference to invalid character number: line 2, column 13 14
+<a>
+ x&#1;</a> -> reference to invalid character number: line 2, column 2 14
+<!DOCTYPE a [<!ENTITY u SYSTEM "x"><!NOTATION n SYSTEM "y"><!ENTITY v SYSTEM "x" NDATA n>] -> reference to invalid character number: line 2, column 13 14
+<!DOCTYPE a [<!ENTITY u SYSTEM "x"><!NOTATION n SYSTEM "y"><!ENTITY v SYSTEM "x" NDATA n>] -> reference to invalid character number: line 2, column 2 14
+<!DOCTYPE a><a>
+<c  b="x" d="&#1;"/></a> -> reference to invalid character number: line 2, column 13 14
+<!DOCTYPE a><a>
+ x&#1;</a> -> reference to invalid character number: line 2, column 2 14
+<?xml version="1.0" standalone="yes"?><a>
+<c  b="x" d="&#1;"/></a> -> reference to invalid character number: line 2, column 13 14
+<?xml version="1.0" standalone="yes"?><a>
+ x&#1;</a> -> reference to invalid character number: line 2, column 2 14
+<!DOCTYPE a SYSTEM "e"><a>
+<c  b="x" d="&#1;"/></a> -> reference to invalid character number: line 2, column 13 14
+<!DOCTYPE a SYSTEM "e"><a>
+ x&#1;</a> -> reference to invalid character number: line 2, column 2 14
+<a>
+<c  b="x" d="&#xFFFFFFFFFFFFF;"/></a> -> reference to invalid character number: line 2, column 13 14
+<a>
+ x&#xFFFFFFFFFFFFF;</a> -> reference to invalid character number: line 2, column 2 14
+<!DOCTYPE a [<!ENTITY u SYSTEM "x"><!NOTATION n SYSTEM "y"><!ENTITY v SYSTEM "x" NDATA n>] -> reference to invalid character number: line 2, column 13 14
+<!DOCTYPE a [<!ENTITY u SYSTEM "x"><!NOTATION n SYSTEM "y"><!ENTITY v SYSTEM "x" NDATA n>] -> reference to invalid character number: line 2, column 2 14
+<!DOCTYPE a><a>
+<c  b="x" d="&#xFFFFFFFFFFFFF;"/></a> -> reference to invalid character number: line 2, column 13 14
+<!DOCTYPE a><a>
+ x&#xFFFFFFFFFFFFF;</a> -> reference to invalid character number: line 2, column 2 14
+<?xml version="1.0" standalone="yes"?><a>
+<c  b="x" d="&#xFFFFFFFFFFFFF;"/></a> -> reference to invalid character number: line 2, column 13 14
+<?xml version="1.0" standalone="yes"?><a>
+ x&#xFFFFFFFFFFFFF;</a> -> reference to invalid character number: line 2, column 2 14
+<!DOCTYPE a SYSTEM "e"><a>
+<c  b="x" d="&#xFFFFFFFFFFFFF;"/></a> -> reference to invalid character number: line 2, column 13 14
+<!DOCTYPE a SYSTEM "e"><a>
+ x&#xFFFFFFFFFFFFF;</a> -> reference to invalid character number: line 2, column 2 14
+<a>
+<c  b="x" d="&#0;"/></a> -> reference to invalid character number: line 2, column 13 14
+<a>
+ x&#0;</a> -> reference to invalid character number: line 2, column 2 14
+<!DOCTYPE a [<!ENTITY u SYSTEM "x"><!NOTATION n SYSTEM "y"><!ENTITY v SYSTEM "x" NDATA n>] -> reference to invalid character number: line 2, column 13 14
+<!DOCTYPE a [<!ENTITY u SYSTEM "x"><!NOTATION n SYSTEM "y"><!ENTITY v SYSTEM "x" NDATA n>] -> reference to invalid character number: line 2, column 2 14
+<!DOCTYPE a><a>
+<c  b="x" d="&#0;"/></a> -> reference to invalid character number: line 2, column 13 14
+<!DOCTYPE a><a>
+ x&#0;</a> -> reference to invalid character number: line 2, column 2 14
+<?xml version="1.0" standalone="yes"?><a>
+<c  b="x" d="&#0;"/></a> -> reference to invalid character number: line 2, column 13 14
+<?xml version="1.0" standalone="yes"?><a>
+ x&#0;</a> -> reference to invalid character number: line 2, column 2 14
+<!DOCTYPE a SYSTEM "e"><a>
+<c  b="x" d="&#0;"/></a> -> reference to invalid character number: line 2, column 13 14
+<!DOCTYPE a SYSTEM "e"><a>
+ x&#0;</a> -> reference to invalid character number: line 2, column 2 14

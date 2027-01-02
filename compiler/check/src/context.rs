@@ -415,10 +415,11 @@ impl<'w, 'a> FnCx<'w, 'a> {
     }
 
     pub(crate) fn add(&mut self, kind: ExprKind, of: Type, span: Span) -> ExprId {
-        if let ExprKind::Call(func, args) | ExprKind::Virtual(func, args) = &kind
-            && self.runs_program(*func, args)
-        {
-            self.values_may_change();
+        if let ExprKind::Call(func, args) | ExprKind::Virtual(func, args) = &kind {
+            if self.runs_program(*func, args) {
+                self.values_may_change();
+            }
+            self.forget_steady_of(*func, args);
         }
         match &of {
             Type::Lent(inner) | Type::To(inner) => {

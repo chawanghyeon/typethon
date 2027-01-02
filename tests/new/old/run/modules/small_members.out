@@ -1,0 +1,11 @@
+class_ kind 35
+https://example.org/me/tool none
+invalid group reference 3 at position 26
+True
+bytearray(b'\xff\xff\x07\x00\x02\x01\x00\x00\xff')
+pack_into requires a buffer of at least 11 bytes for packing 4 bytes at offset 7 (actual buffer size is 9)
+no space to pack 4 bytes at offset -2
+offset -20 out of range for 9-byte buffer
+<feed><title lang="en">news</title></feed>
+30
+Invalid log level: loud

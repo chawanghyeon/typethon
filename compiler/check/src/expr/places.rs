@@ -341,7 +341,8 @@ impl FnCx<'_, '_> {
             return Ok(None);
         };
         if self.world.is_property(class, name) {
-            return self.send(func, of, Vec::new(), span).map(Some);
+            let read = self.send(func, of, Vec::new(), span)?;
+            return self.steady_read(read, span).map(Some);
         }
         if !self.world.func(func).scope.in_program() && self.scope.in_program() {
             return self.method_read(of, name, span);

@@ -19,6 +19,7 @@ pub(crate) mod paired;
 pub(crate) mod running;
 pub(crate) mod sources;
 pub(crate) mod started;
+pub(crate) mod steady;
 pub(crate) mod stmts;
 pub(crate) mod stopped;
 pub(crate) mod stores;

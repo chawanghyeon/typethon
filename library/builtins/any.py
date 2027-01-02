@@ -877,6 +877,10 @@ def copies_deep(by: int) -> None:
     DEEP_COPIES += by
 
 
+def is_copied_deep() -> bool:
+    return DEEP_COPIES > 0
+
+
 def any_apart(x: Any) -> Any:
     copies_deep(1)
     made = raw_copy(x)

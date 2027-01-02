@@ -194,6 +194,7 @@ difference is listed; no other expected output changes. The output of CPython is
 | `urllib.parse` | written in typethon after the newest CPython, where an empty query or host that is written stays apart from one that is missing; addresses given as `bytes` are refused with the `decode` to write; the value a field of `urlencode` holds is taken apart by its type |
 | `mimetypes` | the tables of CPython; the module's own tables, as `types_map`, are asked through its functions, and a `MimeTypes` holds tables of its own |
 | `platform`, `getpass`, `inspect`, `webbrowser` | `platform` asks the system and names CPython as the implementation; `inspect` has `cleandoc` alone, as the types of a program are known when it is compiled; `webbrowser` starts the commands of `BROWSER` or the one of the system |
+| `xml.etree.ElementTree`, `xml.sax.saxutils` | the parser is written in typethon after expat, with its errors and positions; an `Element` is shared as CPython shares it, and `copy.deepcopy` makes another tree; `attrib` is a view of the element, not a `dict`; after `if item.text is not None` the text is a `str` until something may change it |
 | `zoneinfo` | zones are read from `PYTHONTZPATH` or the system, not from the package `tzdata`; `ZoneInfo.from_file`, `no_cache`, `clear_cache` and `reset_tzpath` are missing |
 | all | where versions of CPython differ, as `textwrap` with a width of one letter and `quantiles` of one point, a library does what the newest does |
 

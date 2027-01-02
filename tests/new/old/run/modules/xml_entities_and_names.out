@@ -1,0 +1,63 @@
+<!DOCTYPE a [<!ENTITY n "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -> limit on input amplification factor (from DTD and entities) breached: line 1, column 12543 43
+<!DOCTYPE a [<!ENTITY n "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -> limit on input amplification factor (from DTD and entities) breached: line 2, column 0 43
+<!DOCTYPE a [<!ENTITY n "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -> limit on input amplification factor (from DTD and entities) breached: line 838, column 0 43
+<!DOCTYPE a [<!ENTITY n "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -> <a>
+<b d="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+<r>
+<a b="1" xmlns:xml="u"/></r> -> reserved prefix (xml) must not be undeclared or bound to another namespace name: line 2, column 0 38
+<r>
+<a b="1" xmlns:xmlns="u"/></r> -> reserved prefix (xmlns) must not be declared or undeclared: line 2, column 0 39
+<r>
+<a b="1" xmlns:xmlns=""/></r> -> must not undeclare prefix: line 2, column 0 28
+<r>
+<a b="1" xmlns:xml=""/></r> -> must not undeclare prefix: line 2, column 0 28
+<r>
+<a b="1" xmlns="http://www.w3.org/2000/xmlns/"/></r> -> prefix must not be bound to one of the reserved namespace names: line 2, column 0 40
+<r>
+<a b="1" xmlns="http://www.w3.org/XML/1998/namespace"/></r> -> prefix must not be bound to one of the reserved namespace names: line 2, column 0 40
+<r>
+<a b="1" xmlns:xml="http://www.w3.org/XML/1998/namespace"/></r> -> <r>
+<a b="1" /></r>
+<r>
+<a b="1" xmlns:p="a}b"/></r> -> syntax error: line 2, column 0 2
+<r>
+<a b="1" xmlns:xml="a}b"/></r> -> syntax error: line 2, column 0 2
+<r>
+<a b="1" xmlns:p=""/></r> -> must not undeclare prefix: line 2, column 0 28
+<r>
+<a b="1" xmlns=""/></r> -> <r>
+<a b="1" /></r>
+<r>
+<a b="1" xmlns:p="u" p:x="1"/></r> -> <r xmlns:ns0="u">
+<a b="1" ns0:x="1" /></r>
+<?xml version="1.0" standalone="yes"?><!DOCTYPE a SYSTEM "x.dtd"><a b= -> undefined entity: line 1, column 65 11
+<?xml version="1.0" standalone="yes"?><!DOCTYPE a SYSTEM "x.dtd"><a>&u -> undefined entity: line 1, column 68 11
+<?xml version="1.0" standalone="yes"?><!DOCTYPE a [%p; <!ENTITY b "hi" -> <a>hi</a>
+<?xml version="1.0" standalone="no"?><!DOCTYPE a [%p; <!ENTITY b "hi"> -> undefined entity &b;: line 1, column 75 11
+<!DOCTYPE a [<!ENTITY n "x]]>y">]><a>&n;</a> -> not well-formed (invalid token): line 1, column 37 4
+<!DOCTYPE a [<!ENTITY n "x]]>y">]><a b="&n;"/> -> <a b="x]]&gt;y" />
+<!DOCTYPE a [<!ENTITY n "x]]">]><a>&n;></a> -> <a>x]]&gt;</a>
+<!DOCTYPE a [<!ENTITY n "x&#13;&#10;&#9;	
+y">]><a b="&n;"/> -> <a b="x     y" />
+<!DOCTYPE a [<!ENTITY n "가">]><a b="각	&n; &#10;나&amp;"/> -> <a b="각 가 &#10;나&amp;" />
+<ꀀ/> -> not well-formed (invalid token): line 1, column 1 4
+<𐐀/> -> not well-formed (invalid token): line 1, column 1 4
+<ª/> -> not well-formed (invalid token): line 1, column 1 4
+<ำ/> -> <ำ />
+<나̀/> -> <나̀ />
+<a²/> -> not well-formed (invalid token): line 1, column 2 4
+<̀/> -> not well-formed (invalid token): line 1, column 1 4
+.//b ['b1', 'b2', 'b3', 'b4'] 4
+.//b//c ['c', 'c', 'c', 'c'] 4
+.//c/.. ['b1', 'b2', 'b4'] 3
+.//c/../.. ['a', 'b1', 'd'] 3
+b[1] ['b1'] 1
+.//b[last()] ['b2', 'b3', 'b4'] 3
+* ['b1', 'b3', 'd'] 3
+.//* ['b1', 'c', 'b2', 'c', 'b3', 'd', 'b4', 'c'] 8
+b/b/../.. ['a'] 1
+.//b[@i='2']/c ['c'] 1
+./b ['b1', 'b3'] 2
+['4', '3', '2', '1'] 2
+{'i': '3', 'n': '2'}
+5000 4999

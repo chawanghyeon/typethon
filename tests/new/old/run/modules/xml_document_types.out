@@ -1,0 +1,93 @@
+'1.0' b'<a />'
+'1.1' b'<a />'
+'2.0' XML declaration not well-formed: line 1, column 15
+'1.' XML declaration not well-formed: line 1, column 15
+'1.a' XML declaration not well-formed: line 1, column 15
+'' XML declaration not well-formed: line 1, column 15
+'Z.0' XML declaration not well-formed: line 1, column 15
+'1.00' b'<a />'
+'1 .0' XML declaration not well-formed: line 1, column 16
+'a' XML declaration not well-formed: line 1, column 15
+'-' XML declaration not well-formed: line 1, column 15
+'1.0 ' XML declaration not well-formed: line 1, column 18
+'0' XML declaration not well-formed: line 1, column 15
+'_' XML declaration not well-formed: line 1, column 15
+'é' XML declaration not well-formed: line 1, column 15
+'1:2' XML declaration not well-formed: line 1, column 16
+"'" XML declaration not well-formed: line 1, column 15
+'.' XML declaration not well-formed: line 1, column 15
+'<!DOCTYPE a [<!ENTITY x" "\ufeff>]><a/>' not well-formed (invalid token): line 1, column 23
+'<!DOCTYPE a [<!ENTITY x"y">]><a>&x;</a>' not well-formed (invalid token): line 1, column 23
+'<!DOCTYPE a [<!ENTITY x "y"z>]><a/>' not well-formed (invalid token): line 1, column 27
+'<!DOCTYPE a [<!ENTITY x "y">\x01]><a/>' not well-formed (invalid token): line 1, column 28
+'<!DOCTYPE a [foo]><a/>' not well-formed (invalid token): line 1, column 16
+'<!DOCTYPE a [<!FOO x>]><a/>' syntax error: line 1, column 13
+'<!DOCTYPE a [<!ELEMENT>]><a/>' not well-formed (invalid token): line 1, column 22
+'<!DOCTYPE a [<!ELEMENT a ANY>]><a/>' b'<a />'
+'<!DOCTYPE a [%p;]><a/>' b'<a />'
+'<!DOCTYPE 1a><a/>' syntax error: line 1, column 10
+'<!DOCTYPE a b><a/>' syntax error: line 1, column 12
+'<!DOCTYPE a SYSTEM><a/>' syntax error: line 1, column 18
+'<!DOCTYPE a [<!ENTITY 1 "y">]><a/>' syntax error: line 1, column 22
+'<!DOCTYPE a [<!ENTITY x y>]><a/>' syntax error: line 1, column 24
+'<!DOCTYPE a [<!ELEMENT a (b,c|d)>]><a/>' syntax error: line 1, column 29
+'<!DOCTYPE a [<!ENTITY x "&y">]><a/>' not well-formed (invalid token): line 1, column 25
+'<!DOCTYPE a [<!ENTITY x "&#0;">]><a/>' reference to invalid character number: line 1, column 25
+'<!DOCTYPE a [<!ENTITY x "%y;">]><a/>' illegal parameter entity reference: line 1, column 25
+'<!DOCTYPE a [<!ENTITY x "1"><!ENTITY x "2">]><a>&x;</a>' b'<a>1</a>'
+'<!DOCTYPE a [<?xml v?>]><a/>' XML or text declaration not at start of entity: line 1, column 13
+'<!DOCTYPE a [<!-- a -- b -->]><a/>' not well-formed (invalid token): line 1, column 22
+'<!DOCTYPE a [ <!NOTATION n SYSTEM "x"> ]><a/>' b'<a />'
+'<!DOCTYPE a [ <!NOTATION n> ]><a/>' syntax error: line 1, column 26
+'<!DOCTYPE a [<!ENTITY x SYSTEM "f">]><a>&x;</a>' undefined entity &x;: line 1, column 40
+'<!DOCTYPE a []]><a/>' syntax error: line 1, column 13
+'<!DOCTYPE a [<!ENTITY x "y">] z><a/>' syntax error: line 1, column 30
+'<!DOCTYPE a[]><a/>' b'<a />'
+'<!DOCTYPE a []><!DOCTYPE a []><a/>' syntax error: line 1, column 15
+'<!DOCTYPE><a/>' not well-formed (invalid token): line 1, column 9
+'<!DOCTYPEa><a/>' not well-formed (invalid token): line 1, column 10
+'<!DOCTYPE a [<!ENTITY>]><a/>' not well-formed (invalid token): line 1, column 21
+'<!DOCTYPE a [<!ENTITY x>]><a/>' syntax error: line 1, column 23
+'<!DOCTYPE a PUBLIC "x"><a/>' syntax error: line 1, column 22
+'<!DOCTYPE a PUBLIC "x" "y"><a/>' b'<a />'
+'<!DOCTYPE a PUBLIC "{" "y"><a/>' illegal character(s) in public id: line 1, column 20
+'<!DOCTYPE a [<!ENTITY % p "x">]><a/>' b'<a />'
+'<!DOCTYPE a [<!ENTITY %p "x">]><a/>' not well-formed (invalid token): line 1, column 24
+'<!DOCTYPE a [<!ENTITY x "a\ufffeb">]><a/>' not well-formed (invalid token): line 1, column 26
+'<!DOCTYPE a [<!ENTITY x \'a"b\'>]><a>&x;</a>' b'<a>a"b</a>'
+'<!DOCTYPE a [<!ELEMENT a (b|c)*>]><a/>' b'<a />'
+'<!DOCTYPE a [<!ELEMENT a (b,(c|d)+,e?)>]><a/>' b'<a />'
+'<!DOCTYPE a [<!ELEMENT a (b,(c,d|e)>]><a/>' syntax error: line 1, column 32
+'<!DOCTYPE a [<!ELEMENT a (#PCDATA)>]><a/>' b'<a />'
+'<!DOCTYPE a [<!ELEMENT a (#PCDATA|b)*>]><a/>' b'<a />'
+'<!DOCTYPE a [<!ELEMENT a (#PCDATA|b)>]><a/>' syntax error: line 1, column 35
+'<!DOCTYPE a [<!ENTITY x SYSTEM "f" NDATA n>]><a>&x;</a>' reference to binary entity: line 1, column 48
+'<!DOCTYPE a [<!ENTITY x SYSTEM "f">]><a b="&x;"/>' reference to external entity in attribute: line 1, column 43
+'<!DOCTYPE a [<!ENTITY x SYSTEM "f">]><a>&y;</a>' undefined entity: line 1, column 40
+'<!DOCTYPE a [<!ENTITY x "100% y">]><a/>' not well-formed (invalid token): line 1, column 29
+'<!DOCTYPE a [<!ENTITY x "%a b">]><a/>' not well-formed (invalid token): line 1, column 27
+'<!DOCTYPE a [<!ENTITY x "a%">]><a/>' not well-formed (invalid token): line 1, column 26
+'%p;<a/>' illegal parameter entity reference: line 1, column 0
+'<!FOO x><a/>' syntax error: line 1, column 0
+'<a/><!DOCTYPE a>' junk after document element: line 1, column 4
+'<a/>x y' junk after document element: line 1, column 4
+'<a/>"q"' junk after document element: line 1, column 4
+'<a/>&amp;' not well-formed (invalid token): line 1, column 4
+'<a/><?xml version="1.0"?>' junk after document element: line 1, column 4
+' <?xml version="1.0"?><a/>' XML or text declaration not at start of entity: line 1, column 1
+'<!DOCTYPE a [%p;<!ENTITY x "y">]><a>&x;</a>' undefined entity &x;: line 1, column 36
+'<!DOCTYPE a [<!ENTITY name "v">]><a>&name;</a>' b'<a>v</a>'
+'<!DOCTYPE a [<!ENTITY SYSTEM "v">]><a>&SYSTEM;</a>' b'<a>v</a>'
+'<!DOCTYPE a:b [<!ENTITY c:d "v">]><a/>' syntax error: line 1, column 24
+'<!DOCTYPE a [<!ENTITY' unclosed token: line 1, column 13
+'<!DOCTYPE a [<!ENTITY x' no element found: line 1, column 23
+'<!DOCTYPE a [<!ENTITY x "' unclosed token: line 1, column 24
+'<!DOCTYPE a [<!ENTITY x "a"' no element found: line 1, column 27
+'<!DOCTYPE a [ ]' no element found: line 1, column 15
+'<!DOCTYPE a [ ]]' unclosed token: line 1, column 14
+'<!DOC' unclosed token: line 1, column 0
+'<!DOCTYPE a [<!ENTITY % p "x%y;">]><a/>' illegal parameter entity reference: line 1, column 28
+'<![CDATA[x]]><a/>' syntax error: line 1, column 0
+'<a/>]]>' junk after document element: line 1, column 4
+'<!DOCTYPE a [<!ENTITY amp "x">]><a>&amp;</a>' b'<a>&amp;</a>'
+'<!DOCTYPE a [ ]  ><a/>' b'<a />'

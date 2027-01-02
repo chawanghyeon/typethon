@@ -1,0 +1,5 @@
+a &lt; b &amp; c &gt; d say &quot;hi&quot;
+a < b &amp; c > d "x"
+"plain" 'a "b"' "a &quot;b&quot; 'c'" "x&#10;y&#9;z&#13;"
+"a&#124;b" &amp;
+<a href="?a=1&amp;b=2">1 &lt; 2</a>

@@ -1,0 +1,25 @@
+b'<html:html xmlns:html="http://www.w3.org/1999/xhtml" xmlns:ns1="urn:one" xmlns:ns2="urn:two"><ns1:body ns2:x="a &quot;b&quot; &lt;c&gt;&#10;">1 &lt; 2 &amp; caf&#233;<br /><script>a &lt; b</script></ns1:body></html:html>'
+<html:html xmlns:html="http://www.w3.org/1999/xhtml" xmlns:ns1="urn:one" xmlns:ns2="urn:two"><ns1:body ns2:x="a &quot;b&quot; &lt;c&gt;&#10;">1 &lt; 2 &amp; café<br /><script>a &lt; b</script></ns1:body></html:html>
+b'<html:html xmlns:html="http://www.w3.org/1999/xhtml" xmlns:ns1="urn:one" xmlns:ns2="urn:two"><ns1:body ns2:x="a &quot;b&quot; &lt;c&gt;&#10;">1 &lt; 2 &amp; caf\xc3\xa9<br /><script>a &lt; b</script></ns1:body></html:html>'
+b'<?xml version=\'1.0\' encoding=\'latin-1\'?>\n<html:html xmlns:html="http://www.w3.org/1999/xhtml" xmlns:ns1="urn:one" xmlns:ns2="urn:two"><ns1:body ns2:x="a &quot;b&quot; &lt;c&gt;&#10;">1 &lt; 2 &amp; caf\xe9<br></br><script>a &lt; b</script></ns1:body></html:html>'
+<html:html xmlns:html="http://www.w3.org/1999/xhtml" xmlns:ns1="urn:one" xmlns:ns2="urn:two"><ns1:body ns2:x="a &quot;b&quot; <c&gt;
+">1 &lt; 2 &amp; café<br><script>a < b</script></ns1:body></html:html>
+1 < 2 & caféa < b
+b'<?xml version=\'1.0\' encoding=\'utf-8\'?>\n<html:html xmlns:html="http://www.w3.org/1999/xhtml" xmlns:ns1="urn:one" xmlns:ns2="urn:two"><ns1:body ns2:x="a &quot;b&quot; &lt;c&gt;&#10;">1 &lt; 2 &amp; caf\xc3\xa9<br /><script>a &lt; b</script></ns1:body></html:html>'
+<html:html xmlns:html="http://www.w3.org/1999/xhtml" xmlns:ns2="urn:two" xmlns:one="urn:one"><one:body ns2:x="a &quot;b&quot; &lt;c&gt;&#10;">1 &lt; 2 &amp; café<br /><script>a &lt; b</script></one:body></html:html>
+<html:html xmlns:html="http://www.w3.org/1999/xhtml" xmlns:ns2="urn:two" xmlns:one="urn:one">
+  <one:body ns2:x="a &quot;b&quot; &lt;c&gt;&#10;">1 &lt; 2 &amp; café<br />
+    <script>a &lt; b</script>
+  </one:body>
+</html:html>
+b'<?xml version=\'1.0\' encoding=\'utf-8\'?>\n<html:html xmlns:html="http://www.w3.org/1999/xhtml" xmlns:ns2="urn:two" xmlns:one="urn:one">\n\t<one:body ns2:x="a &quot;b&quot; &lt;c&gt;&#10;">1 &lt; 2 &amp; caf\xc3\xa9<br />\n\t\t<script>a &lt; b</script>\n\t</one:body>\n</html:html>'
+<html:html xmlns:html="http://www.w3.org/1999/xhtml" xmlns:ns2="urn:two" xmlns:one="urn:one">
+	<one:body ns2:x="a &quot;b&quot; &lt;c&gt;&#10;">1 &lt; 2 &amp; café<br />
+		<script>a &lt; b</script>
+	</one:body>
+</html:html>
+b'<html:html xmlns:html="http://www.w3.org/1999/xhtml" xmlns:ns2="urn:two" xmlns:one="urn:one">\n\t<one:body ns2:x="a &quot;b&quot; &lt;c&gt;&#10;">1 &lt; 2 &amp; caf&#233;<br />\n\t\t<script>a &lt; b</script>\n\t</one:body>\n</html:html>'
+{http://www.w3.org/1999/xhtml}html ['{http://www.w3.org/1999/xhtml}html', '{urn:one}body', 'br', 'script']
+x
+FileNotFoundError
+Prefix format reserved for internal use

@@ -1060,6 +1060,7 @@ run/modules/signal_and_socket_members.py
 run/modules/signal_choices.py
 run/modules/signal_number_unknown.py
 run/modules/small_library_members.py
+run/modules/small_members.py
 run/modules/socket_addresses.py
 run/modules/socket_errors.py
 run/modules/socket_flags.py
@@ -1112,6 +1113,14 @@ run/modules/urllib_parse_module.py
 run/modules/urlsplit_quoted_host.py
 run/modules/value_before_same_named_method.py
 run/modules/values_like_library_ones.py
+run/modules/xml_bare_name_predicates.py
+run/modules/xml_document_types.py
+run/modules/xml_entities_and_names.py
+run/modules/xml_errors.py
+run/modules/xml_mark_and_encoding.py
+run/modules/xml_saxutils.py
+run/modules/xml_undefined_entities.py
+run/modules/xml_write.py
 run/modules/zip_level_refused.py
 run/modules/zipfile_damaged_member.py
 run/modules/zipfile_directory_bounds.py

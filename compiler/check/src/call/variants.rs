@@ -65,11 +65,16 @@ impl FnCx<'_, '_> {
                 |param: &ast::Param| param.default.is_some() && param.passing != ast::Passing::Keyword;
             let placed = placed.filter(move |(param, _)| is_form(param));
             let placed = placed.map(|(param, value)| (&param.name, *value));
-            named.chain(placed).filter(|(word, value)| !is_left(word, *value)).map(|(word, _)| word)
+            named.chain(placed).filter(|(word, value)| !is_left(word, *value))
+        };
+        let literal = |(word, value): (&ast::Name, ast::ExprId)| match &self.exprs[value].kind {
+            Ast::Literal(ast::Literal::Str(text)) => Some(format!("{name}__{word}_{text}")),
+            _ => None,
         };
         let mut known = words()
-            .map(|word| format!("{name}__{}_{word}", call.args.len()))
-            .chain(words().map(|word| format!("{name}__{word}")))
+            .filter_map(literal)
+            .chain(words().map(|(word, _)| format!("{name}__{}_{word}", call.args.len())))
+            .chain(words().map(|(word, _)| format!("{name}__{word}")))
             .chain(count)
             .chain(only)
             .filter(|_| !in_program(unit));

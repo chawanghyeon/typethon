@@ -68,3 +68,9 @@ def check_keywords[T](
 def other_keywords[T](table: dict[str, T], known: str) -> dict[str, T]:
     names = known.split()
     return {key: value for key, value in table.items() if key not in names}
+
+
+def still_told[T](value: T | None) -> T:
+    if value is None:
+        raise RuntimeError("the value was tested not to be None and was set to None since")
+    return value

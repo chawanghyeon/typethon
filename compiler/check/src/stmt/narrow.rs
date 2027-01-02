@@ -77,6 +77,7 @@ impl FnCx<'_, '_> {
     pub(crate) fn tested_spot(&self, id: ExprId) -> Option<Spot> {
         match &self.tree[id].kind {
             ExprKind::Block(_, of) | ExprKind::Member(of) => self.tested_spot(*of),
+            ExprKind::Call(func, args) => self.steady_spot(*func, args),
             _ => self.spot(id),
         }
     }
