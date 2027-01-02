@@ -6,6 +6,7 @@ run/classes/base_init_reads_own_override.py
 run/classes/base_named_in_call.py
 run/classes/bounded_generic_names_itself.py
 run/classes/called_field.py
+run/classes/chained_order_of_objects.py
 run/classes/changing_method_on_new_object.py
 run/classes/class_attributes_assigned.py
 run/classes/class_constant_names.py
@@ -79,6 +80,7 @@ run/classes/fields_unpacked_from_json.py
 run/classes/flag_by_its_name.py
 run/classes/flag_defined_high_to_low.py
 run/classes/flag_matched_and_formatted.py
+run/classes/flag_operations.py
 run/classes/flags.py
 run/classes/flags_shared.py
 run/classes/generator_method_of_a_stored_protocol.py
@@ -870,6 +872,16 @@ run/modules/class_named_json_value.py
 run/modules/class_named_like_a_module.py
 run/modules/classes_after_empty_ranges.py
 run/modules/closed_file_queries.py
+run/modules/configparser_basics.py
+run/modules/configparser_changed_defaults.py
+run/modules/configparser_defaults_twice.py
+run/modules/configparser_error_args.py
+run/modules/configparser_errors.py
+run/modules/configparser_own_optionxform.py
+run/modules/configparser_plain.py
+run/modules/configparser_read_file.py
+run/modules/configparser_shadowed.py
+run/modules/configparser_write_of_a_field.py
 run/modules/copy_keeps_times.py
 run/modules/copyfileobj_length.py
 run/modules/create_decimal_is_strict.py
@@ -983,6 +995,8 @@ run/modules/scandir_kinds.py
 run/modules/shutil_move_into_itself.py
 run/modules/shutil_system.py
 run/modules/shutil_trees.py
+run/modules/signal_choices.py
+run/modules/signal_number_unknown.py
 run/modules/small_library_members.py
 run/modules/standard_input_kept.py
 run/modules/statistics_far_from_one.py
@@ -1007,6 +1021,10 @@ run/modules/tempfile_turns.py
 run/modules/time_clocks.py
 run/modules/timedelta_ratio_beyond_int.py
 run/modules/timedelta_ratios.py
+run/modules/tomllib_dates.py
+run/modules/tomllib_document.py
+run/modules/tomllib_errors.py
+run/modules/tomllib_load.py
 run/modules/typing_names.py
 run/modules/unsupported_operation.py
 run/modules/value_before_same_named_method.py

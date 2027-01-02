@@ -1,0 +1,5 @@
+%(home)s/%Y.log 50% [('log', '%(home)s/%Y.log'), ('rate', '50%')]
+75%
+%(home)s/%Y.log 50% [('log', '%(home)s/%Y.log'), ('rate', '50%')]
+'%' must be followed by '%' or '(', found: '%'
+50%

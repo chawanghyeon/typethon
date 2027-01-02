@@ -1,0 +1,16 @@
+[DEFAULT]
+root = /srv
+
+[a]
+path = %(root)s/x
+	second
+size = 3
+
+[b]
+empty = 
+k = v
+
+'[b]\nempty=\nk=v\n\n'
+[c]
+x = 1
+

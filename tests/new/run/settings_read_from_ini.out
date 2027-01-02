@@ -1,0 +1,5 @@
+1 1 True []
+None None 1
+[('DEFAULT', {}), ('a', {'x': '1'}), ('b', {'y': '3', 'x': '3'})] ['DEFAULT', 'a', 'b'] True
+%d True False
+DEFAULT {'y': '3', 'x': '3'} {'x': '%d'} {'x': '1'}

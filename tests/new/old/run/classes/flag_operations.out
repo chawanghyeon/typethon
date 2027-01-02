@@ -1,0 +1,6 @@
+('x',) True [<Need.C: 4>, <Need.A|B: 3>]
+2 True Need.A|B|C False True
+(<Need.B: 2>, <Need.A: 1>) Need.C [<Need.A: 1>, <Need.B: 2>, <Need.C: 4>] 3
+{<Need.A: 1>: 1, <Need.C: 4>: 1} False ['A', 'C']
+True True True
+Need.B|C Need.B Need.B Need.C True  <Need.B: 2>|B

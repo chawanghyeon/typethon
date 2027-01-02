@@ -1,0 +1,12 @@
+25
+TOML Example 1000 3735928559 493 13 -17 99 0
+3.14 5e+22 105000000000.0 True False
+'tab\there é 😀 "q" \\ end' 'C:\\path\\to' 'Roses are red\nViolets are blue' 'raw \\n text' ''
+{'name': 'Tom', 'tags': ['a', 'b'], 'mixed': [1, 2.5, 'x', [True], {'k': 1}]}
+{'ports': [8000, 8001, 8002], 'inline': {'a': 1, 'b': {'c': 2}, 'd': [1, 2]}}
+{'alpha': {'ip': '10.0.0.1'}, 'beta': {'ip': '10.0.0.2'}}
+[{'name': 'Hammer', 'sku': 738594937}, {}, {'name': 'Nail', 'color': 'gray'}]
+[{'name': 'apple', 'physical': {'color': 'red'}, 'varieties': [{'name': 'red delicious'}]}, {'name': 'banana'}]
+{'b': {'c': {'d': 1}}, 'e': {'f': {'g': 2}}, 'quoted key': 3, 'lit key': 4}
+1 3 {}
+{} {} {'a': 1, 'b': 2}

@@ -249,6 +249,11 @@ impl<'a> FnCx<'_, 'a> {
         self.slots_filled(func, slots, span)
     }
 
+    fn takes_self(&self, func: FuncId) -> bool {
+        let info = self.world.func(func);
+        info.home.is_some() && &*info.name != "__init__"
+    }
+
     pub(super) fn slots_filled(
         &mut self,
         func: FuncId,
@@ -256,7 +261,7 @@ impl<'a> FnCx<'_, 'a> {
         span: Span,
     ) -> Checked<Vec<ExprId>> {
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
-        let is_method = self.world.func(func).home.is_some();
+        let is_method = self.takes_self(func);
         let count = slots.iter().flatten().count();
         let mut out = Vec::new();
         for (at, (param, slot)) in params.iter().zip(slots).enumerate() {

@@ -1,0 +1,5 @@
+2 signal 2
+15 signal 15
+0 refused: 0 is not a valid Signals
+999 refused: 999 is not a valid Signals
+-9 refused: -9 is not a valid Signals

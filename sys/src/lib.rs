@@ -32,6 +32,7 @@ mod python_streams;
 mod ranks;
 mod seek;
 mod shortest;
+mod signals;
 mod sinks;
 mod small;
 mod spans;

@@ -1,0 +1,7 @@
+example.org 80
+File contains no section headers.
+file: 'broken.ini', line: 1
+'host = x\n'
+File contains no section headers.
+file: '<???>', line: 1
+'host = x\n'

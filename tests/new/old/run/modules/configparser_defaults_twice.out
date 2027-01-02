@@ -1,0 +1,5 @@
+While reading from '<dict>': option 'name' in section 'DEFAULT' already exists | DEFAULT name <dict> None
+While reading from '<dict>': option 'name' in section 'base' already exists
+{'name': 'second'} second
+{'name': 'second'}
+{'name': 'first', 'other': 'second'}

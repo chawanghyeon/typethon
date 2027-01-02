@@ -1,0 +1,10 @@
+missing ('x', 'a', '%(no)s', 'no')
+syntax ('x', 'a', "'%' must be followed by '%' or '(', found: '%q'")
+depth ('x', 'a', '%(x)s')
+section ('a',)
+option ('x', 'a')
+option ('a', 'x', '<string>', 3)
+section ('a', '<string>', 2)
+header ('<string>', 1, 'x = 1\n')
+parsing ('<string>',) 2
+('a', None, None) Section 'a' already exists

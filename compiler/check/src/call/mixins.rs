@@ -67,12 +67,13 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn is_mapping(&mut self, items: ast::ExprId) -> bool {
-        self.object_named(items).is_some_and(|of| self.world.takes_part(&of, "Mapping"))
+        let class = self.object_named(items).and_then(|of| of.class());
+        class.is_some_and(|class| self.world.find_method(class, methods::AS_TABLE).is_some())
     }
 
     pub(super) fn object_named(&mut self, items: ast::ExprId) -> Option<Type> {
         let is_name = match &self.exprs[items].kind {
-            Ast::Name(_) | Ast::Attribute(..) => true,
+            Ast::Name(_) | Ast::Attribute(..) | Ast::Subscript(..) => true,
             Ast::Call(call) => self.class_at(call.callee).is_some(),
             _ => false,
         };

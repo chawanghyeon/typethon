@@ -1,0 +1,9 @@
+['Key', 'key', 'Both', 'Path', 'Base', 'base', 'Root'] {'Base': '1', 'base': '2', 'Root': '/srv'}
+Upper lower Upper-lower [('Base', '1'), ('base', '2'), ('Root', '/srv'), ('Key', 'Upper'), ('key', 'lower'), ('Both', 'Upper-lower'), ('Path', '/srv/%(Key)s')]
+Upper lower False True none
+Upper-lower /srv/%(Key)s 1 2
+[('Key', 'Upper'), ('key', 'lower'), ('Both', 'Upper-lower'), ('Path', '/srv/%(Key)s'), ('Base', '1'), ('base', '2'), ('Root', '/srv')] ['Upper', 'lower', 'Upper-lower', '/srv/%(Key)s', '1', '2', '/srv']
+no 'KEY'
+1 True 1 {'base': '1'}
+['log_level', 'shown'] 3 <3>
+['3', '<3>'] 3

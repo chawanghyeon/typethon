@@ -1,0 +1,23 @@
+NoSectionError No section: 'nope'
+NoOptionError No option 'nope' in section: 'a'
+InterpolationMissingOptionError Bad value substitution: option 'bad' in section 'a' contains an interpolation key 'missing' which is not a valid option name. Raw value: '%(missing)s'
+InterpolationSyntaxError '%' must be followed by '%' or '(', found: '%'
+InterpolationDepthError Recursion limit exceeded in value substitution: option 'loop' in section 'a' contains an interpolation key which cannot be substituted in 10 steps. Raw value: '%(loop)s'
+InterpolationError Bad value substitution: option 'bad' in section 'a' contains an interpolation key 'missing' which is not a valid option name. Raw value: '%(missing)s'
+ValueError invalid literal for int() with base 10: 'abc'
+ValueError Not a boolean: abc
+DuplicateSectionError Section 'a' already exists
+ValueError Invalid section name: 'DEFAULT'
+ValueError invalid interpolation syntax in '50%' at position 2
+NoSectionError No section: 'zzz'
+KeyError raised
+DuplicateSectionError While reading from '<string>' [line  3]: section 'a' already exists
+DuplicateOptionError While reading from '<string>' [line  3]: option 'x' in section 'a' already exists
+MissingSectionHeaderError File contains no section headers.
+file: 'inline.ini', line: 1
+'x = 1\n'
+ParsingError Source contains parsing errors: '<string>'
+	[line  3]: 'just a line\n'
+ParsingError Source contains parsing errors: '<string>'
+	[line  3]: 'just a line\n'
+1 %

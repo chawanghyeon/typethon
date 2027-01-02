@@ -65,7 +65,7 @@ impl FnCx<'_, '_> {
         if self.world.is_any(&self.of(made)) {
             made = self.library(functions::ANY_TABLE, vec![made], span)?;
         }
-        if self.world.takes_part(&self.of(made), "Mapping") {
+        if self.method_of(made, methods::AS_TABLE).is_some() {
             made = self.part_of(made, methods::AS_TABLE, Vec::new(), span)?;
         }
         if self.method_of(made, methods::VALUE_AT).is_none() {

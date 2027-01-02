@@ -1,0 +1,80 @@
+['server', 'empty', 'client'] True True False 4
+example.com 8080 2.5
+True True False
+/srv/www http://example.com:8080/ 100%
+%(base_dir)s/www 100%%
+'line one\nline two\n\nline three' colon value kept lower
+dflt 7
+1.5 True
+True False True
+True False True
+['host', 'port', 'timeout', 'enabled', 'path', 'url', 'percent', 'multi', 'name', 'mixed case', 'base_dir', 'debug'] ['base_dir', 'debug'] {'base_dir': '/srv', 'debug': 'no'}
+[('base_dir', '/srv'), ('debug', 'on'), ('retries', '3')] [('base_dir', '/srv'), ('debug', 'on'), ('retries', '3')]
+9 x
+example.com 8080 2.5 True
+None other 4 True 12
+retries 3
+debug on
+base_dir /srv
+/srv ['base_dir', 'debug'] [('base_dir', '/srv'), ('debug', 'no')]
+value two True True
+False True False
+['server', 'empty', 'client', 'fresh'] ['a', 'b', 'base_dir', 'debug', 'shared']
+[DEFAULT]
+base_dir = /srv
+debug = no
+shared = yes
+
+[server]
+host = example.com
+port = 8080
+timeout = 2.5
+enabled = yes
+path = %(base_dir)s/www
+url = http://%(host)s:%(port)s/
+percent = 100%%
+multi = line one
+	line two
+	
+	line three
+name = colon value
+mixed case = kept lower
+
+[empty]
+
+[client]
+retries = 3
+debug = on
+
+[DEFAULT]
+base_dir=/srv
+debug=no
+shared=yes
+
+[server]
+host=example.com
+port=8080
+timeout=2.5
+enabled=yes
+path=%(base_dir)s/www
+url=http://%(host)s:%(port)s/
+percent=100%%
+multi=line one
+	line two
+	
+	line three
+name=colon value
+mixed case=kept lower
+
+[empty]
+
+[client]
+retries=3
+debug=on
+
+50% %(v)s
+[]
+red {'color': 'red'}
+1 2;3 4
+[('x', '2'), ('y', '3')]
+'one' 'two\nmore' ['x', 'y']
