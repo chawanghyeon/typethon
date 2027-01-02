@@ -12,9 +12,14 @@ __all__ = [
     "TlsClient",
     "Wire",
     "default_limit",
+    "error_told",
     "limit_told",
+    "net_accept",
     "net_bind",
+    "net_connect",
+    "net_give",
     "net_listen",
+    "net_open",
     "net_option",
     "net_shut",
     "net_told",
@@ -335,11 +340,7 @@ class Wire:
         if found not in (-EINPROGRESS, -EINTR) or self.limit == 0.0:
             return -found
         self.__link.at().waits(True, self.until())
-        code: Raw[int] = raw_new(1)
-        found = net_told(self.file, 0xFFFF if sys.platform == "darwin" else 1, 4103 if sys.platform == "darwin" else 4, code)
-        failed = raw_at(code, 0)
-        raw_free(code)
-        return -found if found < 0 else failed
+        return error_told(self.file)
 
     def taken(self) -> int:
         until = self.until()
@@ -348,6 +349,14 @@ class Wire:
             if file >= 0:
                 return file
             self.__link.at().again(file, False, until)
+
+
+def error_told(file: int) -> int:
+    code: Raw[int] = raw_new(1)
+    found = net_told(file, 0xFFFF if sys.platform == "darwin" else 1, 4103 if sys.platform == "darwin" else 4, code)
+    failed = raw_at(code, 0)
+    raw_free(code)
+    return -found if found < 0 else failed
 
 
 def wire_over(file: int, limit: float | None) -> Wire:

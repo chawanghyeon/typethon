@@ -1,0 +1,13 @@
+late 0.2
+ended 0
+embedded null byte
+to the screen
+0
+''
+OSError 9 [Errno 9] Bad file descriptor
+cannot convert float infinity to integer
+cannot convert float infinity to integer
+cannot convert float infinity to integer
+0 (b'hi\n', b'')
+-1.5 Command '['sleep', '5']' timed out after -1.5 seconds
+-1e+300 Command '['sleep', '5']' timed out after -1e+300 seconds

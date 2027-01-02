@@ -15,6 +15,8 @@ const ON_STACK: c_int = 1;
 #[cfg(target_os = "linux")]
 const ON_STACK: c_int = 0x0800_0000;
 
+const SET_MASK: c_int = if cfg!(target_os = "macos") { 3 } else { 2 };
+
 #[repr(C)]
 #[cfg(target_os = "macos")]
 struct Stack {
@@ -60,7 +62,16 @@ unsafe extern "C" {
     fn signal(number: c_int, how: usize) -> usize;
     fn raise(number: c_int) -> c_int;
     fn sigaction(number: c_int, new: *const Action, old: *mut Action) -> c_int;
+    fn pthread_sigmask(how: c_int, new: *const [u64; 16], old: *mut [u64; 16]) -> c_int;
     fn sigaltstack(new: *const Stack, old: *mut Stack) -> c_int;
+}
+
+pub(crate) fn unheard<T>(work: impl FnOnce() -> T) -> T {
+    let (all, mut before) = ([u64::MAX; 16], [0; 16]);
+    unsafe { pthread_sigmask(SET_MASK, &raw const all, &raw mut before) };
+    let made = work();
+    unsafe { pthread_sigmask(SET_MASK, &raw const before, std::ptr::null_mut()) };
+    made
 }
 
 impl Ears {

@@ -295,12 +295,28 @@ impl FnCx<'_, '_> {
         let told = words.flat_map(|word| [format!("{name}__{args}_{word}"), format!("{name}__{word}")]);
         let counted = |count: usize| format!("{name}__{count}");
         let given = call.keywords.is_empty().then(|| counted(args));
-        let mut known = told.chain(given).chain([name.to_string(), counted(args + call.keywords.len())]);
+        let literal = self.literal_method(class, name, call);
+        let mut known = literal
+            .into_iter()
+            .chain(told)
+            .chain(given)
+            .chain([name.to_string(), counted(args + call.keywords.len())]);
         let found = known.find_map(|known| {
             let found = self.world.find_method(class, &known);
-            found.filter(|(unit, _)| known == **name || !in_program(*unit))
+            found.filter(|(home, _)| known == **name || !in_program(self.world.class_decls[*home].unit))
         });
         found.filter(|at| self.world.is_open_to(self.scope.unit, *at))
+    }
+
+    fn literal_method(&self, class: ClassId, name: &Name, call: &ast::Call) -> Option<String> {
+        let ast::ExprKind::Literal(ast::Literal::Str(text)) = &self.exprs[*call.args.first()?].kind else {
+            return None;
+        };
+        let (home, _) = self.world.find_method(class, name)?;
+        let home = &self.world.class_decls[home];
+        let (_, method, _) = home.method(name).filter(|_| !in_program(home.unit))?;
+        let word = &method.params.get(1)?.name;
+        Some(format!("{name}__{word}_{text}"))
     }
 
     fn held_called(

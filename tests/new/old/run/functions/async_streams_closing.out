@@ -1,0 +1,6 @@
+drained
+reset Connection lost
+b'' True
+drained
+reset Connection lost
+b'last' 0

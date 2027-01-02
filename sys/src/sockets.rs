@@ -1,13 +1,15 @@
-use std::ffi::{c_char, c_int, c_ulong, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_ulong, c_void};
 use std::fmt::Write;
-use std::io::Error;
+use std::io::{Error, Write as _};
 use std::net::{Ipv4Addr, Ipv6Addr};
+use std::os::fd::IntoRawFd;
+use std::os::unix::net::UnixStream;
 use std::str::FromStr;
 
 use crate::children::again;
 use crate::hosts::address_text;
-use crate::interrupts::stops;
-use crate::processes::{done, shown, small, text};
+use crate::interrupts::{stops, unheard};
+use crate::processes::{done, small, text};
 use crate::state::{State, Str, Text};
 use crate::strings::{signed, size};
 
@@ -321,7 +323,7 @@ unsafe fn listed(mut one: *const Found) -> String {
         let name = if found.name.is_null() {
             String::new()
         } else {
-            unsafe { std::ffi::CStr::from_ptr(found.name) }.to_string_lossy().into_owned()
+            unsafe { CStr::from_ptr(found.name) }.to_string_lossy().into_owned()
         };
         let (kind, proto) = (found.kind, found.proto);
         let [family, port, flow, scope, ..] = parts;
@@ -329,6 +331,38 @@ unsafe fn listed(mut one: *const Found) -> String {
         one = found.next;
     }
     all
+}
+
+struct Asked {
+    host: Option<CString>,
+    service: Option<CString>,
+    how: [c_int; 4],
+}
+
+impl Asked {
+    unsafe fn read(host: Option<Text>, service: Text, plan: *const i64) -> Self {
+        let service = Some(service).filter(|name| !name.bytes().is_empty());
+        let plan = unsafe { std::slice::from_raw_parts(plan, 4) };
+        let how = std::array::from_fn(|at| small(plan[at]));
+        Asked { host: host.map(text), service: service.map(text), how }
+    }
+
+    fn found(&self) -> (c_int, String) {
+        let [family, kind, proto, flags] = self.how;
+        let (name, address, next) = (std::ptr::null(), std::ptr::null(), std::ptr::null());
+        let hints = Found { flags, family, kind, proto, size: 0, name, address, next };
+        let start = |given: &Option<CString>| given.as_ref().map_or(std::ptr::null(), |given| given.as_ptr());
+        let mut found = std::ptr::null();
+        unsafe {
+            let code = getaddrinfo(start(&self.host), start(&self.service), &raw const hints, &raw mut found);
+            if code != 0 {
+                return (code, CStr::from_ptr(gai_strerror(code)).to_string_lossy().into_owned());
+            }
+            let all = listed(found);
+            freeaddrinfo(found);
+            (code, all)
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -339,30 +373,30 @@ unsafe extern "C" fn tt_net_find(
     service: Text,
     plan: *mut i64,
 ) -> Str {
-    let asked = unsafe { std::slice::from_raw_parts_mut(plan, 4) };
-    let hints = Found {
-        flags: small(asked[3]),
-        family: small(asked[0]),
-        kind: small(asked[1]),
-        proto: small(asked[2]),
-        size: 0,
-        name: std::ptr::null(),
-        address: std::ptr::null(),
-        next: std::ptr::null(),
-    };
-    let has_service = !service.bytes().is_empty();
-    let (host, service) = (text(host), text(service));
-    let host = if has_host { host.as_ptr() } else { std::ptr::null() };
-    let service = if has_service { service.as_ptr() } else { std::ptr::null() };
-    let mut found = std::ptr::null();
-    let code = unsafe { getaddrinfo(host, service, &raw const hints, &raw mut found) };
-    asked[0] = i64::from(code);
-    if code != 0 {
-        return shown(state, unsafe { gai_strerror(code) });
-    }
-    let all = unsafe { listed(found) };
-    unsafe { freeaddrinfo(found) };
+    let (code, all) = unsafe { Asked::read(has_host.then_some(host), service, plan) }.found();
+    unsafe { plan.write(i64::from(code)) };
     Str::new(state, &all)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_net_ask(
+    _state: &mut State,
+    host: Text,
+    has_host: bool,
+    service: Text,
+    plan: *const i64,
+) -> i64 {
+    let asked = unsafe { Asked::read(has_host.then_some(host), service, plan) };
+    let answers = UnixStream::pair().and_then(|(here, mut there)| {
+        let work = move || {
+            let (code, all) = asked.found();
+            there.write_all(format!("{code}\n{all}").as_bytes())
+        };
+        unheard(|| std::thread::Builder::new().stack_size(1 << 19).spawn(work))?;
+        here.set_nonblocking(true)?;
+        Ok(i64::from(here.into_raw_fd()))
+    });
+    crate::files::told(answers)
 }
 
 #[unsafe(no_mangle)]

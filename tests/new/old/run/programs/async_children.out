@@ -1,0 +1,14 @@
+None True
+200000 b'SOME TEXT\n' 0
+one
+two
+3
+(b'child in /\n', b'problem\n') 0
+still running None
+True
+gone
+[Errno 2] No such file or directory: 'no-such-program-here'
+[0, 1, 2, 3]
+b'ping\n'
+b'pong\n'
+b'' 0

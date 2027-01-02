@@ -1,0 +1,5 @@
+gaierror [Errno 8] nodename nor servname provided, or not known
+8 nodename nor servname provided, or not known None
+True OSError 48 Address already in use (while attempting to bind on address ('127.0.0.1', PORT))
+OSError 22 Invalid argument
+True ConnectionRefusedError 61 Connect call failed ('127.0.0.1', PORT)

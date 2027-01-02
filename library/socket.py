@@ -3,6 +3,7 @@ from collections.abc import Generator
 from enum import IntEnum, IntFlag
 from typing import Self
 
+from _hosts import Row, gaierror, rows_of, whole
 from _sockets import (
     Place,
     SocketFile,
@@ -400,9 +401,6 @@ def net_open(family: int, kind: int, proto: int) -> int: ...
 def net_pair(family: int, kind: int, proto: int, into: Raw[int]) -> int: ...
 
 
-def net_find(host: str, has_host: bool, service: str, plan: Raw[int]) -> str: ...
-
-
 def file_share(file: int) -> int: ...
 
 
@@ -422,49 +420,12 @@ class herror(OSError):
     pass
 
 
-class gaierror(OSError):
-    pass
-
-
 def getdefaulttimeout() -> float | None:
     return default_limit()
 
 
 def setdefaulttimeout(timeout: int | float | None) -> None:
     set_default_limit(limit_told(timeout))
-
-
-class Row:
-    def __init__(self, line: str) -> None:
-        self.parts: list[str] = line.split("\t")
-
-    def number(self, at: int) -> int:
-        return int(self.parts[at])
-
-    def place(self) -> Place:
-        return Place(self.parts[4], self.number(0), self.number(5), self.number(6), self.number(7))
-
-
-def whole(text: str) -> str:
-    if "\0" in text:
-        raise ValueError("embedded null character")
-    return text
-
-
-def rows_of(host: str | None, service: str, family: int, kind: int, proto: int, flags: int) -> list[Row]:
-    if host is not None and not host.isascii():
-        raise NotImplementedError("typethon names a host in ASCII only; write the host in its `xn--` form")
-    wanted = whole(host or "")
-    asked = whole(service)
-    plan: Raw[int] = raw_new(4)
-    for at, part in enumerate((family, kind, proto, flags)):
-        raw_put(plan, at, part)
-    found = net_find(wanted, host is not None, asked, plan)
-    code = raw_at(plan, 0)
-    raw_free(plan)
-    if code != 0:
-        raise gaierror(code, found)
-    return [Row(line) for line in found.splitlines()]
 
 
 def found_host(host: str, family: int) -> str:

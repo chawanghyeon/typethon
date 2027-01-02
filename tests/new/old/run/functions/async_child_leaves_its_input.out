@@ -1,0 +1,4 @@
+b'hi\n' 0 True
+ConnectionResetError
+BrokenPipeError True 0
+True None 0

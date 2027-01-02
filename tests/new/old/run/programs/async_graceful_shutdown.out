@@ -1,0 +1,9 @@
+reloaded
+True
+True
+True False
+stopping server
+b'last request\n'
+['first ran True', 'second ran True']
+sig 9 cannot be caught
+invalid signal number 1000

@@ -1,0 +1,10 @@
+True
+['4', '14', '3000004']
+after an error b''
+exactly 200000 b'end'
+b''
+True
+stopped serving False
+gaierror
+refused True
+b'one\n' b'two' True

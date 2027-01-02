@@ -671,6 +671,7 @@ run/functions/async_cancel_counts.py
 run/functions/async_cancel_while_running.py
 run/functions/async_cancellation.py
 run/functions/async_cancelled_text.py
+run/functions/async_child_leaves_its_input.py
 run/functions/async_comprehension_names.py
 run/functions/async_comprehension_reads_before.py
 run/functions/async_comprehensions.py
@@ -707,6 +708,8 @@ run/functions/async_shared_locals.py
 run/functions/async_shared_methods.py
 run/functions/async_shared_objects.py
 run/functions/async_stop_iteration_leaves.py
+run/functions/async_streams.py
+run/functions/async_streams_closing.py
 run/functions/async_task_handles_kept.py
 run/functions/async_task_without_optional.py
 run/functions/async_tasks.py
@@ -915,6 +918,7 @@ run/modules/email_quoted_printable_broken.py
 run/modules/email_split_options.py
 run/modules/environ_as_a_value.py
 run/modules/environ_name_with_equals.py
+run/modules/error_numbers.py
 run/modules/file_objects.py
 run/modules/file_objects_kept.py
 run/modules/file_opened_after_loop.py
@@ -1135,6 +1139,7 @@ run/modules/subprocess_errors.py
 run/modules/subprocess_popen.py
 run/modules/subprocess_run.py
 run/modules/subprocess_signal_names.py
+run/modules/subprocess_streams.py
 run/modules/subprocess_tuple_args.py
 run/modules/sys_values.py
 run/modules/tar_buffer_after_error.py
@@ -1451,6 +1456,8 @@ run/ownership/values_lent_as_a_wider_type_to_a_coroutine.py
 run/ownership/values_shared_freely.py
 run/ownership/variants_tested_again.py
 run/ownership/views_reordered.py
+run/programs/async_children.py
+run/programs/async_graceful_shutdown.py
 run/programs/condition_wait_for.py
 run/programs/csv_rows_of_every_kind.py
 run/programs/graph_bfs.py

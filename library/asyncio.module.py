@@ -24,6 +24,20 @@ __all__ = [
     "timeout",
     "wait_for",
 ]
+__lacks__ = {
+    "AbstractEventLoop": "an extension module runs on the event loop of Python, where typethon has no streams, processes or signal handlers yet; do this part in Python, or in a program",
+    "Server": "an extension module runs on the event loop of Python, where typethon has no streams, processes or signal handlers yet; do this part in Python, or in a program",
+    "StreamReader": "an extension module runs on the event loop of Python, where typethon has no streams, processes or signal handlers yet; do this part in Python, or in a program",
+    "StreamWriter": "an extension module runs on the event loop of Python, where typethon has no streams, processes or signal handlers yet; do this part in Python, or in a program",
+    "create_subprocess_exec": "an extension module runs on the event loop of Python, where typethon has no streams, processes or signal handlers yet; do this part in Python, or in a program",
+    "create_subprocess_shell": "an extension module runs on the event loop of Python, where typethon has no streams, processes or signal handlers yet; do this part in Python, or in a program",
+    "get_running_loop": "an extension module runs on the event loop of Python, where typethon has no streams, processes or signal handlers yet; do this part in Python, or in a program",
+    "open_connection": "an extension module runs on the event loop of Python, where typethon has no streams, processes or signal handlers yet; do this part in Python, or in a program",
+    "open_unix_connection": "an extension module runs on the event loop of Python, where typethon has no streams, processes or signal handlers yet; do this part in Python, or in a program",
+    "start_server": "an extension module runs on the event loop of Python, where typethon has no streams, processes or signal handlers yet; do this part in Python, or in a program",
+    "start_unix_server": "an extension module runs on the event loop of Python, where typethon has no streams, processes or signal handlers yet; do this part in Python, or in a program",
+    "subprocess": "an extension module runs on the event loop of Python, where typethon has no streams, processes or signal handlers yet; do this part in Python, or in a program",
+}
 
 
 class CancelledError(BaseException):

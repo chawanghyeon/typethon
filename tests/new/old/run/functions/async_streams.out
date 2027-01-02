@@ -1,0 +1,23 @@
+True 1 127.0.0.1
+127.0.0.1 True False
+b'HELLO WORLD'
+b'' True
+True
+127.0.0.1 True False
+b'HELLO WORLD'
+b'' True
+True
+False 0
+6
+unknown sub
+bye now
+b'' True
+b'one;' b'two;'
+ValueError True
+49
+5 bytes read on a total of 10 expected bytes b'short' 10
+0 bytes read on a total of undefined expected bytes
+readexactly size can not be less than zero
+Separator should be at least one-byte string
+refused True
+Limit cannot be <= 0
