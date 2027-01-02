@@ -1,0 +1,57 @@
+error[missing-annotation]: parameter `args` needs a type annotation
+ --> open_fields_are_typed_first.py:5:9
+  |
+5 | def run(args) -> int:
+  |         ^^^^
+  = help: write the type its calls pass: `: argparse.Namespace` (safe fix)
+
+error[unresolved-attribute]: `func` is an `Any` here, and only a function can be called
+  --> open_fields_are_typed_first.py:10:5
+   |
+10 |     args.func(args)
+   |     ^^^^^^^^^
+   = help: give it a typed variable first, as `func: Callable[[argparse.Namespace], TYPE] = args.func`, and use `func`
+
+error[unsupported-operator]: unsupported operand types Any and int
+  --> open_fields_are_typed_first.py:11:11
+   |
+11 |     print(args.size + 1, "a" + args.name, args.path.name, args.name.upper(), args.size < 3)
+   |           ^^^^^^^^^^^^^
+   = help: give it a typed variable first, as `size: int = args.size`, and use `size`
+
+error[unsupported-operator]: unsupported operand types str and Any
+  --> open_fields_are_typed_first.py:11:26
+   |
+11 |     print(args.size + 1, "a" + args.name, args.path.name, args.name.upper(), args.size < 3)
+   |                          ^^^^^^^^^^^^^^^
+   = help: give it a typed variable first, as `name: str = args.name`, and use `name`
+
+error[unresolved-attribute]: `Any` has no field `name`
+  --> open_fields_are_typed_first.py:11:43
+   |
+11 |     print(args.size + 1, "a" + args.name, args.path.name, args.name.upper(), args.size < 3)
+   |                                           ^^^^^^^^^^^^^^
+   = help: give it a typed variable first, as `path: TYPE = args.path`, and use `path`
+
+error[unresolved-attribute]: `upper` needs a str, got Any
+  --> open_fields_are_typed_first.py:11:59
+   |
+11 |     print(args.size + 1, "a" + args.name, args.path.name, args.name.upper(), args.size < 3)
+   |                                                           ^^^^^^^^^^^^^^^
+   = help: give it a typed variable first, as `name: str = args.name`, and use `name`
+
+error[unsupported-operator]: unsupported operand types Any and int
+  --> open_fields_are_typed_first.py:11:78
+   |
+11 |     print(args.size + 1, "a" + args.name, args.path.name, args.name.upper(), args.size < 3)
+   |                                                                              ^^^^^^^^^^^^^
+   = help: give it a typed variable first, as `size: int = args.size`, and use `size`
+
+error[unresolved-attribute]: unknown method `read_text`
+  --> open_fields_are_typed_first.py:12:11
+   |
+12 |     print(args.path.read_text())
+   |           ^^^^^^^^^^^^^^^^^^^
+   = help: give it a typed variable first, as `path: TYPE = args.path`, and use `path`
+
+8 errors

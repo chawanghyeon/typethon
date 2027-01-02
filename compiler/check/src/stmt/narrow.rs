@@ -120,6 +120,12 @@ impl FnCx<'_, '_> {
         if self.world.is_any(&self.of(id)) {
             return self.any_seen(id, &kind).unwrap_or(id);
         }
+        if let (Type::Part(_), Type::Union(all)) = (&kind, self.of(id))
+            && all.contains(kind.plain())
+        {
+            let whole = self.add(ExprKind::Member(id), kind.plain().clone(), span);
+            return self.seen_part(whole, kind);
+        }
         self.add(ExprKind::Member(id), kind, span)
     }
 

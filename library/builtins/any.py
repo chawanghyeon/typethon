@@ -54,16 +54,75 @@ def hold[T](given: own[T]) -> Held[T]:
     return Held(item, holders)
 
 
+class Kept:
+    def name(self) -> str:
+        return ""
+
+    def shown(self) -> str:
+        return ""
+
+    def text(self) -> str:
+        return self.shown()
+
+    def is_same(self, other: Kept) -> bool:
+        return False
+
+
+class KeptAs[T](Kept):
+    def __init__(self, item: own[T], kind: str) -> None:
+        self.item: T = item
+        self.kind: str = kind
+
+    def name(self) -> str:
+        return self.kind
+
+    def shown(self) -> str:
+        return repr(self.item)
+
+    def text(self) -> str:
+        return str(self.item)
+
+    def is_same(self, other: Kept) -> bool:
+        return isinstance(other, KeptAs[T]) and self.item == other.item
+
+
+class KeptCall[F](Kept):
+    def __init__(self, item: own[F]) -> None:
+        self.item: F = item
+
+    def name(self) -> str:
+        return "function"
+
+    def shown(self) -> str:
+        return f"<function {raw_name(self.item)}>"
+
+
 @handle
 class Any:
     def __init__(
         self,
         value: own[
-            None | bool | int | float | str | Held[list[Any]] | Held[dict[str, Any]] | tuple[Any, ...]
+            None
+            | bool
+            | int
+            | float
+            | str
+            | Held[list[Any]]
+            | Held[dict[str, Any]]
+            | tuple[Any, ...]
+            | Held[Kept]
         ],
     ) -> None:
         self.value: (
-            None | bool | int | float | str | Held[list[Any]] | Held[dict[str, Any]] | tuple[Any, ...]
+            None
+            | bool
+            | int
+            | float
+            | str
+            | Held[list[Any]]
+            | Held[dict[str, Any]]
+            | tuple[Any, ...]
+            | Held[Kept]
         ) = value
 
     @inner
@@ -120,7 +179,7 @@ class Any:
             return value != 0
         if isinstance(value, float):
             return value != 0.0
-        return len(self) > 0
+        return isinstance(value, Held[Kept]) or len(self) > 0
 
     @inner
     def __show__(self, out: inout[TextMaker]) -> None:
@@ -141,11 +200,15 @@ class Any:
             raw_show(value.read(), out)
         elif isinstance(value, tuple[Any, ...]):
             raw_show(value, out)
+        else:
+            out.add(value.read().shown())
 
     def __str__(self) -> str:
         value = self.value
         if isinstance(value, str):
             return value
+        if isinstance(value, Held[Kept]):
+            return value.read().text()
         out = TextMaker()
         raw_show(self, out)
         return out.done()
@@ -206,6 +269,8 @@ class Any:
             return one.read() == two.read()
         if isinstance(one, tuple[Any, ...]) and isinstance(two, tuple[Any, ...]):
             return one == two
+        if isinstance(one, Held[Kept]) and isinstance(two, Held[Kept]):
+            return one.read().is_same(two.read())
         return False
 
     def __contains__(self, item: Any) -> bool:
@@ -368,6 +433,8 @@ def any_kind(x: Any) -> str:
         return "list"
     if isinstance(value, Held[dict[str, Any]]):
         return "dict"
+    if isinstance(value, Held[Kept]):
+        return value.read().name()
     return "tuple"
 
 
@@ -479,6 +546,48 @@ def table_as[T, U](xs: dict[str, T]) -> dict[str, U]:
 
 def any_of_rows(rows: own[list[Any]]) -> Any:
     return Any(hold(rows))
+
+
+def any_kept[T](item: own[T], kind: str) -> Any:
+    kept: Kept = KeptAs(item, kind)
+    return Any(hold(kept))
+
+
+def any_called[F](item: own[F]) -> Any:
+    kept: Kept = KeptCall(item)
+    return Any(hold(kept))
+
+
+def any_whole[T](item: own[T]) -> Any:
+    return item
+
+
+@handle
+class Given:
+    def __init__(self, held: Any) -> None:
+        self.held: Any = held
+
+
+def given[T](item: own[T]) -> Given:
+    return Given(any_whole(item))
+
+
+def kept_as[T](x: Any, wanted: str) -> T:
+    value = x.value
+    if isinstance(value, Held[Kept]):
+        kept = value.read()
+        if isinstance(kept, KeptAs[T]):
+            return raw_copy(kept.item)
+    raise TypeError(f"expected {wanted}, got {any_kind(x)}")
+
+
+def call_as[F](x: Any, wanted: str) -> F:
+    value = x.value
+    if isinstance(value, Held[Kept]):
+        kept = value.read()
+        if isinstance(kept, KeptCall[F]):
+            return raw_copy(kept.item)
+    raise TypeError(f"expected {wanted}, got {any_kind(x)}")
 
 
 def any_of_table(table: own[dict[str, Any]]) -> Any:
@@ -645,6 +754,15 @@ def to_str(x: Any, faults: inout[Faults]) -> str:
         return value
     faults.add(x, "Input should be a valid string", "string_type")
     return ""
+
+
+def to_one_of(x: Any, options: list[Any], faults: inout[Faults]) -> Any:
+    if x in options:
+        return x
+    shown = ", ".join([repr(one) for one in options[:-1]])
+    last = repr(options[-1])
+    faults.add(x, f"Input should be {last if shown == '' else f'{shown} or {last}'}", "literal_error")
+    return options[0]
 
 
 def to_list[T](x: Any, faults: inout[Faults]) -> list[T]:

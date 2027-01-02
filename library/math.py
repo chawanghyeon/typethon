@@ -345,14 +345,17 @@ def isfinite(x: int | float) -> bool:
     return float(x) - float(x) == 0.0
 
 
+@asks("__floor__")
 def floor(x: int | float) -> int:
     return x if isinstance(x, int) else float_to_int(raw_floor(x))
 
 
+@asks("__ceil__")
 def ceil(x: int | float) -> int:
     return x if isinstance(x, int) else float_to_int(-raw_floor(-x))
 
 
+@asks("__trunc__")
 def trunc(x: int | float) -> int:
     return x if isinstance(x, int) else float_to_int(raw_trunc(x))
 

@@ -44,7 +44,7 @@ pub(crate) fn small(number: i64) -> c_int {
     c_int::try_from(number).unwrap_or(c_int::MAX)
 }
 
-fn done(number: c_int) -> i64 {
+pub(crate) fn done(number: c_int) -> i64 {
     told(if number < 0 { Err(Error::last_os_error()) } else { Ok(i64::from(number)) })
 }
 

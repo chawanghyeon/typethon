@@ -106,9 +106,16 @@ impl FnCx<'_, '_> {
             let name = self.world.python_name(decl);
             return Ok(self.text_literal(&name, span));
         }
+        if self.world.func_type(&of).is_some() {
+            return Ok(self.text_literal("function", span));
+        }
+        Ok(self.running_name(class, made, span))
+    }
+
+    pub(crate) fn running_name(&mut self, class: ClassId, made: ExprId, span: Span) -> ExprId {
         let func = self.world.derived(Derive::Name, &self.world.own_type(class));
         self.world.reach(class, NAMES, Vec::new(), None);
-        Ok(self.add(ExprKind::Virtual(func, vec![made]), Type::Str, span))
+        self.add(ExprKind::Virtual(func, vec![made]), Type::Str, span)
     }
 
     pub(crate) fn static_name(&self, of: &Type) -> String {

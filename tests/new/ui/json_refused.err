@@ -31,13 +31,6 @@ error[invalid-argument-type]: argument 1 of `loads` must be str | bytes | bytear
 19 |     print(json.loads(3))
    |                      ^
 
-error[invalid-assignment]: cannot assign Any to `count` of type bytes
-  --> json_refused.py:20:20
-   |
-20 |     count: bytes = json.loads("1")
-   |                    ^^^^^^^^^^^^^^^
-   = help: annotate `count: Any`, or give it a value of type bytes
-
 error[lent-function]: the types of this function are known only where it is called
   --> json_refused.py:22:12
    |
@@ -45,4 +38,4 @@ error[lent-function]: the types of this function are known only where it is call
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: write a `def` whose parameters have types, and bind that
 
-7 errors
+6 errors

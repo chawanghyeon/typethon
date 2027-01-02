@@ -147,6 +147,7 @@ impl FnCx<'_, '_> {
         }
         let text = format!("unsupported operand types {a} and {b}");
         let fix = self.counted(left, right).or_else(|| self.sides_met(left, right));
+        let fix = fix.or_else(|| self.typed_side(left, right));
         self.fail_near(Code::UnsupportedOperator, span, text, fix)
     }
 

@@ -1,0 +1,85 @@
+usage: shape [-h] [--output OUTPUT] [-n N] source
+
+One.
+  Two.
+
+positional arguments:
+  source           where it is read from
+
+options:
+  -h, --help       show this help message and exit
+  --output OUTPUT  where it goes (default: out.txt)
+  -n N             how many times, which is told here at some length to wrap
+                   the line (default: 2)
+usage: shape [-h] [--output OUTPUT] [-n N] source
+
+One. Two.
+
+positional arguments:
+  source           where it is read from
+
+options:
+  -h, --help       show this help message and exit
+  --output OUTPUT  where it goes
+  -n N             how many times, which is told here at some length to wrap the line
+usage: shape [-h] [--output <output>] [-n <n>] source
+
+One. Two.
+
+positional arguments:
+  source             WHERE IT IS READ FROM
+
+options:
+  -h, --help         SHOW THIS HELP MESSAGE AND EXIT
+  --output <output>  WHERE IT GOES
+  -n <n>             HOW MANY TIMES, WHICH IS TOLD HERE AT SOME LENGTH TO WRAP
+                     THE LINE
+usage: shape [-h] [--output OUTPUT] [-n N] source
+
+One.
+  Two.
+
+positional arguments:
+  source           where it is read from
+
+options:
+  -h, --help       show this help message and exit
+  --output OUTPUT  where it goes
+  -n N             how many times, which is told here at some length to wrap the line
+usage: shape [-h] [--size int] float
+
+positional arguments:
+  float
+
+options:
+  -h, --help  show this help message and exit
+  --size int
+usage: shape [-h] [--output OUTPUT] [-n N] source
+
+positional arguments:
+    source           where it is read from
+
+options:
+    -h, --help       show this help message and exit
+    --output OUTPUT  where it goes
+    -n N             how many times, which is told here at
+                     some length to wrap the line
+refused: argument --size: invalid int value: 'big'
+usage: strict [-h] [--size SIZE]
+4
+Namespace(debug=True, log='b.log', mode='plain') b.log plain
+usage: shared [-h] [--debug] [--log LOG]
+
+options:
+  -h, --help  show this help message and exit
+  --debug     tell more
+  --log LOG   kept in b.log
+Namespace(size=3, rest=['first', 'last one'])
+Namespace(flag=True, first='a', rest=[1, 2, 3])
+Namespace(kept=True, first='a', rest=[-5, 4]) False False True a
+['first', 'kept', 'more', 'rest'] None {'kept': 'True', 'first': 'a', 'rest': '[-5, 4]', 'more': '1'}
+True Namespace(kept=True, first='b', rest=[-5, 4], extra=[1, 2])
+argument --size: conflicting option string: --size
+ValueError
+ValueError
+kept

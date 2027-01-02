@@ -214,7 +214,7 @@ impl FnCx<'_, '_> {
                 let text = format!("`{name}` takes {count} argument(s), got {}", call.args.len());
                 self.fail(Code::InvalidArguments, span, text)
             }
-            None => self.no_method(&kind, name, self.exprs[call.callee].span),
+            None => self.no_open_call(made, name, call),
         }
     }
 

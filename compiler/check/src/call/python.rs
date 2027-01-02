@@ -313,7 +313,7 @@ impl FnCx<'_, '_> {
         let is_made = told.is_some();
         let other = match told {
             Some(other) => other,
-            None => self.default(start, span)?,
+            None => self.default_for(param, span)?,
         };
         let other = self.fitted(other, &param.kind).ok_or(Failed)?;
         let is_held = !is_made && matches!(start, types::Start::Value(_));

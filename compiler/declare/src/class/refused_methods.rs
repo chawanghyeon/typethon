@@ -6,7 +6,10 @@ use crate::class::unset::{each_inside, part_of, stores};
 use crate::func::funcs::has;
 use crate::world::{PROGRAM, World};
 
-const KNOWN: [&str; 15] = [
+const KNOWN: [&str; 18] = [
+    "__floor__",
+    "__ceil__",
+    "__trunc__",
     "__fspath__",
     "__init__",
     "__setitem__",

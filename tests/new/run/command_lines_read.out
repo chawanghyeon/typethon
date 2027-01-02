@@ -1,0 +1,53 @@
+usage: tool [-h] [-v] [--version] COMMAND ...
+
+Keeps things.
+
+positional arguments:
+  COMMAND        what to do
+    add (a)      add a thing
+    drop         drop things
+
+options:
+  -h, --help     show this help message and exit
+  -v, --verbose  say more
+  --version      show program's version number and exit
+
+See the manual.
+add pen 10
+2 add 9
+drop ['a', 'b'] True
+0 drop 0
+['drop'] stops with 2
+tool 1.2
+['--version'] stops with 0
+['add', 'x', '--lim', 'two'] stops with 2
+usage: tool add [-h] [--limit LIMIT] name
+
+positional arguments:
+  name
+
+options:
+  -h, --help     show this help message and exit
+  --limit LIMIT  how many (default: 3)
+['add', '-h'] stops with 0
+b 8 [1.5, 2.0] fast False True 1 [] None
+['a', 'b'] ['x', 'y', 'z'] 7 False slow []
+--even 3 is odd argument --even: 3 is odd
+--size expected 2 arguments argument --size: expected 2 arguments
+--level invalid int value: 'x' argument --level: invalid int value: 'x'
+usage: groups [-h] [--wide] (--json | --text)
+usage: groups [-h] [--wide] (--json | --text)
+
+options:
+  -h, --help  show this help message and exit
+  --json
+  --text
+
+output:
+  how it is shown
+
+  --wide      use the whole line
+Namespace(wide=True, form='json')
+['--json', '--text'] stops with 2
+[] stops with 2
+x ['--other', '1']

@@ -23,7 +23,7 @@ impl<'a> FnCx<'_, 'a> {
         given: &Given,
     ) -> Checked<Option<Vec<StmtKind>>> {
         let Some((of, _, (own, func))) = self.property_set(target)? else {
-            return Ok(None);
+            return self.open_set(target, given).map(|stored| stored.map(|one| vec![one]));
         };
         let mut out = Vec::new();
         let made = if self.runs(of) { self.made_first(given.made, &mut out) } else { given.made };
@@ -91,15 +91,25 @@ impl<'a> FnCx<'_, 'a> {
         span: Span,
     ) -> Checked<Option<Vec<StmtKind>>> {
         let Some((_, name, (own, func))) = self.property_set(to)? else {
-            return Ok(None);
+            return self.open_changed((to, op, by), span);
         };
         let (local, own_read) = self.lent(own);
         let mut out = vec![self.starts(local, own)];
         let read = self.part_of(own_read, name, Vec::new(), self.exprs[to].span)?;
-        let kept = self.made_first(read, &mut out);
-        let made = self.updated(op, (kept, by), &mut out, span)?;
-        let given = Given { made: made.unwrap_or(kept), written: by, at: None };
+        let given = self.updated_part(read, (op, by), &mut out, span)?;
         out.push(self.sent_to_setter((own_read, func), to, &given)?);
         Ok(Some(out))
+    }
+
+    pub(crate) fn updated_part(
+        &mut self,
+        read: ExprId,
+        (op, by): (Binary, ast::ExprId),
+        out: &mut Vec<StmtKind>,
+        span: Span,
+    ) -> Checked<Given> {
+        let kept = self.made_first(read, out);
+        let made = self.updated(op, (kept, by), out, span)?;
+        Ok(Given { made: made.unwrap_or(kept), written: by, at: None })
     }
 }

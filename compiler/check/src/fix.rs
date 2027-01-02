@@ -6,5 +6,6 @@ pub(crate) mod float_fields;
 pub(crate) mod open_fields;
 pub(crate) mod other_form;
 pub(crate) mod refusals;
+pub(crate) mod typed_first;
 pub(crate) mod unknown;
 pub(crate) mod wrong_kinds;

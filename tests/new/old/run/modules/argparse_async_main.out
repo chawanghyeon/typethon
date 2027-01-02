@@ -1,0 +1,5 @@
+notes v1 2
+next None 3
+authors None 2
+stopped
+usage: notes [-h] [--level LEVEL] {notes,next,authors} ...

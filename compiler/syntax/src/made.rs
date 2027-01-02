@@ -260,8 +260,8 @@ impl Reader<'_> {
             | ExprKind::List(_)
             | ExprKind::Dict(_)
             | ExprKind::Set(_)
-            | ExprKind::Tuple(_)
             | ExprKind::Many { .. } => true,
+            ExprKind::Tuple(all) => !all.is_empty(),
             _ => false,
         }
     }

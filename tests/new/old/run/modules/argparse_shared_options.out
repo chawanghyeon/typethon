@@ -1,0 +1,32 @@
+golf low None ['a', 'b'] root True add False
+golf high None ['h2h'] root False add True
+True here False find True
+usage: shared add [-h] [--sport {chess,golf,tennis}] [--level {low,mid,high}]
+                  [--other {low,mid,high}] [--markets MARKETS] [--global]
+                  [--place PLACE] [--json] [--as SHOWN] [--verbose]
+
+options:
+  -h, --help            show this help message and exit
+  --sport {chess,golf,tennis}
+  --level {low,mid,high}
+  --other {low,mid,high}
+  --markets MARKETS
+  --global              use .log-global, not .log
+  --place PLACE
+  --json                write JSON
+  --as SHOWN
+  --verbose
+exit 0
+usage: shared find [-h] [--global] [--place PLACE] [--json] [--as SHOWN]
+                   [--verbose] [--deep]
+
+options:
+  -h, --help     show this help message and exit
+  --global       use .log-global, not .log
+  --place PLACE
+  --json         write JSON
+  --as SHOWN
+  --verbose
+  --deep
+exit 0
+exit 2

@@ -9,6 +9,7 @@ use crate::call::keywords::by_place;
 use crate::context::FnCx;
 use crate::stmt::generators::GENEXPR;
 use crate::{Checked, Failed};
+use declare::func::funcs::told_by;
 use declare::func::funcs::{Derive, has};
 use declare::func::functions::CALLS;
 use declare::name::builtins::{Builtin, builtin};
@@ -35,7 +36,10 @@ impl FnCx<'_, '_> {
         self.lists_members(call);
         let name = match &exprs[call.callee].kind {
             Ast::Name(name) => name,
-            Ast::Attribute(of, name) => return self.sent(*of, name, (call, wanted), span),
+            Ast::Attribute(of, name) => match self.enum_called(call, span)? {
+                Some(made) => return Ok(made),
+                None => return self.sent(*of, name, (call, wanted), span),
+            },
             _ => return self.not_called(call, span),
         };
         if let Some(nested) = self.nested_named(name) {
@@ -48,8 +52,8 @@ impl FnCx<'_, '_> {
         if self.is_variable(name) {
             return self.not_called(call, span);
         }
-        if let ([only], Some(found)) = (call.args.as_slice(), self.enum_named(call.callee)) {
-            return self.enum_found(found, *only, false, span);
+        if let Some(made) = self.enum_called(call, span)? {
+            return Ok(made);
         }
         if let Some(class) = self.own_class(name) {
             return self.construct_class(class, (call, Vec::new()), span);
@@ -58,6 +62,13 @@ impl FnCx<'_, '_> {
             return self.made_new_type(made, call, span);
         }
         self.by_name_bound((name, call), wanted, (place, span))
+    }
+
+    fn enum_called(&mut self, call: &ast::Call, span: Span) -> Checked<Option<ExprId>> {
+        match (call.args.as_slice(), self.enum_named(call.callee)) {
+            ([only], Some(found)) => self.enum_found(found, *only, false, span).map(Some),
+            _ => Ok(None),
+        }
     }
 
     fn by_name_bound(
@@ -146,6 +157,7 @@ impl FnCx<'_, '_> {
                 self.class_test(call, span).map(|(test, _)| Some(test))
             }
             ("getattr" | "hasattr", _) => self.by_name(name, call, span),
+            ("vars", _) => self.open_whole(call, span),
             ("next", _) if call.keywords.is_empty() => self.next_item(call, span).map(Some),
             _ => Ok(None),
         }
@@ -194,8 +206,7 @@ impl FnCx<'_, '_> {
         self.unpacks = waited.map(|arg| self.exprs[*arg].span);
         let (decl, _) = self.world.units[unit].found.functions[at];
         if !self.world.is_generic(unit, decl) {
-            let id = self.world.plain(unit, at)?;
-            return self.invoke(id, Sent { own: None, call, made: Vec::new() }, span);
+            return self.plain_call((unit, at), call, span);
         }
         let (args, made) = self.told_args((unit, decl), call, wanted, span)?;
         if let Some(owned) = self.owned_items((unit, decl), &args, &made, span)? {
@@ -204,6 +215,24 @@ impl FnCx<'_, '_> {
         self.separated((unit, decl), &args, span)?;
         self.not_endless(decl, span)?;
         let id = self.world.instance(unit, at, args)?;
+        self.invoke(id, Sent { own: None, call, made }, span)
+    }
+
+    fn plain_call(&mut self, (unit, at): (usize, usize), call: &ast::Call, span: Span) -> Checked<ExprId> {
+        let (decl, _) = self.world.units[unit].found.functions[at];
+        let mut made = Vec::new();
+        if let (Some(asks), [only], true) = (
+            told_by(&self.world.units[unit].module.exprs, &decl.decorators, "asks"),
+            call.args.as_slice(),
+            call.keywords.is_empty(),
+        ) {
+            let value = self.expr(*only)?;
+            if let Some(func) = self.method_of(value, &asks) {
+                return self.send(func, value, Vec::new(), span);
+            }
+            made.push(Some(value));
+        }
+        let id = self.world.plain(unit, at)?;
         self.invoke(id, Sent { own: None, call, made }, span)
     }
 

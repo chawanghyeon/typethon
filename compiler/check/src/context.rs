@@ -384,6 +384,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
     }
 
     pub(crate) fn local(&mut self, name: &Name, kind: Type, span: Span) -> LocalId {
+        self.world.has_parts |= matches!(kind, Type::Part(_));
         self.held(name, kind, span, Hold::Own)
     }
 
@@ -437,7 +438,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
 
     pub(crate) fn kept(&mut self, value: ExprId) -> (LocalId, ExprId) {
         let (of, span) = (self.slot(value), self.tree[value].span);
-        let local = self.hidden(of.clone(), span);
+        let local = self.hidden(of.plain().clone(), span);
         (local, self.add(ExprKind::Local(local), of, span))
     }
 

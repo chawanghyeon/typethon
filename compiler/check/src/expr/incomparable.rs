@@ -16,7 +16,7 @@ impl FnCx<'_, '_> {
         let (a, b) = (&self.of(left), &self.of(right));
         if a != b {
             let text = format!("unsupported operand types {a} and {b}");
-            let fix = self.sides_met(left, right);
+            let fix = self.sides_met(left, right).or_else(|| self.typed_side(left, right));
             return self.fail_near(Code::UnsupportedOperator, span, text, fix);
         }
         if self.is_error(a)? {

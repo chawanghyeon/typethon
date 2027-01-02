@@ -13,6 +13,9 @@ impl FnCx<'_, '_> {
         if !call.keywords.is_empty() {
             return Ok(None);
         }
+        if let Some(made) = self.open_by_name(how, &call.args, span)? {
+            return Ok(Some(made));
+        }
         let name = call.args.get(1).and_then(|id| self.literal_text(*id));
         match (how, name, call.args.as_slice()) {
             ("getattr", Some(name), [of, _]) => self.along(*of, &name, span).map(Some),
@@ -72,12 +75,17 @@ impl FnCx<'_, '_> {
         let [of, name, value] = call.args[..] else {
             return Ok(None);
         };
-        let name = self.literal_text(name).filter(|_| self.is_builtin(call.callee, "setattr"));
-        let Some(name) = name.filter(|_| call.keywords.is_empty()) else {
+        if !self.is_builtin(call.callee, "setattr") || !call.keywords.is_empty() {
             return Ok(None);
-        };
+        }
         let made = self.expr(of)?;
         let value = Given { made: self.expr(value)?, written: value, at: None };
+        if let Some(stored) = self.open_set_by_name((made, name), &value)? {
+            return Ok(Some(stored));
+        }
+        let Some(name) = self.literal_text(name) else {
+            return Ok(None);
+        };
         let name = Name::from(name);
         let Some(place) = self.field(made, &name, span)? else {
             let text = format!("`{}` has no field `{name}`", self.of(made));

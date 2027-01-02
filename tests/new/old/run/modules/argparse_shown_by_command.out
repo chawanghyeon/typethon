@@ -1,0 +1,5 @@
+Namespace(command='add', value=3)
+Namespace(command='name', value='ann')
+Namespace(command='label', value='b') Namespace(command='many', value=['a', 'b'])
+True
+False

@@ -289,6 +289,8 @@ class Writer[H]:
             self.on_float(value)
         elif value is None:
             self.on_none()
+        elif isinstance(value, Held[Kept]):
+            raise TypeError(f"Object of type {value.read().name()} is not JSON serializable")
         else:
             self.on_list(value)
 

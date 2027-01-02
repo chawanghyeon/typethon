@@ -1,11 +1,10 @@
 use resolve::Bound;
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Literal, Name};
-use types::{ClassId, ExprId, ExprKind, Hold, LocalId, Start, Type};
+use types::{ClassId, ExprId, ExprKind, Hold, LocalId, Type};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
-use declare::name::names::classes;
 use declare::world::in_program;
 
 impl FnCx<'_, '_> {
@@ -176,29 +175,6 @@ impl FnCx<'_, '_> {
         let Bound::Function(at) = bound else { return None };
         let whole = &self.world.units[unit].found.functions[at].0.name;
         self.world.bound(unit, &format!("{whole}__{name}")).filter(|(unit, _)| !in_program(*unit))
-    }
-
-    pub(crate) fn default(&mut self, start: &Start, span: Span) -> Checked<ExprId> {
-        match start {
-            Start::Literal(value) => self.literal(value, span),
-            Start::Value(at) => {
-                let kind = self.world.values[*at].kind.clone().ok_or(Failed)?;
-                Ok(self.add(ExprKind::Global(*at), kind, span))
-            }
-        }
-    }
-
-    pub(crate) fn literal(&mut self, value: &Literal, span: Span) -> Checked<ExprId> {
-        if *value == Literal::HugeInt {
-            return self.fail(Code::IntegerOverflow, span, "this int does not fit in 64 bits");
-        }
-        if matches!(value, Literal::Bytes(_)) {
-            let held = self.add(ExprKind::Literal(value.clone()), Type::Str, span);
-            let decl = self.world.library_class(classes::BYTES).ok_or(Failed)?;
-            return self.made_object(decl, vec![held], span);
-        }
-        let of = declare::func::signatures::literal_type(value);
-        Ok(self.add(ExprKind::Literal(value.clone()), of, span))
     }
 
     pub(super) fn attribute(&mut self, of: ast::ExprId, name: &Name, span: Span) -> Checked<ExprId> {
@@ -373,12 +349,16 @@ impl FnCx<'_, '_> {
         if self.scope.in_program() && self.owners(name).contains(&holder) {
             return self.method_read(of, name, span);
         }
+        if let Some(read) = self.open_read(of, name, span)? {
+            return Ok(read);
+        }
         if &**name == "_fields"
             && let Some(names) = self.field_names(&kind, span)
         {
             return Ok(self.after_made(of, names, span));
         }
         let fix = self.key_written(&kind, name, span).or_else(|| self.world.near_member(&kind, name, span));
+        let fix = fix.or_else(|| self.typed_holder(&kind, name, span));
         self.fail_near(Code::UnresolvedAttribute, span, format!("`{kind}` has no field `{name}`"), fix)
     }
 

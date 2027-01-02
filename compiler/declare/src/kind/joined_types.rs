@@ -40,7 +40,7 @@ impl World<'_> {
             }
             names.join(" | ")
         };
-        (!all.is_empty()).then(|| format!("{}{none}", text.unwrap_or_else(names)))
+        (!all.is_empty()).then(|| self.as_written(&format!("{}{none}", text.unwrap_or_else(names))))
     }
 
     fn joined_tuples(&self, all: &[Type], is_filled: bool) -> Option<String> {

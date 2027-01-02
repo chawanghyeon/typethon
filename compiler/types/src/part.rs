@@ -35,6 +35,14 @@ impl Constant {
         }
     }
 
+    pub fn literal(&self) -> Literal {
+        match self {
+            Self::Bool(value) => Literal::Bool(*value),
+            Self::Int(value) => Literal::Int(*value),
+            Self::Str(value) => Literal::Str(value.clone()),
+        }
+    }
+
     pub fn of_kind(of: &Type) -> Option<&Self> {
         match of.constants() {
             Some([only]) => Some(only),

@@ -474,7 +474,7 @@ impl FnCx<'_, '_> {
         if param.passing == Passing::Named {
             return self.keyword_table(param, std::mem::take(named), span);
         }
-        let made = self.default(param.default.as_ref().ok_or(Failed)?, span)?;
+        let made = self.default_for(param, span)?;
         if let Some(passed) = self.passed_as(made, param) {
             return Ok(passed);
         }

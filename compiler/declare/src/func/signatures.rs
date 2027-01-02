@@ -274,8 +274,7 @@ pub fn parameter(
         }
         (_, written) => written.map(|id| kinds::contract(world, scope, id)),
     };
-    let default = param.default.map(|id| default_of(world, (scope.unit, home), id));
-    let default = default.transpose()?;
+    let default = param.default.map(|id| started(world, (scope.unit, home), id)).transpose()?;
     if let (None, Some(Start::Literal(value))) = (&kind, &default) {
         world.passed(at.0, at.1, literal_type(value));
     }
@@ -283,13 +282,42 @@ pub fn parameter(
     if matches!(param.passing, Passing::Rest | Passing::Named) {
         return packs(world, param, kind);
     }
-    if let (Some(id), Some(Start::Literal(value))) = (param.default, &default)
-        && !world.fits(&told_literal(value), &kind)
-    {
-        mismatch(world, scope.unit, id, (&param.name, &kind, &literal_type(value)));
-    }
+    default_fits(world, scope.unit, param, (&kind, default.as_ref()));
     made_once(world, (scope.unit, at.0), param.default.filter(|_| is_made(&default)), (mode, &kind))?;
     Ok(ParamType { name: param.name.clone(), kind, mode, passing: param.passing, default })
+}
+
+fn default_fits(
+    world: &mut World,
+    unit: usize,
+    param: &ast::Param,
+    (kind, default): (&Type, Option<&Start>),
+) {
+    let (Some(id), Some(default)) = (param.default, default) else { return };
+    let got = match default {
+        Start::Literal(value) if !world.fits(&told_literal(value), kind) => literal_type(value),
+        Start::Empty if !takes_empty(world, unit, param.annotation, kind) => Type::Tuple(Arc::from([])),
+        _ => return,
+    };
+    mismatch(world, unit, id, (&param.name, kind, &got));
+}
+
+fn started(world: &mut World, of: (usize, Option<usize>), id: ast::ExprId) -> Checked<Start> {
+    match &world.units[of.0].module.exprs[id].kind {
+        ExprKind::Tuple(all) if all.is_empty() => Ok(Start::Empty),
+        _ => default_of(world, of, id),
+    }
+}
+
+fn takes_empty(world: &World, unit: usize, written: Option<ast::ExprId>, kind: &Type) -> bool {
+    let exprs = &world.units[unit].module.exprs;
+    let head = written.map(|id| match &exprs[id].kind {
+        ExprKind::Subscript(of, _) => &exprs[*of].kind,
+        whole => whole,
+    });
+    let is_any_row =
+        matches!(head, Some(ExprKind::Name(name) | ExprKind::Attribute(_, name)) if &**name == "Iterable");
+    is_any_row || world.many_of(kind).is_some() || world.fits(&Type::Tuple(Arc::from([])), kind)
 }
 
 fn is_made(default: &Option<Start>) -> bool {

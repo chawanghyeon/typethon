@@ -1,0 +1,8 @@
+ttw__x 6 usage: named [-h] [--prefix PREFIX]
+
+ttw__text and $text
+
+options:
+  -h, --help       show this help message and exit
+  --prefix PREFIX
+

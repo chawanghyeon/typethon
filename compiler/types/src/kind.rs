@@ -183,6 +183,7 @@ pub struct FuncId(pub u32);
 
 #[derive(Debug, Clone)]
 pub enum Start {
+    Empty,
     Literal(Literal),
     Value(usize),
 }

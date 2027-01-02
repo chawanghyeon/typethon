@@ -204,6 +204,9 @@ impl FnCx<'_, '_> {
             return Ok(self.text_literal(&name, span));
         }
         let class = self.of(value).class().ok_or(Failed)?;
+        if self.world.func_type(&self.of(value)).is_some() {
+            return Ok(self.running_name(class, value, span));
+        }
         let name = self.world.python_name(self.world.infos[large(class.0)].decl);
         Ok(self.text_literal(&name, span))
     }

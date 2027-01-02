@@ -1,0 +1,7 @@
+alpha 3 0.5 False 0 [] fast None
+alpha 7 2.25 True 2 ['a', 'b'] fast file.txt
+-weird- 3 0.5 True 0 [] slow None
+beta -1 0.5 False 0 ['x'] fast None
+beta 3 -4.0 False 0 [] fast None
+['gamma', '5', 'o']
+[] 0

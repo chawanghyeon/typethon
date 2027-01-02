@@ -78,6 +78,7 @@ impl FnCx<'_, '_> {
         } else {
             (format!("`{name}` needs a {}, got {of}", owners.join(" or ")), None)
         };
+        let fix = fix.or_else(|| self.typed_holder(of, name, span));
         self.fail_near(Code::UnresolvedAttribute, span, text, fix)
     }
 

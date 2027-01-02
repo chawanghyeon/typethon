@@ -9,8 +9,12 @@ use declare::name::names::{Helper, classes, functions, methods};
 impl FnCx<'_, '_> {
     pub(super) fn any_shape(&mut self, id: ast::ExprId, wanted: Option<Type>) -> Option<Type> {
         let wanted = wanted?;
-        if !self.world.is_any(&wanted) {
+        let is_given = self.world.args_as(&wanted, classes::GIVEN).is_some();
+        if !self.world.is_any(&wanted) && !is_given {
             return Some(wanted);
+        }
+        if is_given && !self.is_empty_display(id) {
+            return None;
         }
         let name = match &self.exprs[id].kind {
             Ast::List(_) | Ast::Many { how: Many::List, .. } => "list",
@@ -32,7 +36,7 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn any_of(&mut self, value: ExprId, span: Span) -> Option<ExprId> {
+    pub(super) fn any_of(&mut self, value: ExprId, span: Span) -> Option<ExprId> {
         let any = self.world.any_type().ok()?;
         let kind = self.world.classes[any.class()?].fields.first()?.kind.clone();
         let value = self.add(ExprKind::Into(value), kind, span);
@@ -53,7 +57,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn any_from(&mut self, made: ExprId) -> Option<ExprId> {
         let (of, span) = (self.of(made), self.tree[made].span);
-        if !self.world.goes_into_any(&of) {
+        if !self.world.goes_into_any(&of) && self.scope.in_program() {
             return None;
         }
         match &of {
@@ -72,7 +76,7 @@ impl FnCx<'_, '_> {
                 let plain = self.plain(made).ok()?;
                 self.any_from(plain)
             }
-            _ => self.many_into_any(made, &of, span),
+            _ => self.many_into_any(made, &of, span).or_else(|| self.kept_in_any(made)),
         }
     }
 
@@ -135,12 +139,14 @@ impl FnCx<'_, '_> {
         match of {
             Type::None | Type::Bool | Type::Int | Type::Float | Type::Str => true,
             Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.is_readable(one, seen)),
+            Type::Part(part) => self.is_readable(&part.of, seen),
             _ if self.world.is_any(of) || self.reads_keys(of, seen) => true,
             _ => {
                 let names = ["list", "set", "tuple", "dict"];
                 match names.iter().find_map(|name| self.world.args_as(of, name)) {
                     Some([item] | [Type::Str, item]) => self.is_readable(item, seen),
-                    _ => false,
+                    Some(_) => false,
+                    None => self.is_kept(of),
                 }
             }
         }
@@ -156,6 +162,7 @@ impl FnCx<'_, '_> {
             Type::Str => functions::TO_STR,
             Type::Tuple(all) => return self.parts_read(made, faults, all),
             Type::Union(all) => return self.member_read(made, faults, (wanted, all)),
+            Type::Part(part) => return self.part_of_any(made, faults, part),
             _ => return self.class_read(made, faults, wanted),
         };
         self.library(name, vec![made, faults], span).ok()
@@ -174,7 +181,9 @@ impl FnCx<'_, '_> {
             ("tuple", functions::TO_MANY),
             ("dict", functions::TO_DICT),
         ];
-        let known = names.iter().find(|(name, _)| self.world.args_as(wanted, name).is_some())?;
+        let Some(known) = names.iter().find(|(name, _)| self.world.args_as(wanted, name).is_some()) else {
+            return self.kept_read(made, wanted);
+        };
         let item = self.world.args_as(wanted, known.0)?.last()?.clone();
         self.made_by(known.1, vec![item], vec![made, faults], self.tree[made].span)
     }

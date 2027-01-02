@@ -68,10 +68,11 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn enum_named(&mut self, id: ast::ExprId) -> Option<(ClassId, Arc<Members>)> {
-        let Ast::Name(name) = &self.exprs[id].kind else {
-            return None;
+        let class = match &self.exprs[id].kind {
+            Ast::Name(name) => self.class_called(name)?,
+            Ast::Attribute(..) => self.plain_class(id)?,
+            _ => return None,
         };
-        let class = self.class_called(name)?;
         self.world.members_of(class).map(|members| (class, members))
     }
 

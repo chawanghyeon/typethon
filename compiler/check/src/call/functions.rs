@@ -262,7 +262,7 @@ impl<'a> FnCx<'_, 'a> {
         for (at, (param, slot)) in params.iter().zip(slots).enumerate() {
             let value = match (slot, &param.default) {
                 (Some(value), _) => value,
-                (None, Some(default)) => self.default(default, span)?,
+                (None, Some(_)) => self.default_for(param, span)?,
                 (None, None) if param.passing == ast::Passing::Rest => {
                     self.packed_steps(param, Vec::new(), span)?
                 }

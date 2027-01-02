@@ -44,8 +44,11 @@ impl FnCx<'_, '_> {
         let Some(class) = of.class() else {
             return Vec::new();
         };
-        let decl = self.world.infos[large(class.0)].decl;
-        let name = self.world.python_name(decl);
+        let info = &self.world.infos[large(class.0)];
+        let name = match info.calls {
+            Some(calls) => self.world.func(calls).name.rsplit('.').next().unwrap_or("").into(),
+            None => self.world.python_name(info.decl),
+        };
         let told =
             if is_name { self.text_literal(&name, span) } else { self.literal_int(i64::from(class.0), span) };
         vec![StmtKind::Return(Some(told))]
@@ -144,9 +147,10 @@ impl FnCx<'_, '_> {
     fn same_member(&mut self, one: &Type, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
         let of = self.of(right);
         let mut whole = self.literal(&Literal::Bool(false), span)?;
-        let others: Vec<Type> =
-            of.members().iter().filter(|other| self.world.may_be_equal(one, other)).cloned().collect();
-        for other in &others {
+        for other in of.members() {
+            if !self.may_equal(one, other) {
+                continue;
+            }
             let mut found = self.is_member(right, vec![other.clone()], span);
             if *one != Type::None {
                 let (a, b) = (self.seen_as(left, one.clone()), self.seen_as(right, other.clone()));

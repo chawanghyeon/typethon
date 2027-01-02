@@ -40,7 +40,7 @@ error[missing-annotation]: function `nothing` needs a return annotation
    | ^^^^^^^^^^^^^^
    = help: yield a value each time, and write its type: `-> Iterator[...]`
 
-error[invalid-assignment]: this default must be tuple[str, str], got tuple[()]
+error[invalid-assignment]: cannot assign tuple[()] to `by` of type tuple[str, str]
   --> results_told.py:34:45
    |
 34 | def padded(text: str, by: tuple[str, str] = ()) -> str:

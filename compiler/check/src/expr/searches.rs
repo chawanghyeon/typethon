@@ -286,7 +286,7 @@ impl FnCx<'_, '_> {
         if taken.iter().any(Type::is_unknown) && !self.world.errors.is_empty() {
             return Err(Failed);
         }
-        if !is_home || !taken.first().is_some_and(|one| self.world.may_be_equal(&of, one)) {
+        if !is_home || !taken.first().is_some_and(|one| self.may_equal(&of, one)) {
             let text = format!("cannot look for {of} in {}", self.of(home));
             return self.fail(Code::UnsupportedOperator, span, text);
         }

@@ -1,6 +1,6 @@
 use types::syntax::Compare;
 use types::syntax::diagnostics::{Code, Fix, Span, small};
-use types::{ClassId, ExprId, ExprKind, StmtKind, Type};
+use types::{ClassId, ExprId, ExprKind, FuncId, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::expr::derive::answered;
@@ -36,6 +36,23 @@ impl FnCx<'_, '_> {
         }
         let func = self.world.derived(Derive::Equal, &of);
         Ok(Some(self.add(ExprKind::Call(func, vec![left, right]), Type::Bool, span)))
+    }
+
+    pub(super) fn may_equal(&mut self, a: &Type, b: &Type) -> bool {
+        self.world.may_be_equal(a, b) || self.takes_to_compare(a, b) || self.takes_to_compare(b, a)
+    }
+
+    fn takes_to_compare(&mut self, own: &Type, other: &Type) -> bool {
+        let func = own.class().and_then(|class| self.world.method(class, "__eq__"));
+        func.is_some_and(|func| self.takes_wide(func, other))
+    }
+
+    pub(super) fn takes_wide(&self, func: FuncId, of: &Type) -> bool {
+        let params = self.world.func(func).params.as_ref();
+        params.and_then(|params| params.get(1)).is_some_and(|param| {
+            matches!(param.kind, Type::Union(_))
+                && of.members().iter().all(|one| param.kind.members().contains(one))
+        })
     }
 
     pub(super) fn alike(

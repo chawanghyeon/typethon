@@ -76,18 +76,26 @@ impl FnCx<'_, '_> {
             return Ok(Some(made));
         }
         let name = special(op);
-        if let Some(made) = self.sent_one(left, &format!("__{name}__"), right, span)? {
+        let asked = self.for_float(left, format!("__{name}__"), right);
+        if let Some(made) = self.sent_one(left, &asked, right, span)? {
             return Ok(Some(made));
         }
         if self.tree[right].of.class().is_none() {
             return Ok(None);
         }
         let (kept, read) = self.lent(left);
-        let made = self.sent_one(right, &format!("__r{name}__"), read, span)?;
+        let asked = self.for_float(right, format!("__r{name}__"), left);
+        let made = self.sent_one(right, &asked, read, span)?;
         Ok(made.map(|made| {
             let of = self.of(made);
             self.add(ExprKind::Set(kept, left, made), of, span)
         }))
+    }
+
+    fn for_float(&mut self, own: ExprId, name: String, other: ExprId) -> String {
+        let twin = format!("{}__float", name.trim_matches('_'));
+        let has_twin = self.of(other) == Type::Float && self.method_of(own, &twin).is_some();
+        if has_twin { twin } else { name }
     }
 
     fn new_added(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {
@@ -234,13 +242,8 @@ impl FnCx<'_, '_> {
 
     fn sent_wide(&mut self, own: ExprId, name: &str, other: ExprId, span: Span) -> Checked<Option<ExprId>> {
         let Some(func) = self.method_of(own, name) else { return Ok(None) };
-        let params = self.world.func(func).params.as_ref();
         let of = self.of(other);
-        let takes = params.and_then(|params| params.get(1)).is_some_and(|param| {
-            matches!(param.kind, Type::Union(_))
-                && of.members().iter().all(|one| param.kind.members().contains(one))
-        });
-        if takes { self.sent_one(own, name, other, span) } else { Ok(None) }
+        if self.takes_wide(func, &of) { self.sent_one(own, name, other, span) } else { Ok(None) }
     }
 
     fn sides_alike(&mut self, op: Compare, left: ExprId, right: ExprId) -> Option<(ExprId, ExprId)> {

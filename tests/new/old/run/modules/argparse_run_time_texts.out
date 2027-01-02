@@ -1,0 +1,36 @@
+usage: texts [-h] [--name NAME] [--home HOME] [--version]
+
+EXAMPLES:
+  it --NAME ONE
+  it --NAME TWO
+
+options:
+  -h, --help   show this help message and exit
+  --name NAME  a name for 1.53 (default: x)
+  --home HOME  where, else nowhere
+  --version    show program's version number and exit
+
+examples:
+  texts --name one
+  texts --name two
+nowhere
+texts 1.53
+exit 0
+3
+run
+usage: given [-h] [--count COUNT] {run} ...
+
+positional arguments:
+  {run}
+    run          1.53
+
+options:
+  -h, --help     show this help message and exit
+  --count COUNT  how many times again (default: 2)
+exit 0
+usage: given run [-h]
+
+options:
+  -h, --help  show this help message and exit
+exit 0
+exit 2

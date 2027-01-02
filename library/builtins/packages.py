@@ -758,6 +758,8 @@ def package_of_any(x: Any) -> PackageObject:
         return package_of_list(value.read())
     if isinstance(value, Held[dict[str, Any]]):
         return package_of_dict(value.read())
+    if isinstance(value, Held[Kept]):
+        raise TypeError(f"a {value.read().name()} inside an `Any` does not go into Python")
     return package_of_many(value)
 
 

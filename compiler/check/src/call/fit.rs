@@ -83,13 +83,11 @@ impl FnCx<'_, '_> {
         if self.world.is_any(wanted) || self.is_package(wanted) {
             return self.sent_outside(made, wanted);
         }
-        if let Type::Lent(inner) = wanted {
-            let inner = self.fitted(made, inner)?;
-            return Some(self.lend(inner));
+        if let Some(made) = self.given_whole(made, wanted) {
+            return Some(made);
         }
-        if let Type::To(inner) = wanted {
-            let inner = self.fitted(made, inner)?;
-            return Some(self.point(inner, wanted));
+        if let Some(made) = self.pointed_to(made, wanted) {
+            return made;
         }
         let fits = self.world.fits(got, wanted);
         if !fits && (self.world.is_any(got) || self.is_package(got)) {
@@ -99,6 +97,14 @@ impl FnCx<'_, '_> {
             return Some(made);
         }
         if fits { self.turned_into(made, wanted) } else { self.turned_whole(made, wanted) }
+    }
+
+    fn pointed_to(&mut self, made: ExprId, wanted: &Type) -> Option<Option<ExprId>> {
+        let (Type::Lent(inner) | Type::To(inner)) = wanted else { return None };
+        Some(self.fitted(made, inner).map(|inner| match wanted {
+            Type::Lent(_) => self.lend(inner),
+            _ => self.point(inner, wanted),
+        }))
     }
 
     fn read_or_loosened(&mut self, made: ExprId, wanted: &Type, fits: bool) -> Option<ExprId> {
