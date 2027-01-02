@@ -762,9 +762,7 @@ def text_of(s: str | bytes | bytearray) -> str:
         return s
     data = bytes_seen(s)
     codec = wide_codec(data)
-    if codec not in ("utf-8", "utf-8-sig"):
-        raise UnicodeError(f"JSON in {codec}: decode the bytes first, as in `json.loads(data.decode('{codec}'))`")
-    return data[3:].decode() if codec == "utf-8-sig" else data.decode()
+    return data.decode(codec)
 
 
 def parsed[H](text: str, hooks: own[H]) -> Any:

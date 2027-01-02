@@ -1,0 +1,14 @@
+2 é
+ é
+
+2 b'\xe9\n' é
+ é
+
+3 b'\xef\xbb\xbf\xc3\xa9\xe2\x82\xac\r\n' é€
+
+3 ??
+ ??
+
+UnicodeEncodeError 'ascii' codec can't encode character '\xe9' in position 0: ordinal not in range(128)
+LookupError unknown encoding: nope
+b'\xff\xfe\xe9\x00' é

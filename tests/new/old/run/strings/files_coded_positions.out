@@ -1,0 +1,13 @@
+utf-8 'café\n' 6 'na' 8 'ïve\nend\n' True
+6 'naïve\n' 13 'e' 14 0 'café\n'
+utf-8-sig 'café\n' 9 'na' 11 'ïve\nend\n' True
+9 'naïve\n' 16 'e' 17 0 'café\n'
+latin-1 'café\n' 5 'na' 7 'ïve\nend\n' True
+5 'naïve\n' 11 'e' 12 0 'café\n'
+cp1252 'café\n' 5 'na' 7 'ïve\nend\n' True
+5 'naïve\n' 11 'e' 12 0 'café\n'
+utf-16-le 'café\n' 10 'na' 14 'ïve\nend\n' True
+10 'naïve\n' 22 'e' 24 0 'café\n'
+utf-16-be 'café\n' 10 'na' 14 'ïve\nend\n' True
+10 'naïve\n' 22 'e' 24 0 'café\n'
+'éa\r\n' 4 'b\r\n' 7

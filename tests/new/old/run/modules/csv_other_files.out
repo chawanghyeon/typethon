@@ -1,0 +1,6 @@
+['name', 'note']
+['a', 'two\r\nlines, "quoted"']
+{'name': 'a', 'note': 'two\r\nlines, "quoted"'}
+[['a', 'b'], ['1', '2']]
+['name', 'city']
+['Zoë', 'Köln, Rhein']

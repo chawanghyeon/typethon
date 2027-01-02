@@ -898,6 +898,7 @@ run/modules/csv_field_limit.py
 run/modules/csv_files.py
 run/modules/csv_line_num.py
 run/modules/csv_names.py
+run/modules/csv_other_files.py
 run/modules/csv_rows_before_a_failure.py
 run/modules/csv_strict_and_tuples.py
 run/modules/datagram_of_size_zero.py
@@ -946,6 +947,7 @@ run/modules/library_bisect_any_items.py
 run/modules/library_calls_no_method.py
 run/modules/library_chainmap_child.py
 run/modules/library_chainmap_setdefault.py
+run/modules/library_codecs_open.py
 run/modules/library_contextvars.py
 run/modules/library_contextvars_tasks.py
 run/modules/library_copy.py
@@ -1014,6 +1016,7 @@ run/modules/os_path_more.py
 run/modules/os_pathlike.py
 run/modules/os_process_more.py
 run/modules/os_walk.py
+run/modules/path_encodings.py
 run/modules/path_or_text.py
 run/modules/path_shown.py
 run/modules/path_write_refused.py
@@ -1104,6 +1107,7 @@ run/modules/tomllib_document.py
 run/modules/tomllib_errors.py
 run/modules/tomllib_load.py
 run/modules/typing_names.py
+run/modules/unquote_encodings.py
 run/modules/unsupported_operation.py
 run/modules/urlencode_bytes.py
 run/modules/urlencode_doseq.py
@@ -1118,6 +1122,7 @@ run/modules/xml_document_types.py
 run/modules/xml_entities_and_names.py
 run/modules/xml_errors.py
 run/modules/xml_mark_and_encoding.py
+run/modules/xml_mark_positions.py
 run/modules/xml_saxutils.py
 run/modules/xml_undefined_entities.py
 run/modules/xml_write.py
@@ -1403,6 +1408,7 @@ run/programs/habits_life.py
 run/programs/stack_vm.py
 run/programs/stream_value_read.py
 run/programs/token_tree.py
+run/strings/backslash_replaced.py
 run/strings/bytearray_changes.py
 run/strings/bytearray_of_literal.py
 run/strings/bytearray_value_before_index.py
@@ -1417,9 +1423,11 @@ run/strings/bytes_more_methods.py
 run/strings/bytes_owned.py
 run/strings/capwords.py
 run/strings/encode_with_surrogate_handlers.py
+run/strings/encodings_of_files.py
 run/strings/error_handler_names.py
 run/strings/file_as_items.py
 run/strings/files_binary.py
+run/strings/files_coded_positions.py
 run/strings/files_errors.py
 run/strings/files_growing.py
 run/strings/files_lone_returns.py

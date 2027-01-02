@@ -1,0 +1,14 @@
+b'one\r\ntwo\rthree\x0bfour\xe2\x80\xa8five\xc2\x85six\n\nlast!'
+'one\r\ntwo\rthree\x0bfour\u2028five\x85six\n\nlast!' ''
+["'one\\r\\n'", "'two\\r'", "'three\\x0b'", "'four\\u2028'", "'five\\x85'", "'six\\n'", "'\\n'", "'last!'"] UTF8
+'one\r\n' 'two\r' 'thr' '' 'ee\x0b'
+["'four\\u2028'", "'five\\x85'", "'six\\n'", "'\\n'", "'last!'"] ''
+'one\r\n' 'two\r' 'three\x0bfour\u2028five\x85six\n\nlast!'
+b'caf\xe9 ?\n'
+b'caf\xe9 ?\nend\n'
+'caf\xe9 ?\nend\n'
+'caf\ufffd ?\nend\n'
+'utf-8' codec can't decode byte 0xff in position 3: invalid start byte
+'ascii' codec can't encode character '\xe9' in position 0: ordinal not in range(128)
+'cut '
+2 No such file or directory

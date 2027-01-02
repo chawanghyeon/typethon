@@ -476,7 +476,18 @@ class bytes:
 
     def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
         codec = codec_of(encoding)
+        if mark_size(codec) == 0:
+            return self.decoded_as(codec, errors)
+        plain, start = marked_as(codec, self)
+        if not is_wide(plain):
+            return self.cut(start, len(self) - start).decoded_as(plain, errors)
+        return wide_text(self, plain, start, errors)
+
+    @inner
+    def decoded_as(self, codec: int, errors: str, goes_on: bool = False) -> str:
         size = len(self)
+        if is_wide(codec):
+            return wide_text(self, codec, 0, errors)
         if codec == 0 and utf8_good(self.held, 0) == size or codec == 1 and self.isascii():
             return bytes_text(self.held, 0, size)
         maker = TextMaker()
@@ -487,13 +498,14 @@ class bytes:
             if good == size:
                 break
             at = good + 1
-            if codec == 2:
-                maker.add(chr(raw_text_byte(self.held, good)))
+            letter = page_letter(raw_text_byte(self.held, good), codec)
+            if letter != "":
+                maker.add(letter)
                 continue
             wrong = utf8_wrong(self.held, good) if codec == 0 else 1
             at = good + (wrong if wrong > 0 else size - good)
             if errors == "strict":
-                raise UnicodeDecodeError(codec_name(codec), self, good, at, self.wrong_reason(codec, good, wrong))
+                raise UnicodeDecodeError(codec_name(codec), self, good, at, self.wrong_reason(codec, good, wrong > 0 or goes_on))
             maker.add(undecoded(self.cut(good, at - good), errors))
         return maker.done()
 
@@ -507,10 +519,12 @@ class bytes:
         return at
 
     @inner
-    def wrong_reason(self, codec: int, at: int, wrong: int) -> str:
+    def wrong_reason(self, codec: int, at: int, goes_on: bool) -> str:
         if codec == 1:
             return "ordinal not in range(128)"
-        if wrong == 0:
+        if codec > 1 and codec_name(codec) == "charmap":
+            return unencodable(codec)
+        if not goes_on:
             return "unexpected end of data"
         first = raw_text_byte(self.held, at)
         return "invalid continuation byte" if 194 <= first <= 244 else "invalid start byte"
@@ -540,10 +554,6 @@ class bytes:
         if not self.is_numeral() or not is_float(text):
             raise ValueError(f"could not convert string to float: {self!r}")
         return str_to_float(text)
-
-
-def codec_name(codec: int) -> str:
-    return "utf-8" if codec == 0 else "ascii" if codec == 1 else "latin-1"
 
 
 class UnicodeDecodeError(UnicodeError):
@@ -636,19 +646,6 @@ def hex_value(letter: str) -> int:
     return lower - 87 if 97 <= lower <= 102 else -1
 
 
-def codec_of(name: str) -> int:
-    if name == "utf-8":
-        return 0
-    known = name.lower().replace("_", "-").replace(" ", "-")
-    if known in ("utf-8", "utf8", "u8", "utf", "cp65001"):
-        return 0
-    if known in ("ascii", "us-ascii", "646"):
-        return 1
-    if known in ("latin-1", "latin1", "iso-8859-1", "iso8859-1", "8859", "l1", "latin", "cp819"):
-        return 2
-    raise LookupError(f"unknown encoding: {name}")
-
-
 def undecoded(part: bytes, errors: str) -> str:
     if errors == "ignore":
         return ""
@@ -674,29 +671,6 @@ def unencoded(text: str, errors: str) -> str:
         code = ord(letter)
         maker.add(f"&#{code};" if errors == "xmlcharrefreplace" else escaped_letter(code, False))
     return maker.done()
-
-
-def str_encode(text: str, encoding: str = "utf-8", errors: str = "strict") -> bytes:
-    codec = codec_of(encoding)
-    if codec == 0 or str_isascii(text):
-        return bytes(text)
-    most = 128 if codec == 1 else 256
-    maker = TextMaker()
-    letters = [ord(letter) for letter in text]
-    at = 0
-    while at < len(letters):
-        if letters[at] < most:
-            maker.add_byte(letters[at])
-            at += 1
-            continue
-        end = at + 1
-        while end < len(letters) and letters[end] >= most:
-            end += 1
-        if errors in ("strict", "surrogateescape", "surrogatepass"):
-            raise UnicodeEncodeError(codec_name(codec), text, at, end, f"ordinal not in range({most})")
-        maker.add(unencoded(text[at:end], errors))
-        at = end
-    return bytes(maker.done())
 
 
 def bytes_zeros(count: int) -> bytes:

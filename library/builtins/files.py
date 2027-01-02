@@ -525,7 +525,9 @@ class TextIO:
         self.__encoding: str = encoding
         self.__errors: str = errors
         self.__line_buffering: bool = by_line
-        self.__codec: int = codec_of(encoding)
+        codec = codec_of(encoding)
+        raw = self.__cell.at()
+        self.__marks: Marked = Marked(codec, mark_size(codec) == 0 or not raw.can_move() or raw.tell() == 0)
         self.__newline: str | None = newline
         self.__chunk: bytes = b""
         self.__tail: bytes = b""
@@ -567,8 +569,8 @@ class TextIO:
     ) -> None:
         if encoding is not None:
             self.__encoding = encoding
-            self.__codec = codec_of(encoding)
-            if self.__cell.at().is_standard and self.__codec != 0:
+            self.__marks = Marked(codec_of(encoding), True)
+            if self.__cell.at().is_standard and self.__marks.codec != 0:
                 raise UnsupportedOperation("a standard stream is always UTF-8")
         if errors is not None:
             self.__errors = errors
@@ -646,7 +648,7 @@ class TextIO:
     def sunk(self: inout[Self]) -> int:
         self.__is_open()
         self.__cell.at().must_write("not writable")
-        if self.__codec != 0 or self.__newline not in (None, "", "\n"):
+        if self.__marks.codec != 0 or self.__newline not in (None, "", "\n"):
             raise UnsupportedOperation("only a UTF-8 file with plain newlines takes what is printed")
         return self.__cell.at().sunk()
 
@@ -673,15 +675,20 @@ class TextIO:
         end = len(data)
         newline = self.__newline
         joins = newline is None or newline == "" or newline == "\r\n"
+        skipped = self.__marks.skips(data, is_last)
+        if skipped < 0:
+            self.__tail = data
+            return
+        if skipped > 0:
+            data = data.cut(skipped, end - skipped)
+            end -= skipped
+        codec = self.__marks.now
         if not is_last:
-            if self.__codec == 0:
-                end = tail_start(data)
-            if joins and end > 0 and end == len(data) and data[end - 1] == 13:
-                end -= 1
+            end = whole_part(data, codec, joins)
         self.__chunk = data.cut(0, end)
         self.__tail = data.cut(end, len(data) - end)
-        text = self.__chunk.decode(self.__encoding, self.__errors)
-        self.__is_plain = raw_text_bytes(text) == end and self.__errors == "strict"
+        text = self.__chunk.decoded_as(codec, self.__errors, len(self.__tail) > 0)
+        self.__is_plain = not is_wide(codec) and raw_text_bytes(text) == end and self.__errors == "strict"
         if newline is None and "\r" in text:
             text = text.replace("\r\n", "\n").replace("\r", "\n")
             self.__is_plain = False
@@ -781,7 +788,7 @@ class TextIO:
         self.__cell.at().must_write("not writable")
         newline = self.__newline
         sent = text if newline is None or newline == "" or newline == "\n" else text.replace("\n", newline)
-        self.__cell.at().write(str_encode(sent, self.__encoding, self.__errors))
+        self.__cell.at().write(self.__marks.encoded(sent, self.__errors))
         self.__forget()
         if self.__line_buffering and ("\n" in text or "\r" in text):
             self.__cell.at().flush()
@@ -807,17 +814,17 @@ class TextIO:
         if self.__is_plain:
             return self.__at
         chunk = self.__chunk
+        codec = self.__marks.now
+        unit = unit_size(codec)
         at = 0
         made = 0
         while made < self.__at:
-            byte = chunk[at]
-            size = 1
-            if byte == 13 and self.__newline is None and at + 1 < len(chunk) and chunk[at + 1] == 10:
-                size = 2
-            elif byte >= 128 and self.__codec == 0:
-                size = letter_size(chunk, at)
-            part = chunk.cut(at, size).decode(self.__encoding, self.__errors)
-            made += 1 if byte == 13 else raw_text_bytes(part)
+            size = letter_room(chunk, at, codec)
+            is_return = size == unit and unit_at(chunk, at, codec) == 13
+            if is_return and self.__newline is None and at + 2 * unit <= len(chunk):
+                size += unit if unit_at(chunk, at + unit, codec) == 10 else 0
+            part = chunk.cut(at, size).decoded_as(codec, self.__errors)
+            made += 1 if is_return else raw_text_bytes(part)
             at += size
         return at
 
@@ -831,6 +838,10 @@ class TextIO:
             raise ValueError(f"negative seek position {cookie}")
         place = self.tell() if whence == 1 else cookie
         self.__forget()
+        if whence == 0 and cookie == 0:
+            self.__marks.restart()
+        elif whence == 0:
+            self.__marks.go_on()
         return self.__cell.at().seek(place, 2 if whence == 2 else 0)
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
@@ -891,6 +902,8 @@ def open(
     closefd: bool = True,
 ) -> TextIO:
     must_be_text(buffering, newline)
+    if encoding is not None and "\0" in encoding:
+        raise ValueError("embedded null character")
     return text_of_file(OpenFile(file, mode, buffering, closefd), mode, buffering, encoding, errors, newline)
 
 
