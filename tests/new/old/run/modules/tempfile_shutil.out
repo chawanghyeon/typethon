@@ -1,0 +1,21 @@
+True True True
+alpha
+a.txt alpha
+alpha
+same file
+is a directory
+['one', 'one/mid.txt', 'one/two', 'one/two/low.txt', 'top.txt']
+target exists
+extra
+False mid
+True
+False True
+False
+[Errno 2] No such file or directory: '/typethon_no_such_dir/z'
+False
+True True True
+False
+True
+False
+tmp True
+True None

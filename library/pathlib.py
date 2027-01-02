@@ -3,7 +3,7 @@ from collections.abc import Callable, Iterator
 from typing import Self
 
 from _patterns import fits, fits_path, has_magic
-from _system import FOLDER, is_kind, list_folder
+from _system import FOLDER, is_kind, list_folder, owner_name
 from _walk import Walk
 from typethon import borrow, inout, own
 
@@ -16,9 +16,6 @@ __lacks__ = {
 
 EXISTS = 1
 STEP = 2
-
-
-def owner_name(number: int, is_group: bool) -> str: ...
 
 
 def root_size(text: str) -> int:

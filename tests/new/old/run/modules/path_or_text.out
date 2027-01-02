@@ -1,0 +1,5 @@
+a
+3 3 b c a/b a//b
+x/y sp_one.txt x//y <sp_one.txt> sp_one.txt <q/r> r none
+[3, 3]
+3 True

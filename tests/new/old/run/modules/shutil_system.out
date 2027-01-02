@@ -1,0 +1,9 @@
+None
+True True
+None True
+True
+user and/or group must be set
+no such user: 'no_such_user_here'
+no such group: 'no_such_group_here'
+True True True
+100 30 os.terminal_size(columns=100, lines=30)

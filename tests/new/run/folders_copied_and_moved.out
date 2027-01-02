@@ -1,0 +1,19 @@
+plain.txt text False
+folder/source.txt
+True 0o640
+SameFileError FileNotFoundError
+[Errno 2] No such file or directory: 'same'
+SpecialFileError
+['a.py', 'inner', 'inner/b.py']
+copies b.py
+FileExistsError
+1 ['a.py', 'a.pyc', 'inner', 'inner/b.py']
+True False
+Error
+['a.py', 'inner', 'inner/b.py', 'moved', 'moved/a.py', 'moved/a.pyc', 'moved/inner', 'moved/inner/b.py', 'moved/lost']
+False FileNotFoundError
+None
+True True
+True True
+no such user: 'no_such_user_here'
+100

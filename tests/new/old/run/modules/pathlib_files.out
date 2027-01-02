@@ -1,0 +1,42 @@
+False False False
+8
+True True False True
+'one\ntwo\n'
+5
+b'\x00\x01abc'
+first
+['second\n']
+['first', 'second', 'third']
+19
+no parent
+exists
+exists again
+True True
+not empty
+False
+['.dot.txt', 'a.txt', 'b.txt', 'c.csv', 'notes.txt', 'sub']
+['.dot.txt', 'a.txt', 'b.txt', 'notes.txt']
+['a.txt', 'b.txt']
+['c.csv']
+['sub/deep.txt']
+['.dot.txt', 'a.txt', 'b.txt', 'notes.txt', 'sub/deep.txt', 'sub/deeper/bottom.txt']
+['.dot.txt', 'a.txt', 'b.txt', 'notes.txt', 'sub/deep.txt', 'sub/deeper/bottom.txt']
+['sub/deep.txt', 'sub/deeper']
+0
+0
+False True payload new.txt
+False payload
+already gone
+True True
+touch exists
+True True
+True
+True True True
+here
+strict
+[Errno 2] No such file or directory: '/typethon_no_such_dir/x.txt'
+[Errno 2] No such file or directory: '/typethon_no_such_dir/a/b'
+[Errno 2] No such file or directory: '/typethon_no_such_dir/f'
+[Errno 2] No such file or directory: '/typethon_no_such_dir'
+[Errno 2] No such file or directory: '/typethon_no_such_dir/x.txt'
+False

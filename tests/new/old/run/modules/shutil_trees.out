@@ -1,0 +1,12 @@
+['__pycache__', 'a.pyc']
+True ['.env', 'a.py', 'sub', 'sub/b.py']
+['__pycache__', '__pycache__/c', 'a.py', 'a.pyc']
+['.env', '__pycache__', '__pycache__/c', 'a.py', 'a.pyc', 'sub', 'sub/b.py', 'sub/b.pyc']
+['b.py', 'b.pyc']
+False True
+True
+True ['link', 'real']
+['real']
+not a directory True
+True
+False

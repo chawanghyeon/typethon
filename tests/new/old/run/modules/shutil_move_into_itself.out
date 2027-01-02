@@ -1,0 +1,7 @@
+True True
+True
+['tree', 'tree/a.txt', 'tree/sub']
+['tree', 'tree/a.txt', 'tree/copy', 'tree/copy/a.txt', 'tree/copy/sub', 'tree/sub']
+True
+not a directory False
+a file is there

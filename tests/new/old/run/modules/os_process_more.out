@@ -1,0 +1,23 @@
+first
+second
+0 3
+0
+1
+-9
+ValueError process stopped by delivery of signal 17
+OverflowError Python int too large to convert to C int
+True
+True
+2 [Errno 2] No such file or directory: 'BASE/none'
+uid is less than minimum
+gid is less than minimum
+os.terminal_size(columns=80, lines=24) 80 24 80 1920
+[Errno 9] Bad file descriptor
+[Errno 2] No such file or directory
+[Errno 2] No such file or directory: '/no/such/program'
+[Errno 2] No such file or directory
+[Errno 2] No such file or directory: '/no/such/program'
+execv() arg 2 must not be empty
+execve: argv first element cannot be empty
+last
+hello sh

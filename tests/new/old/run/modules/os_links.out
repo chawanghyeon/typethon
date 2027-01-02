@@ -1,0 +1,7 @@
+['three'] False
+[Errno 2] No such file or directory: '/no/such/a' -> '/no/such/b'
+2 /no/such/a
+True False False three
+22
+[Errno 17] File exists: 'other' -> 'BASE/link'
+[Errno 22] Invalid argument: 'BASE'

@@ -9,6 +9,7 @@ use declare::func::infer::Binding;
 use declare::func::lent::inside;
 use declare::kind::kinds::function_form;
 use declare::world::in_program;
+use resolve::Bound;
 
 pub(crate) struct Maker<'d> {
     pub(crate) unit: usize,
@@ -100,7 +101,7 @@ impl FnCx<'_, '_> {
             binding.found = self.world.told_by_fields(class, &values);
         }
         self.start_together(&mut made, span);
-        binding.prefer(self.world, hoped);
+        binding.prefer(self.world, hoped, decl.result);
         for (inside, id) in waiting {
             self.bind_function((&mut binding, &known), inside, id)?;
         }
@@ -165,7 +166,12 @@ impl FnCx<'_, '_> {
         self.world.input.sources.text(self.exprs[call.callee].span)
     }
 
-    fn callable_written(&self, unit: usize, annotation: Option<AstId>, given: AstId) -> Option<AstId> {
+    fn callable_written(
+        &self,
+        mut unit: usize,
+        annotation: Option<AstId>,
+        given: AstId,
+    ) -> Option<(usize, AstId)> {
         let is_function = match &self.exprs[given].kind {
             Ast::Lambda(_) => true,
             Ast::Name(name) => !self.is_variable(name),
@@ -173,13 +179,23 @@ impl FnCx<'_, '_> {
             Ast::Call(_) => self.binder(given).is_some(),
             _ => false,
         };
-        let exprs = &self.world.units[unit].module.exprs;
         let mut at = annotation.filter(|_| is_function)?;
+        let mut seen = Vec::new();
         loop {
+            let exprs = &self.world.units[unit].module.exprs;
             at = match &exprs[at].kind {
+                Ast::Name(name) => {
+                    let (home, Bound::Alias(written)) = self.world.bound(unit, name)? else { return None };
+                    if seen.contains(&(home, written)) {
+                        return None;
+                    }
+                    seen.push((home, written));
+                    unit = home;
+                    written
+                }
                 Ast::Subscript(of, inside) => match &exprs[*of].kind {
                     Ast::Name(name) if self.world.special(unit, name).as_deref() == Some("Callable") => {
-                        return Some(*inside);
+                        return Some((unit, *inside));
                     }
                     _ => *inside,
                 },
@@ -202,17 +218,17 @@ impl FnCx<'_, '_> {
     fn bind_function(
         &mut self,
         (binding, more): (&mut Binding, &[(Name, Type)]),
-        inside: AstId,
+        (unit, inside): (usize, AstId),
         id: AstId,
     ) -> Checked<()> {
         let known = binding.vars.iter().cloned().zip(binding.found.iter().cloned());
         let known = known.map(|(name, found)| (name, found.unwrap_or(Type::Unknown)));
         let vars = known.chain(more.iter().cloned()).collect();
-        let scope = Scope { unit: binding.unit, vars, own: None };
+        let scope = Scope { unit, vars, own: None };
         let given = function_form(self.world, &scope, inside)?;
         let Some(aim) = self.aimed_at(id, Some(&given))? else {
             let made = self.expr(id)?;
-            if let Some(func) = self.world.func_type(&self.of(made)) {
+            if let Some(func) = self.world.func_type(&self.of(made)).filter(|_| unit == binding.unit) {
                 binding.bind_parts(self.world, inside, &func);
             }
             return Ok(());
@@ -231,7 +247,9 @@ impl FnCx<'_, '_> {
                 FuncType { params: given.params.clone(), result: self.of(made) }
             }
         };
-        binding.bind_parts(self.world, inside, &func);
+        if unit == binding.unit {
+            binding.bind_parts(self.world, inside, &func);
+        }
         Ok(())
     }
 }

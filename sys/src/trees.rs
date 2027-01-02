@@ -1,12 +1,13 @@
-use std::fs::{self, Permissions};
+use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{Error, ErrorKind, Result};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::files::told;
 use crate::folders::text_of;
 use crate::state::{State, Str, Text};
 
+const AT_ONCE: i32 = if cfg!(target_os = "macos") { 4 } else { 0o4000 };
 const NO_FOLDER: i32 = 20;
 const IS_LINK: i64 = 1 << 32;
 
@@ -21,6 +22,10 @@ fn opened_up(path: &Path) {
     for folder in path.parent().into_iter().chain(is_folder.then_some(path)) {
         let _ = fs::set_permissions(folder, Permissions::from_mode(0o700));
     }
+}
+
+fn opened(path: &Path) -> Result<File> {
+    OpenOptions::new().read(true).custom_flags(AT_ONCE).open(path)
 }
 
 fn entries(path: &Path) -> Result<Vec<fs::DirEntry>> {
@@ -53,6 +58,7 @@ impl Removal {
                 self.folder(&entry.path());
             } else {
                 self.tried(&entry.path(), |path| fs::remove_file(path));
+                self.failed = self.failed.take().map(|(_, error)| (path.to_owned(), error));
             }
             if self.failed.is_some() {
                 return;
@@ -74,7 +80,9 @@ unsafe extern "C" fn tt_tree_remove(
 ) -> Str {
     let path = Path::new(path.read());
     let mut removal = Removal { ignores, forces, failed: None };
-    let code = match fs::symlink_metadata(path) {
+    let known = fs::symlink_metadata(path)
+        .and_then(|known| if forces { Ok(known) } else { opened(path).map(|_| known) });
+    let code = match known {
         Err(error) => -told(Err(error)),
         Ok(known) if known.is_symlink() => IS_LINK,
         Ok(known) if !known.is_dir() => i64::from(NO_FOLDER),

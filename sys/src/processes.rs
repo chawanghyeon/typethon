@@ -12,7 +12,6 @@ use crate::state::{State, Str, Text};
 use crate::strings::size;
 
 const PROCESSORS: c_int = if cfg!(target_os = "macos") { 58 } else { 84 };
-const HOME: usize = if cfg!(target_os = "macos") { 6 } else { 4 };
 const REFUSED: i64 = -1000;
 const WINDOW: c_ulong = if cfg!(target_os = "macos") { 0x4008_7468 } else { 0x5413 };
 const CLOSED_LATER: c_int = if cfg!(target_os = "macos") { 0x0100_0000 } else { 0o2_000_000 };
@@ -32,11 +31,9 @@ unsafe extern "C" {
     fn system(command: *const c_char) -> c_int;
     fn sysconf(name: c_int) -> c_long;
     fn getlogin() -> *const c_char;
-    fn getpwuid(user: u32) -> *const *const c_char;
-    fn getpwnam(name: *const c_char) -> *const *const c_char;
-    fn getgrgid(group: u32) -> *const *const c_char;
     fn _exit(status: c_int) -> !;
     fn open(path: *const c_char, flags: c_int, ...) -> c_int;
+    fn mkfifo(path: *const c_char, mode: c_int) -> c_int;
     fn dup2(from: c_int, to: c_int) -> c_int;
     fn ioctl(file: c_int, what: c_ulong, ...) -> c_int;
     fn setenv(name: *const c_char, value: *const c_char, replaces: c_int) -> c_int;
@@ -51,7 +48,7 @@ fn done(number: c_int) -> i64 {
     told(if number < 0 { Err(Error::last_os_error()) } else { Ok(i64::from(number)) })
 }
 
-fn text(given: Text) -> CString {
+pub(crate) fn text(given: Text) -> CString {
     CString::new(given.bytes()).unwrap_or_default()
 }
 
@@ -59,7 +56,7 @@ fn shared(number: i64) -> Result<i64> {
     Ok(i64::from(lent(number).try_clone()?.into_raw_fd()))
 }
 
-fn shown(state: &mut State, given: *const c_char) -> Str {
+pub(crate) fn shown(state: &mut State, given: *const c_char) -> Str {
     let given = if given.is_null() { c"" } else { unsafe { CStr::from_ptr(given) } };
     Str::new(state, &given.to_string_lossy())
 }
@@ -138,22 +135,6 @@ unsafe extern "C" fn tt_process_login(state: &mut State) -> Str {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_owner_name(state: &mut State, number: i64, is_group: bool) -> Str {
-    let id = u32::try_from(number).unwrap_or(u32::MAX);
-    let entry = unsafe { if is_group { getgrgid(id) } else { getpwuid(id) } };
-    let name = if entry.is_null() { std::ptr::null() } else { unsafe { entry.read() } };
-    shown(state, name)
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn tt_home_of(state: &mut State, name: Text) -> Str {
-    let of_user = name.bytes().is_empty();
-    let entry = unsafe { if of_user { getpwuid(getuid()) } else { getpwnam(text(name).as_ptr()) } };
-    let home = if entry.is_null() { std::ptr::null() } else { unsafe { entry.add(HOME).read() } };
-    shown(state, home)
-}
-
-#[unsafe(no_mangle)]
 unsafe extern "C" fn tt_process_become(
     _state: &mut State,
     path: Text,
@@ -193,6 +174,11 @@ unsafe extern "C" fn tt_file_stand_for(_state: &mut State, file: i64, other: i64
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_file_pipe(_state: &mut State, into: *mut i64) -> i64 {
     told(piped(into))
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_path_pipe(_state: &mut State, path: Text, mode: i64) -> i64 {
+    done(unsafe { mkfifo(text(path).as_ptr(), small(mode)) })
 }
 
 #[unsafe(no_mangle)]

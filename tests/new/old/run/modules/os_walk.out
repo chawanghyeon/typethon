@@ -1,0 +1,17 @@
+['/.git/config', '/a/deep/two.py', '/a/one.py', '/b/three.txt', '/top.txt']
+['/.git/config', '/a/deep/two.py', '/a/one.py', '/b/loop/deep/two.py', '/b/loop/one.py', '/b/three.txt', '/top.txt']
+ ['a', 'b'] ['top.txt']
+/a ['deep'] ['one.py']
+/b ['loop'] ['three.txt']
+a comes last
+6 '' True
+[('.git', 'dir'), ('a', 'dir'), ('b', 'dir'), ('top.txt', 'file')]
+three.txt 11
+loop /b/loop True False
+13
+7 True 1 True
+True True
+True
+True True
+[Errno 2] No such file or directory: '/no/such/file'
+[Errno 2] No such file or directory: '/no/such/folder'

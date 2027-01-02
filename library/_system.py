@@ -11,6 +11,8 @@ __all__ = [
     "here",
     "is_kind",
     "list_folder",
+    "owner_name",
+    "owner_number",
     "small",
     "stat_parts",
     "target",
@@ -33,6 +35,12 @@ def folder_list(path: str, wrong: Raw[int]) -> str: ...
 
 
 def folder_here(wrong: Raw[int]) -> str: ...
+
+
+def owner_name(number: int, is_group: bool) -> str: ...
+
+
+def owner_number(name: str, is_group: bool) -> int: ...
 
 
 def checked(path: AnyPath, name: str) -> str:

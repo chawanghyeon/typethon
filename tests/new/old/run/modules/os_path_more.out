@@ -1,0 +1,59 @@
+1 5 True
+['small', 'large']
+True True
+True True
+1 True
+True
+True False
+[Errno 2] No such file or directory: '/no/such/file'
+[Errno 2] No such file or directory: ''
+[Errno 2] No such file or directory: '/no/such/file'
+[Errno 2] No such file or directory: '/no/such/file'
+[Errno 2] No such file or directory: '/no/such/file'
+'a/b' 'c' False
+'/' 'a' True
+'/' '' True
+'//' '' True
+'a' 'b' False
+'a/b' '' False
+'' 'c' False
+'' '' False
+'///' 'a' True
+'.'
+'.'
+'b'
+'..'
+'/a'
+'//a/b'
+'/a/b'
+'a/b'
+'..'
+'/'
+'//'
+'../../a'
+'ü'
+True True
+/a
+../b/c . ../..
+x/y ../../x ..
+no path specified
+/usr ''
+a/b / a/b
+Can't mix absolute and relative paths
+commonpath() arg is an empty sequence
+to_dir/file /dir/file
+to_file /dir/file
+to_dir/.. 
+dir/../to_dir/./file /dir/file
+missing/../dir /dir
+loop_a /loop_a
+dangling /nothing
+True
+True False
+True 448
+488
+[Errno 17] File exists: 'BASE/made'
+[Errno 2] No such file or directory: 'BASE/made'
+False
+True True
+a/~ ~no_such_user/x

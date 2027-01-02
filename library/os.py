@@ -3,7 +3,7 @@ import sys
 from collections.abc import Callable, Sequence
 from typing import NamedTuple, NoReturn, Self
 
-from _environ import environ
+from _environ import Environ, environ
 from _system import FILE, FOLDER, LINK, checked, done, done_to, fdopen, here, is_kind, list_folder, small, stat_parts, target
 from _walk import Walk
 from typethon import Raw, borrow, inout, own
@@ -82,6 +82,7 @@ __all__ = [
     "lstat",
     "makedirs",
     "mkdir",
+    "mkfifo",
     "name",
     "nice",
     "open",
@@ -194,6 +195,9 @@ def path_mode(path: str, mode: int) -> int: ...
 
 
 def path_owner(path: str, user: int, group: int) -> int: ...
+
+
+def path_pipe(path: str, mode: int) -> int: ...
 
 
 def path_cut(path: str, size: int) -> int: ...
@@ -347,7 +351,9 @@ def system(command: str) -> int:
 
 
 def waitstatus_to_exitcode(status: int) -> int:
-    ended = small(status) & 127
+    if status != status & 4294967295:
+        raise OverflowError("Python int too large to convert to C int")
+    ended = status & 127
     if ended == 0:
         return (status >> 8) & 255
     if ended == 127:
@@ -450,8 +456,18 @@ def chmod(path: AnyPath, mode: int) -> None:
     done(path_mode(checked(path, "chmod"), small(mode)), path)
 
 
+def account(number: int, kind: str) -> int:
+    if number < -1 or number > 4294967295:
+        raise OverflowError(f"{kind} is less than minimum")
+    return number
+
+
 def chown(path: AnyPath, uid: int, gid: int) -> None:
-    done(path_owner(checked(path, "chown"), uid, gid), path)
+    done(path_owner(checked(path, "chown"), account(uid, "uid"), account(gid, "gid")), path)
+
+
+def mkfifo(path: AnyPath, mode: int = 0o666) -> None:
+    done(path_pipe(checked(path, "mkfifo"), small(mode)), path)
 
 
 def truncate(path: AnyPath, length: int) -> None:
@@ -479,6 +495,8 @@ def utime(path: AnyPath, times: tuple[float, float] | None = None, *, ns: tuple[
 
 
 def split_seconds(seconds: float) -> tuple[int, int]:
+    if seconds != seconds:
+        raise ValueError("Invalid value NaN (not a number)")
     whole = int(seconds // 1.0)
     rest = int((seconds - whole) * 1e9)
     return (whole + 1, rest - 1000000000) if rest >= 1000000000 else (whole, rest)
@@ -551,6 +569,13 @@ def urandom(size: int) -> bytes:
 class terminal_size(NamedTuple):
     columns: int
     lines: int
+
+    def __repr__(self) -> str:
+        return f"os.terminal_size(columns={self.columns}, lines={self.lines})"
+
+
+def terminal_size__1(sizes: tuple[int, int]) -> terminal_size:
+    return terminal_size(sizes[0], sizes[1])
 
 
 def get_terminal_size(fd: int = 1) -> terminal_size:
@@ -703,16 +728,17 @@ def joined(words: list[str]) -> str:
     return "\0".join(words)
 
 
-def pairs_of(env: dict[str, str]) -> str:
+def pairs_of(given: dict[str, str] | Environ) -> str:
+    env = given.copy()
     for key in env:
         if not key or "=" in key[1:]:
             raise ValueError("illegal environment variable name")
     return joined([f"{key}={value}" for key, value in env.items()])
 
 
-def become(file: str, words: str, pairs: str, has_pairs: bool) -> NoReturn:
+def become(file: str, words: str, pairs: str, has_pairs: bool, shown: str | None = None) -> NoReturn:
     found = process_become(checked(file, "execve"), words, pairs, has_pairs)
-    raise os_error(-found, os_error_text(-found))
+    raise os_error(-found, os_error_text(-found), shown)
 
 
 def here_or(path: AnyPath) -> str:
@@ -724,13 +750,13 @@ def execv(path: AnyPath, argv: Sequence[str]) -> NoReturn:
     become(here_or(path), words_of(argv, "execv() arg 2"), "", False)
 
 
-def execve(path: AnyPath, argv: Sequence[str], env: dict[str, str]) -> NoReturn:
-    become(here_or(path), words_of(argv, "execve: argv"), pairs_of(env), True)
+def execve(path: AnyPath, argv: Sequence[str], env: dict[str, str] | Environ) -> NoReturn:
+    become(here_or(path), words_of(argv, "execve: argv"), pairs_of(env), True, fspath(path))
 
 
 def execvp(file: str, args: Sequence[str]) -> NoReturn:
     become(file, words_of(args, "execv() arg 2"), "", False)
 
 
-def execvpe(file: str, args: Sequence[str], env: dict[str, str]) -> NoReturn:
-    become(file, words_of(args, "execve: argv"), pairs_of(env), True)
+def execvpe(file: str, args: Sequence[str], env: dict[str, str] | Environ) -> NoReturn:
+    become(file, words_of(args, "execve: argv"), pairs_of(env), True, file)

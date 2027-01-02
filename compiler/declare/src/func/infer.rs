@@ -36,10 +36,15 @@ impl Binding<'_> {
         }
     }
 
-    pub fn prefer(&mut self, world: &World, hoped: Binding) {
+    pub fn prefer(&mut self, world: &World, hoped: Binding, result: Option<AstId>) {
+        let exprs = &world.units[self.unit].module.exprs;
+        let is_inside = result.is_some_and(|result| matches!(exprs[result].kind, Ast::Subscript(..)));
+        let is_open = |one: &Type| one.class().is_some_and(|class| world.classes[class].is_protocol);
+        let tells = |hope: &Type| is_inside || !hope.members().iter().any(is_open);
         for (known, hope) in self.found.iter_mut().zip(hoped.found) {
-            let is_wider =
-                hope.as_ref().is_some_and(|hope| known.as_ref().is_none_or(|one| world.fits(one, hope)));
+            let is_wider = hope
+                .as_ref()
+                .is_some_and(|hope| known.as_ref().is_none_or(|one| tells(hope) && world.fits(one, hope)));
             if is_wider {
                 *known = hope;
             }
