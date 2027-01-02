@@ -1,0 +1,31 @@
+tuple of 0: () tuple tuple False
+tuple of 1: (1,) tuple tuple True
+tuple of 3: (1, 'a', None) tuple tuple True
+table of 2: [(1, 2), (3, 4)] list list True
+table of 1: {'k': (1, [2, (3,)])} dict dict True
+table of 1: [1] list list True
+plain 't' other str True
+TypeError 'tuple' object does not support item assignment
+TypeError 'tuple' object doesn't support item deletion
+AttributeError 'tuple' object has no attribute 'append'
+AttributeError 'tuple' object has no attribute 'pop'
+TypeError tuple indices must be integers or slices, not str
+IndexError tuple index out of range
+a [1, 2] (1.5, [1, 2]) () 3 True 1
+True False True
+a 1.5 [1, 2]
+["a", 1.5, [1, 2]] {
+ "r": [
+  "a",
+  1.5,
+  [
+   1,
+   2
+  ]
+ ]
+}
+{'x': 1, 'y': (2, 3)} {'z': None}
+(1, 2, 3) tuple of 3: (1, 2, 3) [1, 2, 3]
+{'rows': [('a', 1), ('b', 2)]} b ["('a', 1)", "('b', 2)"]
+A
+{'rows': [(1, [2, 3]), ('b', 2)]}

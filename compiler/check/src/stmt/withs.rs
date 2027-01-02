@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use types::syntax::diagnostics::{Code, Span, large};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name};
 use types::{ExprId, ExprKind, FuncId, Handler, LocalId, Mode, Stmt, StmtKind, Type};
 
@@ -71,7 +71,8 @@ impl<'a> FnCx<'_, 'a> {
         let at = self.exprs[*of].span;
         let made = self.iterating(*of)?;
         let of_made = self.of(made);
-        if self.is_lending(&of_made, is_async) {
+        if let Some(gives) = self.lending(&of_made, is_async) {
+            self.holds_iterator(&gives, (*of, is_async))?;
             let swallows = self.world.may_swallow(self.scope.unit, *of);
             return self.lent_by((made, swallows), *into, (rest, body, is_async), at);
         }
@@ -97,12 +98,23 @@ impl<'a> FnCx<'_, 'a> {
         self.entering(((*of, *into), is_new), (read, enter, exit), (before, span), inside)
     }
 
-    fn is_lending(&self, of: &Type, is_async: bool) -> bool {
+    fn lending(&self, of: &Type, is_async: bool) -> Option<Type> {
         let gives = match self.world.iterated(of) {
             Some((gives, _)) => Some(gives),
             None => self.world.waited_items(of).filter(|_| is_async),
         };
-        matches!(gives, Some(Type::Raw(_)))
+        gives.and_then(|gives| if let Type::Raw(of) = gives { Some((*of).clone()) } else { None })
+    }
+
+    fn holds_iterator(&mut self, gives: &Type, (of, is_async): (ast::ExprId, bool)) -> Checked<()> {
+        if !self.world.classes.is_iterator(gives) && self.world.waited_items(gives).is_none() {
+            return Ok(());
+        }
+        let text = "an iterator stays in the variable its generator call is given to, so no `with` lends it";
+        let ends = if is_async { "await items.aclose()" } else { "items.close()" };
+        let help =
+            format!("give it a name, as `items`, and write `try:` with `finally: {ends}` around its use");
+        self.fail_with(Code::PinnedIterator, self.exprs[of].span, text.to_owned(), Fix::help(help))
     }
 
     fn entering(

@@ -359,11 +359,11 @@ impl FnCx<'_, '_> {
         (takes == of).then(|| self.send(fill, read, vec![out], span))
     }
 
-    fn joined_item(&mut self, known: &Type, of: Type, span: Span) -> Checked<Type> {
-        match self.wider_items(known, &of) {
-            Some(wider) => Ok(wider),
-            None if self.mixes.is_some() => Ok(Type::union([known.clone(), of])),
-            None => self.one_type(known, &of, span),
+    fn joined_item(&mut self, known: &Type, of: &Type) -> Option<Type> {
+        match self.wider_items(known, of) {
+            Some(wider) => Some(wider),
+            None if self.mixes.is_some() => Some(Type::union([known.clone(), of.clone()])),
+            None => self.in_common(known, of),
         }
     }
 
@@ -378,9 +378,18 @@ impl FnCx<'_, '_> {
             }
             args = vec![Type::Never; count];
             for step in steps {
-                for (arg, made) in args.iter_mut().zip(&step.made) {
+                for (at, made) in step.made.iter().enumerate().take(count) {
                     let of = self.of(*made);
-                    *arg = self.joined_item(arg, of, span)?;
+                    args[at] = match self.joined_item(&args[at], &of) {
+                        Some(joined) => joined,
+                        None => {
+                            let column = steps.iter().filter_map(|step| step.made.get(at));
+                            let all: Vec<Type> = column.map(|one| self.of(*one)).collect();
+                            let key = args.first().filter(|_| at == 1).cloned();
+                            let known = args[at].clone();
+                            return self.no_one_item((&known, &of), (how, key.as_ref(), &all), span);
+                        }
+                    };
                 }
             }
             args.iter_mut().filter(|arg| **arg == Type::Never).for_each(|arg| *arg = Type::Unknown);

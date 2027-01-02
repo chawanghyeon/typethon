@@ -1,0 +1,8 @@
+error[pinned-iterator]: an iterator stays in the variable its generator call is given to, so no `with` lends it
+  --> iterator_lent_by_a_with.py:25:16
+   |
+25 |     async with aclosing(numbers()) as found:
+   |                ^^^^^^^^^^^^^^^^^^^
+   = help: give it a name, as `items`, and write `try:` with `finally: await items.aclose()` around its use
+
+1 error

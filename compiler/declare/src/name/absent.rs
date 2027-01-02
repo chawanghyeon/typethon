@@ -42,7 +42,7 @@ pub(super) const HOMES: [(&str, &[&str]); 4] = [
 ];
 
 impl World<'_> {
-    pub(crate) fn import_edit(&self, unit: usize, line: &str) -> Option<Edit> {
+    pub fn import_edit(&self, unit: usize, line: &str) -> Option<Edit> {
         let module = &self.units[unit].module;
         let is_text = |stmt: &ast::Stmt| {
             matches!(&stmt.kind, Written::Expr(id)

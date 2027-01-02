@@ -315,6 +315,8 @@ class Any:
             return self.value.changed()[any_key(key)]
         if isinstance(self.value, Held[list[Any]]):
             return self.value.changed()[any_place(self, key)]
+        if isinstance(self.value, tuple[Any, ...]):
+            return self.value[any_place(self, key)]
         self.refuse("does not support item assignment")
 
     def __setitem__(self: inout[Self], key: int | str, value: own[Any]) -> None:

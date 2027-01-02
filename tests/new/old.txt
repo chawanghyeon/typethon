@@ -246,6 +246,7 @@ run/collections/any_all_nested_loops.py
 run/collections/any_beside_text.py
 run/collections/any_displays_and_deques.py
 run/collections/any_get_default_get.py
+run/collections/any_holds_tuples.py
 run/collections/any_item_of_either.py
 run/collections/any_items_copied.py
 run/collections/any_items_in_typed_list.py
@@ -355,6 +356,7 @@ run/collections/numbered_by_len.py
 run/collections/objects_read_by_builtins.py
 run/collections/open_table_read_first.py
 run/collections/optional_keys.py
+run/collections/order_of_tuples_with_objects.py
 run/collections/partial_types.py
 run/collections/pop_index_messages.py
 run/collections/popitem_drains.py
@@ -525,6 +527,7 @@ run/control/with_lent_objects.py
 run/control/with_lent_objects_in_methods.py
 run/control/with_manager_that_never_yields.py
 run/control/with_owned_values.py
+run/control/with_stop_iteration_through.py
 run/control/with_variable.py
 run/control/zip_closes_its_sources.py
 run/control/zip_sources.py

@@ -1,10 +1,20 @@
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 
 from typethon import inout
 
 from _redirect import redirect_stderr, redirect_stdout
 
-__all__ = ["asynccontextmanager", "closing", "contextmanager", "nullcontext", "redirect_stderr", "redirect_stdout", "suppress"]
+__all__ = ["aclosing", "asynccontextmanager", "closing", "contextmanager", "nullcontext", "redirect_stderr", "redirect_stdout", "suppress"]
+
+__lacks__ = {
+    "AbstractContextManager": "a class with `__enter__` and `__exit__` needs no base; take a manager as its own class",
+    "AbstractAsyncContextManager": "a class with `__aenter__` and `__aexit__` needs no base; take a manager as its own class",
+    "ContextDecorator": "write the `with` inside the function",
+    "AsyncContextDecorator": "write the `async with` inside the function",
+    "ExitStack": "nest the `with` blocks, or keep what is to be closed in a list and close it in `finally`",
+    "AsyncExitStack": "nest the `async with` blocks, or keep what is to be closed in a list and close it in `finally`",
+    "chdir": "use `os.chdir` and go back in a `finally`",
+}
 
 
 def asynccontextmanager() -> None:
@@ -32,6 +42,14 @@ def closing[T](thing: inout[T]) -> Iterator[T]:
         yield thing
     finally:
         thing.close()
+
+
+@asynccontextmanager
+async def aclosing[T](thing: inout[T]) -> AsyncIterator[T]:
+    try:
+        yield thing
+    finally:
+        await thing.aclose()
 
 
 @contextmanager

@@ -640,6 +640,12 @@ class ChainMap[K, V](MutableMappingLent[K, V]):
             raise KeyError(f"Key not found in the first mapping: {key!r}")
         return self.maps[0].pop(key)
 
+    def pop__2(self: inout[Self], key: K, default: own[V]) -> V:
+        return self.maps[0].pop(key, default)
+
+    def pop__none(self: inout[Self], key: K) -> V | None:
+        return self.maps[0].pop(key, None)
+
     def popitem(self: inout[Self]) -> tuple[K, V]:
         if not self.maps[0]:
             raise KeyError("No keys found in the first mapping.")

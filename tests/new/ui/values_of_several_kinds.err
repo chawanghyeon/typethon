@@ -1,0 +1,22 @@
+error[unsupported-operator]: this value may be int | str or list[int], which have no type in common
+ --> values_of_several_kinds.py:4:13
+  |
+4 |     mixed = {"a": n, "b": q, "c": [1, 2], "d": None}
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write its type, as `mixed: dict[str, Any] = ...` (safe fix)
+
+error[unsupported-operator]: this value may be int or list[int], which have no type in common
+ --> values_of_several_kinds.py:6:12
+  |
+6 |     rows = [1, [2]]
+  |            ^^^^^^^^
+  = help: write its type, as `rows: list[Any] = ...` (safe fix)
+
+error[unsupported-operator]: this value may be int or list[int], which have no type in common
+ --> values_of_several_kinds.py:8:11
+  |
+8 |     print({"a": n, "c": [1, 2]})
+  |           ^^^^^^^^^^^^^^^^^^^^^
+  = help: keep it in a variable whose type is written, as `NAME: dict[str, Any] = ...`
+
+3 errors

@@ -1,0 +1,7 @@
+1
+async generator raised StopAsyncIteration StopAsyncIteration('y')
+coroutine raised StopIteration StopIteration('z')
+1
+generator raised StopIteration StopIteration('x') StopIteration('x') True
+end a
+same out

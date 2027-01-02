@@ -156,10 +156,7 @@ impl<'l> Around<'_, 'l> {
             let parts = methods.iter().map(|by| format!("{}__{by}", around.name));
             let part = parts.rev().find(|name| class_named(&module.body, name).is_some());
             let name = part.map_or_else(|| around.name.clone(), Name::from);
-            let base = match &self.exprs[id].kind {
-                ExprKind::Attribute(of, _) => ExprKind::Attribute(*of, name),
-                _ => ExprKind::Name(self.imported(id, name, span)),
-            };
+            let base = ExprKind::Name(self.imported(id, name, span));
             class.bases.push(self.exprs.add(base, span));
         }
     }

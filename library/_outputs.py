@@ -214,9 +214,7 @@ class Target:
 
 
 @handle
-class FileHandler(Handler):
-    terminator: str
-
+class FileHandler(StreamHandler):
     def __init__(
         self,
         filename: AnyPath,
@@ -225,12 +223,11 @@ class FileHandler(Handler):
         delay: bool = False,
         errors: str | None = None,
     ) -> None:
-        super().__init__()
+        super().__init__(sink=-2)
         target = Target(os.path.abspath(fspath(filename)), mode, encoding, errors, delay)
         if not delay:
             target.begin()
         self.__target: Cell[Target] = cell(target)
-        self.terminator = "\n"
 
     @inner
     def target(self) -> borrow[Target]:

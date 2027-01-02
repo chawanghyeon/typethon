@@ -147,9 +147,8 @@ impl<'a> Builder<'a> {
         self.end_into(End::Branch(Operand::Peek(Place::local(test)), stopped, last), NOWHERE, stopped);
         let error = self.hidden(self.program.error.clone(), NOWHERE);
         self.set(error, Value::Take, NOWHERE);
-        self.drop_local(error, NOWHERE);
         self.unwind = last;
-        self.fail(fails, NOWHERE);
+        self.fail_with(fails, vec![Operand::Move(Place::local(error))], NOWHERE);
         self.enter(last);
     }
 
@@ -210,9 +209,12 @@ impl<'a> Builder<'a> {
     }
 
     pub(crate) fn fail(&mut self, func: FuncId, span: Span) {
+        self.fail_with(func, Vec::new(), span);
+    }
+
+    fn fail_with(&mut self, func: FuncId, args: Vec<Operand>, span: Span) {
         let (after, unwind) = (self.block(), self.unwind);
-        let call =
-            End::Call { callee: Callee::Direct(func), args: Vec::new(), into: None, next: after, unwind };
+        let call = End::Call { callee: Callee::Direct(func), args, into: None, next: after, unwind };
         self.end_into(call, span, after);
         self.end(End::Never, span);
     }

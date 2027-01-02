@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::diagnostics::{Code, Span};
 use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Literal, Many, Unary};
 use types::{ExprId, ExprKind, Type};
 
@@ -197,7 +197,9 @@ impl FnCx<'_, '_> {
         if all.iter().any(|id| matches!(self.exprs[*id].kind, Ast::Star(_))) {
             return self.spread_tuple(all, wanted, span);
         }
-        let parts = wanted.and_then(|wanted| wanted.only_tuple(all.len())).unwrap_or_default();
+        let any = wanted.filter(|wanted| self.world.is_any(wanted));
+        let any = any.map(|any| vec![any.clone(); all.len()]);
+        let parts = any.or_else(|| wanted?.only_tuple(all.len()).map(<[Type]>::to_vec)).unwrap_or_default();
         let mut made = Vec::new();
         for (at, id) in all.iter().enumerate() {
             let part = parts.get(at).filter(|part| !part.is_unknown());
@@ -332,21 +334,25 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn one_type(&mut self, one: &Type, other: &Type, span: Span) -> Checked<Type> {
+        match self.in_common(one, other) {
+            Some(of) => Ok(of),
+            None => self.no_one_type(one, other, span),
+        }
+    }
+
+    pub(crate) fn in_common(&mut self, one: &Type, other: &Type) -> Option<Type> {
         for (narrow, wide) in [(one, other), (other, one)] {
             if self.widens_into(narrow, wide) {
-                return Ok(wide.clone());
+                return Some(wide.clone());
             }
         }
         let found = self.common_base(one, other).or_else(|| self.loosest(one, other));
         if let Some(of) = found.or_else(|| self.owned_by_one(one, other)) {
-            return Ok(of);
+            return Some(of);
         }
         let shared = |of: &Type| self.world.classes.is_shared(of);
-        if *one == Type::None || *other == Type::None || (shared(one) && shared(other)) {
-            return Ok(Type::union([one.clone(), other.clone()]));
-        }
-        let text = format!("this value may be {one} or {other}, which have no type in common");
-        self.fail_with(Code::UnsupportedOperator, span, text, Fix::help("give both sides one type"))
+        let joins = *one == Type::None || *other == Type::None || (shared(one) && shared(other));
+        joins.then(|| Type::union([one.clone(), other.clone()]))
     }
 
     fn owned_by_one(&mut self, one: &Type, other: &Type) -> Option<Type> {

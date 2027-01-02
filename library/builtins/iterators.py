@@ -164,24 +164,47 @@ def thrown_on[T, R](held: inout[Generator[T, R]], error: own[BaseException]) -> 
 
 
 def left_by[T, R](held: inout[Generator[Raw[T], R]], error: own[BaseException]) -> None:
-    if thrown_on(held, error):
+    if isinstance(error, StopIteration):
+        stopped_by(held, error)
+    elif thrown_on(held, error):
         raise RuntimeError("generator didn't stop after throw()")
 
 
-def fail_stopped() -> NoReturn:
-    raise RuntimeError("generator raised StopIteration")
+@rare
+def stopped_by[T, R](held: inout[Generator[Raw[T], R]], error: own[BaseException]) -> None:
+    try:
+        is_given = thrown_on(held, error)
+    except RuntimeError as failed:
+        cause = failed.__cause__
+        if isinstance(cause, StopIteration) and str(failed) == "generator raised StopIteration":
+            raise cause
+        raise
+    if is_given:
+        raise RuntimeError("generator didn't stop after throw()")
 
 
-def fail_stopped_wait() -> NoReturn:
-    raise RuntimeError("coroutine raised StopIteration")
+@rare
+def fail_linked(text: str, error: own[BaseException]) -> NoReturn:
+    failed = RuntimeError(text)
+    failed.__context__ = error
+    cause_error(failed, error)
+    raise failed
 
 
-def fail_stopped_async() -> NoReturn:
-    raise RuntimeError("async generator raised StopIteration")
+def fail_stopped(error: own[BaseException]) -> NoReturn:
+    fail_linked("generator raised StopIteration", error)
 
 
-def fail_stopped_each() -> NoReturn:
-    raise RuntimeError("async generator raised StopAsyncIteration")
+def fail_stopped_wait(error: own[BaseException]) -> NoReturn:
+    fail_linked("coroutine raised StopIteration", error)
+
+
+def fail_stopped_async(error: own[BaseException]) -> NoReturn:
+    fail_linked("async generator raised StopIteration", error)
+
+
+def fail_stopped_each(error: own[BaseException]) -> NoReturn:
+    fail_linked("async generator raised StopAsyncIteration", error)
 
 
 def fail_uneven(at: int, is_longer: bool) -> bool:

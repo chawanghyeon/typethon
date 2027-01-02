@@ -1,9 +1,9 @@
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
-use types::syntax::{self as ast, Case, Compare, ExprKind as Ast, Literal, Name, Pattern, PatternKind};
-use types::{ClassId, Constant, ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
+use types::syntax::{self as ast, Case, Name, Pattern, PatternKind};
+use types::{ClassId, ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::stmt::narrow::{Known, Sides};
+use crate::stmt::narrow::Known;
 use crate::{Checked, Failed};
 use declare::kind::narrow::Narrowed;
 
@@ -11,9 +11,9 @@ const SELF_MATCHED: [&str; 7] = ["bytes", "dict", "frozenset", "list", "set", "s
 
 pub(crate) struct Matched {
     pub(crate) test: Option<ExprId>,
-    yes: Known,
-    no: Option<Known>,
-    binds: Vec<(ast::Name, Span, ExprId)>,
+    pub(super) yes: Known,
+    pub(super) no: Option<Known>,
+    pub(super) binds: Vec<(ast::Name, Span, ExprId)>,
 }
 
 impl Matched {
@@ -285,58 +285,6 @@ impl<'a> FnCx<'_, 'a> {
             PatternKind::Star(_) => self.unsupported("a `*` pattern", span),
             PatternKind::Mapping(..) => self.unsupported("a mapping pattern", span),
         }
-    }
-
-    fn value_pattern(&mut self, value: ast::ExprId, subject: ExprId, span: Span) -> Checked<Matched> {
-        let of = self.of(subject);
-        if self.world.is_any(&of) {
-            return self.any_value_pattern(value, subject, span);
-        }
-        if self.is_none(value) {
-            if !of.members().contains(&Type::None) {
-                return self.fail(Code::InvalidPattern, span, format!("`None` can never match {of}"));
-            }
-            let test = self.is_member(subject, vec![Type::None], span);
-            return Ok(self.told(test, subject, |one| *one == Type::None));
-        }
-        let made = self.expr(value)?;
-        let got = self.of(made);
-        let Some(member) = of.members().iter().find(|one| *one.plain() == got).cloned() else {
-            let shown = match &self.exprs[value].kind {
-                Ast::Literal(Literal::Bool(yes)) => format!("`{}`", if *yes { "True" } else { "False" }),
-                _ => format!("a pattern of type {got}"),
-            };
-            return self.fail(Code::InvalidPattern, span, format!("{shown} can never match {of}"));
-        };
-        let known = match Constant::of_kind(&self.told_of(made)) {
-            Some(value) => self.values_known(subject, std::slice::from_ref(value)),
-            None => Sides::default(),
-        };
-        let seen = self.seen_as(subject, member.clone());
-        let mut test = self.compared(Compare::Eq, seen, made, span)?;
-        if matches!(of, Type::Union(_)) {
-            let is = self.is_member(subject, vec![member.clone()], span);
-            test = self.add(ExprKind::And(is, test), Type::Bool, span);
-        }
-        let (mut yes, no) = known;
-        if yes.is_empty() {
-            yes.extend(self.spot(subject).map(|spot| (spot, member)));
-        }
-        let no = (!no.is_empty()).then_some(no);
-        Ok(Matched { test: Some(test), yes, no, binds: Vec::new() })
-    }
-
-    fn any_value_pattern(&mut self, value: ast::ExprId, subject: ExprId, span: Span) -> Checked<Matched> {
-        if self.is_none(value) {
-            let (test, (yes, no)) = self.any_tested(subject, &[Type::None], span)?;
-            return Ok(Matched { test: Some(test), yes, no: Some(no), binds: Vec::new() });
-        }
-        let made = self.expr(value)?;
-        let test = match self.any_is_flag(subject, made, span)? {
-            Some(test) => test,
-            None => self.compared(Compare::Eq, subject, made, span)?,
-        };
-        Ok(Matched { test: Some(test), ..Matched::always(Vec::new()) })
     }
 
     pub(crate) fn told(&mut self, test: ExprId, subject: ExprId, holds: impl Fn(&Type) -> bool) -> Matched {
