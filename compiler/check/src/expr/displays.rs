@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Span, large};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Binary, ExprKind as Ast, Many};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
@@ -326,7 +326,11 @@ impl FnCx<'_, '_> {
                     .map(|(at, kind)| self.add(ExprKind::Field(*whole, at), kind.clone(), span))
                     .collect())
             }
-            other => self.fail(Code::InvalidArgumentType, span, format!("`dict` takes pairs, got {other}")),
+            other => {
+                let text = format!("`dict` takes pairs, got {other}");
+                let fix = Fix::help("name the two parts: `{k: v for k, v in rows}`");
+                self.fail_with(Code::InvalidArgumentType, span, text, fix)
+            }
         }
     }
 

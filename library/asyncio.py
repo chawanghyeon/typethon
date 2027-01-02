@@ -244,27 +244,15 @@ class Semaphore:
 
 
 @handle
-class BoundedSemaphore:
+class BoundedSemaphore(Semaphore):
     def __init__(self, value: int = 1) -> None:
-        self.inner: Semaphore = Semaphore(value)
+        super().__init__(value)
         self.most: int = value
 
-    def locked(self) -> bool:
-        return self.inner.locked()
-
-    async def acquire(self) -> bool:
-        return await self.inner.acquire()
-
     def release(self) -> None:
-        if raw_at(self.inner.cell.spot, 0).count >= self.most:
+        if raw_at(self.cell.spot, 0).count >= self.most:
             raise ValueError("BoundedSemaphore released too many times")
-        self.inner.release()
-
-    async def __aenter__(self) -> None:
-        await self.inner.acquire()
-
-    async def __aexit__(self, kind: object, error: object, trace: object) -> None:
-        self.release()
+        super().release()
 
 
 @handle

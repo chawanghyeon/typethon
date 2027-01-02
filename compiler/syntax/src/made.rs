@@ -9,8 +9,7 @@ use crate::tree::{
 
 const READERS: [&str; 6] = ["iter", "map", "filter", "zip", "enumerate", "reversed"];
 
-const WHOLE: [&str; 9] =
-    ["list", "set", "dict", "tuple", "frozenset", "join", "extend", "update", "fromkeys"];
+const WHOLE: [&str; 5] = ["list", "set", "dict", "tuple", "frozenset"];
 
 const FOLDS: [&str; 7] = ["sum", "any", "all", "sorted", "min", "max", "pow"];
 
@@ -68,9 +67,11 @@ impl Reader<'_> {
 
     pub(crate) fn steps_later(&mut self, call: &Call, whole: Span) {
         let takes_all = match &self.exprs[call.callee].kind {
-            ExprKind::Name(name) | ExprKind::Attribute(_, name) => {
-                READERS.contains(&&**name) || FOLDS.contains(&&**name) || WHOLE.contains(&&**name)
+            ExprKind::Name(name) => {
+                let is_builtin = [&READERS[..], &FOLDS, &WHOLE].concat().contains(&&**name);
+                is_builtin && !self.imported.is_defined(name)
             }
+            ExprKind::Attribute(_, name) => matches!(&**name, "join" | "fromkeys"),
             _ => true,
         };
         let given = call.args.iter().copied().chain(call.keywords.iter().map(|word| word.value));
@@ -260,6 +261,7 @@ impl Reader<'_> {
             | ExprKind::List(_)
             | ExprKind::Dict(_)
             | ExprKind::Set(_)
+            | ExprKind::Text(_)
             | ExprKind::Many { .. } => true,
             ExprKind::Tuple(all) => !all.is_empty(),
             _ => false,
@@ -279,7 +281,8 @@ impl Reader<'_> {
     }
 
     fn is_reader(&self, call: &Call) -> bool {
-        matches!(&self.exprs[call.callee].kind, ExprKind::Name(name) if READERS.contains(&&**name))
+        matches!(&self.exprs[call.callee].kind, ExprKind::Name(name)
+            if READERS.contains(&&**name) && !self.imported.is_defined(name))
             && call.keywords.iter().all(|word| word.name.is_some())
     }
 

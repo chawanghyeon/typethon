@@ -161,7 +161,7 @@ def program_of[T: (str, bytes)](pattern: T, flags: int) -> Cell[Program]:
 
 
 @handle
-class Pattern[T: (str, bytes)]:
+class Pattern[T: (str, bytes) = str]:
     def __init__(self, pattern: T, flags: int) -> None:
         self.source: T = pattern
         self.cell: Cell[Program] = program_of(pattern, flags)
@@ -345,7 +345,7 @@ def placed[T: (str, bytes)](string: T, at: int) -> int:
 
 
 @handle
-class Match[T: (str, bytes)]:
+class Match[T: (str, bytes) = str]:
     def __init__(self, pattern: Pattern[T], string: T, spans: Raw[int]) -> None:
         self.made: Pattern[T] = pattern
         self.source: T = string

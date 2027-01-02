@@ -24,6 +24,9 @@ impl FnCx<'_, '_> {
                 let made = self.expr(*of)?;
                 self.has_notes(made, span).map(Some)
             }
+            ("hasattr", Some(name), [of, _]) if self.surely_has(*of, &name)? => {
+                Ok(Some(self.truth_of(true, span)))
+            }
             _ => {
                 let text = format!(
                     "`{how}` is not supported: the fields of an object are known when the program compiles"
@@ -32,6 +35,16 @@ impl FnCx<'_, '_> {
                 self.fail_with(Code::UnsupportedSyntax, span, text, fix)
             }
         }
+    }
+
+    fn surely_has(&mut self, of: ast::ExprId, name: &str) -> Checked<bool> {
+        if !matches!(self.exprs[of].kind, ast::ExprKind::Name(_) | ast::ExprKind::Attribute(..)) {
+            return Ok(false);
+        }
+        let made = self.expr(of)?;
+        let Some(class) = self.of(made).class() else { return Ok(false) };
+        let has_field = self.world.classes[class].fields.iter().any(|field| *field.name == *name);
+        Ok(has_field || self.world.find_method(class, name).is_some())
     }
 
     fn along(&mut self, of: ast::ExprId, path: &str, span: Span) -> Checked<ExprId> {

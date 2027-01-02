@@ -1,9 +1,31 @@
-use types::Type;
+use types::syntax::Name;
+use types::syntax::diagnostics::large;
+use types::{ClassId, Type};
 
 use crate::name::names::classes;
 use crate::world::World;
 
 impl World<'_> {
+    pub fn own_methods(&self, class: ClassId) -> Vec<Name> {
+        let mut out: Vec<Name> = Vec::new();
+        for at in self.lineage(self.infos[large(class.0)].decl) {
+            let (decl, known) = (&self.class_decls[at], self.class_vars(at));
+            let is_open = |name: &Name| {
+                let vars =
+                    decl.method(name).map_or_else(Vec::new, |(_, method, _)| self.vars_of(decl.unit, method));
+                vars.iter().all(|var| known.contains(var))
+            };
+            let names = decl.method_names().into_iter().filter(|name| decl.in_program() && is_open(name));
+            for name in names {
+                if !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+        }
+        out.sort_by_key(|name| name.ends_with('='));
+        out
+    }
+
     pub fn is_shared_item(&self, of: &Type) -> bool {
         self.args_as(of, classes::LIST)
             .is_some_and(|args| args.iter().all(|item| self.classes.is_shared(item)))

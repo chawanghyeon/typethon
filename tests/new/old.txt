@@ -669,6 +669,7 @@ run/functions/any_views.py
 run/functions/argument_order.py
 run/functions/async_augmented_once.py
 run/functions/async_basics.py
+run/functions/async_bounded_factories.py
 run/functions/async_bounded_subclass.py
 run/functions/async_cancel_counts.py
 run/functions/async_cancel_while_running.py
@@ -736,6 +737,7 @@ run/functions/call_parts_in_order.py
 run/functions/callable_checks.py
 run/functions/callables_with_contracts.py
 run/functions/closures_read_numbers.py
+run/functions/computed_defaults.py
 run/functions/coroutine_starts_itself.py
 run/functions/coroutine_value_cancelled.py
 run/functions/coroutine_value_nested.py
@@ -783,6 +785,7 @@ run/functions/iterables_passed_on.py
 run/functions/iterator_keeps_value.py
 run/functions/iterator_of_own_class.py
 run/functions/json_options_chosen.py
+run/functions/kept_generator_expressions.py
 run/functions/key_of_a_method.py
 run/functions/keyword_arguments.py
 run/functions/lambda_to_generic_class.py
@@ -1133,6 +1136,7 @@ run/modules/standard_input_kept.py
 run/modules/statistics_far_from_one.py
 run/modules/statistics_of_equal_data.py
 run/modules/stdout_encoding.py
+run/modules/stdout_reconfigured.py
 run/modules/strftime_long.py
 run/modules/stringio_line_ends_kept.py
 run/modules/struct_annotated_constants.py

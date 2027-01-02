@@ -402,20 +402,6 @@ impl World<'_> {
         self.offers.len() - 1
     }
 
-    pub fn own_methods(&self, class: ClassId) -> Vec<Name> {
-        let mut out: Vec<Name> = Vec::new();
-        for at in self.lineage(self.infos[large(class.0)].decl) {
-            let decl = &self.class_decls[at];
-            for name in decl.method_names().into_iter().filter(|_| decl.in_program()) {
-                if !out.contains(&name) {
-                    out.push(name);
-                }
-            }
-        }
-        out.sort_by_key(|name| name.ends_with('='));
-        out
-    }
-
     pub fn exported_classes(&mut self) -> Vec<(Name, ClassId)> {
         let mut out = Vec::new();
         for at in 0..self.classes_of(PROGRAM) {

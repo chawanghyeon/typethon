@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Many};
-use types::{ExprId, StmtKind};
+use types::{ExprId, FuncId, StmtKind};
 
 use crate::Checked;
 use crate::context::FnCx;
@@ -31,7 +31,9 @@ impl FnCx<'_, '_> {
         };
         let info = &self.world.infos[large(class.0)];
         let (decl, args) = (info.decl, info.args.clone());
-        let Some(add) = self.world.method(class, adds).filter(|_| args.len() == 1) else {
+        let add = self.world.method(class, adds).filter(|_| args.len() == 1);
+        let takes_item = |id: &FuncId| self.world.func(*id).params.as_ref().is_some_and(|all| all.len() == 2);
+        let Some(add) = add.filter(takes_item) else {
             return Ok(None);
         };
         if self.world.class_decls[decl].in_program() {

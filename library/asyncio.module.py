@@ -380,25 +380,10 @@ class Semaphore:
 
 
 @handle
-class BoundedSemaphore:
+class BoundedSemaphore(Semaphore):
     def __init__(self, value: int = 1) -> None:
-        self.of: PackageObject = called("BoundedSemaphore", [package_of_int(value)])
-
-    def locked(self) -> bool:
-        return told(self.of, "locked")
-
-    async def acquire(self) -> bool:
-        await asked(self.of, "acquire")
-        return True
-
-    def release(self) -> None:
-        asked(self.of, "release")
-
-    async def __aenter__(self) -> None:
-        await self.acquire()
-
-    async def __aexit__(self, kind: object, error: object, trace: object) -> None:
-        self.release()
+        super().__init__(value)
+        self.of = called("BoundedSemaphore", [package_of_int(value)])
 
 
 @handle

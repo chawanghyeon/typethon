@@ -84,6 +84,7 @@ pub(crate) struct Imported {
     modules: BTreeMap<String, String>,
     parts: BTreeMap<String, (String, String)>,
     names: Names,
+    defined: BTreeSet<String>,
     added: BTreeMap<(String, String), (Name, Span)>,
     pub(crate) in_bases: bool,
 }
@@ -107,6 +108,8 @@ impl Imported {
                     found.modules.extend(named.map(|(bound, name)| (bound.to_string(), name.to_string())));
                 }
                 py::Stmt::ImportFrom(one) => found.from(one),
+                py::Stmt::FunctionDef(one) => found.defined.extend([one.name.to_string()]),
+                py::Stmt::ClassDef(one) => found.defined.extend([one.name.to_string()]),
                 _ => {}
             }
         }
@@ -119,6 +122,10 @@ impl Imported {
             let bound = part.asname.as_ref().unwrap_or(&part.name).to_string();
             self.parts.insert(bound, (module.to_string(), part.name.to_string()));
         }
+    }
+
+    pub(crate) fn is_defined(&self, name: &str) -> bool {
+        self.defined.contains(name) || self.parts.contains_key(name)
     }
 
     pub(crate) fn is_bound_once(&self, name: &str) -> bool {
