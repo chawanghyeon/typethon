@@ -2,7 +2,7 @@ from typing import Self
 
 from typethon import inout, own
 
-__all__ = ["open"]
+__all__ = ["input", "open"]
 
 CHUNK = 8192
 CLOSED = "I/O operation on closed file"
@@ -33,6 +33,21 @@ def file_close(file: int) -> int: ...
 
 
 def file_is_terminal(file: int) -> bool: ...
+
+
+def stdin_ask() -> None: ...
+
+
+def stdin_take(into: str, most: int) -> int: ...
+
+
+def stdin_back(data: str, at: int, count: int) -> None: ...
+
+
+def stderr_write(data: str) -> None: ...
+
+
+def stdout_by_line(is_on: bool) -> None: ...
 
 
 class UnsupportedOperation(OSError, ValueError):
@@ -71,6 +86,7 @@ class OpenFile:
         self.at: int = 0
         self.out: bytearray = bytearray()
         self.room: int = 0 if buffering == 0 else max(buffering, CHUNK)
+        self.is_standard: bool = False
         if "a" in how:
             file_seek(self.file, 0, 2)
 
@@ -92,7 +108,29 @@ class OpenFile:
         if not self.writes:
             raise UnsupportedOperation(text)
 
+    def standard(self: inout[Self], name: str) -> None:
+        self.is_standard = True
+        self.name = name
+        self.shown = repr(name)
+
+    def write_standard(self, data: bytes) -> None:
+        if self.file == 1:
+            write_str(data.held)
+        elif self.file == 2:
+            stderr_write(data.held)
+
+    def give_back(self: inout[Self]) -> None:
+        unread = len(self.ahead) - self.at
+        if self.is_standard and unread > 0:
+            stdin_back(self.ahead.held, self.at, unread)
+            self.ahead = b""
+            self.at = 0
+
     def flush(self: inout[Self]) -> None:
+        if self.is_standard:
+            if self.file == 1:
+                flush_output()
+            return
         sent = 0
         size = len(self.out)
         while sent < size:
@@ -122,6 +160,9 @@ class OpenFile:
         self.at = 0
 
     def write(self: inout[Self], data: bytes) -> None:
+        if self.is_standard:
+            self.write_standard(data)
+            return
         self.forget()
         self.out.add_bytes(data)
         if len(self.out) >= self.room:
@@ -136,9 +177,12 @@ class OpenFile:
         unread = len(self.ahead) - self.at
         if unread > 0:
             return self.taken(min(unread, count))
-        self.flush()
+        if self.is_standard:
+            stdin_ask()
+        else:
+            self.flush()
         block = raw_text_new(count)
-        size = done(file_read(self.file, block, 0, count))
+        size = done(stdin_take(block, count) if self.is_standard else file_read(self.file, block, 0, count))
         return bytes(raw_text_end(block, size, size)) if size > 0 else b""
 
     def fill(self: inout[Self]) -> bool:
@@ -149,6 +193,10 @@ class OpenFile:
 
     def all(self: inout[Self]) -> bytes:
         whole = bytearray()
+        if self.is_standard:
+            while self.fill():
+                whole.add_bytes(self.taken(len(self.ahead)))
+            return whole.seen()
         whole.add_bytes(self.taken(len(self.ahead) - self.at))
         self.flush()
         whole.reserve(len(whole) + file_rest(self.file) + 1)
@@ -164,6 +212,7 @@ class OpenFile:
         whole = bytearray()
         while len(whole) < count and self.fill():
             part = self.taken(min(count - len(whole), len(self.ahead) - self.at))
+            self.give_back()
             if len(part) == count:
                 return part
             whole.add_bytes(part)
@@ -175,6 +224,7 @@ class OpenFile:
             stop = len(self.ahead) if limit < 0 else min(len(self.ahead), self.at + limit - len(whole))
             found = bytes_first(self.ahead.held, "\n", self.at, stop)
             part = self.taken((stop if found < 0 else found + 1) - self.at)
+            self.give_back()
             if found >= 0 and len(whole) == 0:
                 return part
             whole.add_bytes(part)
@@ -367,6 +417,36 @@ class TextIO:
         return self.__encoding
 
     @property
+    def buffer(self) -> BinaryIO:
+        raw = self.__raw
+        if not raw.is_standard:
+            raise UnsupportedOperation("a text file has no `buffer` here: open it in binary mode")
+        return BinaryIO(standard_file(raw.file), "rb" if raw.reads else "wb")
+
+    def reconfigure(
+        self: inout[Self],
+        *,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+        line_buffering: bool | None = None,
+        write_through: bool | None = None,
+    ) -> None:
+        if encoding is not None:
+            self.__encoding = encoding
+            self.__codec = codec_of(encoding)
+            if self.__raw.is_standard and self.__codec != 0:
+                raise UnsupportedOperation("a standard stream is always UTF-8")
+        if errors is not None:
+            self.__errors = errors
+        if newline is not None:
+            self.__newline = newline
+        if line_buffering is not None:
+            self.__line_buffering = line_buffering
+            if self.__raw.is_standard and self.__raw.file == 1:
+                stdout_by_line(line_buffering)
+
+    @property
     def errors(self) -> str:
         return self.__errors
 
@@ -478,7 +558,9 @@ class TextIO:
             first = self.__taken(raw_text_bytes(self.__text))
             self.__take(self.__raw.all(), True)
             return first + self.__taken(raw_text_bytes(self.__text))
-        return self.__letters(size, None)
+        part = self.__letters(size, None)
+        self.__give_back()
+        return part
 
     @inner
     def __letters(self: inout[Self], count: int, newline: str | None) -> str:
@@ -503,10 +585,22 @@ class TextIO:
                 break
         return maker.done()
 
+    @inner
+    def __give_back(self: inout[Self]) -> None:
+        if not self.__raw.is_standard:
+            return
+        rest = self.__taken(raw_text_bytes(self.__text))
+        left = str_encode(rest, self.__encoding, self.__errors) + self.__tail
+        if len(left) > 0:
+            stdin_back(left.held, 0, len(left))
+        self.__forget()
+
     def readline(self: inout[Self], size: int = -1) -> str:
         self.__can_read()
         newline = self.__newline
-        return self.__letters(-1 if size < 0 else size, "\n" if newline is None else newline)
+        line = self.__letters(-1 if size < 0 else size, "\n" if newline is None else newline)
+        self.__give_back()
+        return line
 
     def readlines(self: inout[Self], hint: int = -1) -> list[str]:
         lines: list[str] = []
@@ -646,6 +740,26 @@ def open(
     raw = OpenFile(file, mode, buffering, closefd)
     by_line = buffering == 1 or buffering < 0 and file_is_terminal(raw.file)
     return TextIO(raw, mode, name, "strict" if errors is None else errors, newline, by_line)
+
+
+def standard_file(number: int) -> OpenFile:
+    raw = OpenFile(number, "rw"[min(number, 1)], -1, False)
+    raw.standard("<stdin>" if number == 0 else "<stdout>" if number == 1 else "<stderr>")
+    return raw
+
+
+def standard_stream(number: int) -> TextIO:
+    how = "backslashreplace" if number == 2 else "strict"
+    return TextIO(standard_file(number), "r" if number == 0 else "w", "utf-8", how, None, number == 2)
+
+
+def input(prompt: str = "", /) -> str:
+    write_str(prompt)
+    flush_output()
+    line = standard_stream(0).readline()
+    if line == "":
+        raise EOFError("EOF when reading a line")
+    return line.removesuffix("\n")
 
 
 def open_bytes(file: str | int, mode: str, buffering: int = -1, closefd: bool = True) -> BinaryIO:

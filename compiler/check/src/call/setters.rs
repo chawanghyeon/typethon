@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::Span;
+use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, Binary, ExprKind as Ast, Name};
 use types::{ExprId, StmtKind};
 
@@ -6,6 +6,7 @@ use crate::context::FnCx;
 use crate::stmt::stores::Given;
 use crate::{Checked, Failed};
 use declare::class::setters::setter;
+use resolve::Bound;
 
 type Property<'a> = (ast::ExprId, &'a Name, (ExprId, types::FuncId));
 
@@ -50,6 +51,13 @@ impl<'a> FnCx<'_, 'a> {
         let Ast::Attribute(of, name) = &self.exprs[target].kind else {
             return Ok(None);
         };
+        if let Some((_, Bound::Function(_))) = self.of_module(*of, name) {
+            let span = self.exprs[target].span;
+            let text =
+                format!("`{}` is worked out where it is read", self.world.text(self.scope.unit, target));
+            let help = "hand the other value to the functions that use it, as a parameter of theirs";
+            return self.fail_with(Code::InvalidAssignment, span, text, Fix::help(help));
+        }
         Ok(self.setter(*of, name)?.map(|set| (*of, name, set)))
     }
 

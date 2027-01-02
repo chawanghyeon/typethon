@@ -113,6 +113,33 @@ impl FnCx<'_, '_> {
         Ok(self.blocked(starts, found, span))
     }
 
+    pub(super) fn evened(
+        &mut self,
+        op: Compare,
+        left: ExprId,
+        right: ExprId,
+        span: Span,
+    ) -> Option<(Compare, ExprId, ExprId)> {
+        let (Type::Tuple(all), Type::Tuple(others)) = (self.of(left), self.of(right)) else {
+            return None;
+        };
+        let least = all.len().min(others.len());
+        let is_longer = all.len() > least;
+        let op = match op {
+            _ if all.len() == others.len() => return None,
+            Compare::Less | Compare::LessEq if is_longer => Compare::Less,
+            Compare::Less | Compare::LessEq => Compare::LessEq,
+            Compare::More | Compare::MoreEq if is_longer => Compare::MoreEq,
+            Compare::More | Compare::MoreEq => Compare::More,
+            _ => return None,
+        };
+        let places: Vec<usize> = (0..least).collect();
+        let cut = |cx: &mut Self, of, all: &[Type]| cx.parts_taken(of, all, &places, span);
+        let (left, right) =
+            if is_longer { (cut(self, left, &all), right) } else { (left, cut(self, right, &others)) };
+        Some((op, left, right))
+    }
+
     pub(super) fn tuple_slice(
         &mut self,
         of: ExprId,

@@ -1,0 +1,25 @@
+import io, sys
+import standard_streams_of_python
+print("before")
+standard_streams_of_python.tell("hi")
+out, sys.stdout = sys.stdout, io.StringIO()
+standard_streams_of_python.tell("captured")
+got, sys.stdout = sys.stdout.getvalue(), out
+print(repr(got))
+sys.stdin = io.StringIO("one\ntwo\nthrée\nfour")
+print(standard_streams_of_python.ask())
+class Bad:
+    def write(self, text):
+        raise KeyError("bad")
+    def flush(self): pass
+err, sys.stderr = sys.stderr, Bad()
+try:
+    standard_streams_of_python.tell("x")
+except KeyError as e:
+    print("caught", e)
+try:
+    print(standard_streams_of_python.guarded("x"))
+except KeyError as e:
+    print("caught outside", e)
+sys.stderr = err
+print(standard_streams_of_python.guarded("y"))

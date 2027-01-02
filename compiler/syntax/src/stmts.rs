@@ -99,7 +99,12 @@ impl Reader<'_> {
 
     fn class(&mut self, s: &py::StmtClassDef) -> StmtKind {
         let (bases, keywords) = match &s.arguments {
-            Some(given) => (self.exprs(&given.args), self.keywords(&given.keywords)),
+            Some(given) => {
+                self.imported.in_bases = true;
+                let bases = self.exprs(&given.args);
+                self.imported.in_bases = false;
+                (bases, self.keywords(&given.keywords))
+            }
             None => (Vec::new(), Vec::new()),
         };
         let first = self.exprs.count();

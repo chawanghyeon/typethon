@@ -93,13 +93,13 @@ pub fn emit(unit: &Unit, entry: &Entry) -> String {
 
 pub fn chooser(names: &[String]) -> String {
     let mut out = String::from("declare i64 @tt_chosen(i32, ptr)\ndefine i32 @main(i32 %n, ptr %args) {\n");
-    out.push_str("  %at = call i64 @tt_chosen(i32 %n, ptr %args)\n  switch i64 %at, label %none [");
+    out.push_str("  %at = call i64 @tt_chosen(i32 %n, ptr %args)\n  %left = sub i32 %n, 1\n  %rest = getelementptr ptr, ptr %args, i64 1\n  switch i64 %at, label %none [");
     for at in 0..names.len() {
         let _ = write!(out, " i64 {at}, label %b{at}");
     }
     out.push_str(" ]\nnone:\n  ret i32 2\n");
     for (at, name) in names.iter().enumerate() {
-        let _ = writeln!(out, "b{at}:\n  %r{at} = call i32 @{name}(i32 %n, ptr %args)\n  ret i32 %r{at}");
+        let _ = writeln!(out, "b{at}:\n  %r{at} = call i32 @{name}(i32 %left, ptr %rest)\n  ret i32 %r{at}");
     }
     out.push_str("}\n");
     for name in names {

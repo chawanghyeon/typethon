@@ -405,6 +405,7 @@ run/constants/constant_powers.py
 run/constants/constant_shadowed_by_comprehension.py
 run/constants/constants_folded.py
 run/constants/constructed_before_constants.py
+run/constants/decided_names_shadowed.py
 run/constants/default_from_module_value.py
 run/constants/float_texts.py
 run/constants/global_rebound.py
@@ -419,6 +420,7 @@ run/constants/starts_as_none.py
 run/constants/top_level_statements.py
 run/constants/tuple_of_types.py
 run/control/and_gives_operand.py
+run/control/assert_never_last_case.py
 run/control/assigned_in_assert.py
 run/control/chained_assignment.py
 run/control/choice_as_statement.py
@@ -437,7 +439,10 @@ run/control/finally_left_inside.py
 run/control/for_generator_expression.py
 run/control/guard_calls_main_with_result.py
 run/control/guard_calls_more.py
+run/control/guard_exits_with_main.py
 run/control/guard_holds_other_code.py
+run/control/guard_runs_a_loop.py
+run/control/guard_without_main.py
 run/control/items_of_a_call_once.py
 run/control/literal_in_a_display_with_none.py
 run/control/literal_matched_in_loop.py
@@ -491,6 +496,7 @@ run/exceptions/arguments_once.py
 run/exceptions/base_with_fields_in_branches.py
 run/exceptions/buffer_error.py
 run/exceptions/cancelled_error_shown.py
+run/exceptions/caught_parts_narrowed.py
 run/exceptions/caught_shown_by_class.py
 run/exceptions/caught_subclass_name.py
 run/exceptions/caught_subclass_tested.py
@@ -520,6 +526,7 @@ run/exceptions/exception_parameter_kept.py
 run/exceptions/exception_values.py
 run/exceptions/exceptions_of_two_kinds.py
 run/exceptions/exit_and_quit.py
+run/exceptions/exit_code_narrowed.py
 run/exceptions/exit_subclasses.py
 run/exceptions/exit_with_a_number.py
 run/exceptions/fields.py
@@ -553,6 +560,7 @@ run/exceptions/return_closes_iterators.py
 run/exceptions/second_names.py
 run/exceptions/stop_iteration_value.py
 run/exceptions/super_str.py
+run/exceptions/system_exit_code.py
 run/exceptions/tested_fields.py
 run/exceptions/timeout_is_os_error.py
 run/exceptions/try_as_exits.py
@@ -576,6 +584,7 @@ run/functions/async_comprehension_reads_before.py
 run/functions/async_comprehensions.py
 run/functions/async_context_managers.py
 run/functions/async_docstrings.py
+run/functions/async_exit_in_task.py
 run/functions/async_for_source_replaced.py
 run/functions/async_gather_cancelled_late.py
 run/functions/async_gather_lists.py
@@ -687,6 +696,7 @@ run/functions/method_values.py
 run/functions/named_like_a_form.py
 run/functions/nested_async.py
 run/functions/nested_function_fills_table.py
+run/functions/never_as_value.py
 run/functions/new_type_optional_defaults.py
 run/functions/new_types.py
 run/functions/next_default_first.py
@@ -706,6 +716,7 @@ run/functions/recursive_generators.py
 run/functions/refined_types.py
 run/functions/return_inferred.py
 run/functions/return_inferred_falls_off_end.py
+run/functions/return_inferred_never.py
 run/functions/return_inferred_optional.py
 run/functions/return_inferred_plain.py
 run/functions/return_inferred_union_truth.py
@@ -777,6 +788,8 @@ run/modules/random_triangular_mode.py
 run/modules/random_widest_range.py
 run/modules/reduce_of_none.py
 run/modules/statistics_of_equal_data.py
+run/modules/stdout_encoding.py
+run/modules/sys_values.py
 run/modules/typing_names.py
 run/modules/value_before_same_named_method.py
 run/modules/values_like_library_ones.py
@@ -1036,6 +1049,7 @@ run/strings/bytes_more_methods.py
 run/strings/bytes_owned.py
 run/strings/capwords.py
 run/strings/encode_with_surrogate_handlers.py
+run/strings/files_text.py
 run/strings/float_of_str.py
 run/strings/format_map_templates.py
 run/strings/format_of_a_sign_character.py

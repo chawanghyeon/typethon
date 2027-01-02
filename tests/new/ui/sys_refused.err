@@ -1,0 +1,33 @@
+error[unsupported-syntax]: typethon has no `sys.exc_info`: name the exception in the handler, as `except ValueError as e`
+ --> sys_refused.py:5:11
+  |
+5 |     print(sys.exc_info(), sys.nothing)
+  |           ^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: typethon has no `sys.nothing`; `sys` provides `argv`, `byteorder`, `exit`, `float_info`, `getdefaultencoding`, `getfilesystemencoding`, `getrecursionlimit`, `implementation`, `intern`, `maxsize`, `platform`, `stderr`, `stdin`, `stdout`, `version`, `version_info`
+ --> sys_refused.py:5:27
+  |
+5 |     print(sys.exc_info(), sys.nothing)
+  |                           ^^^^^^^^^^^
+
+error[invalid-assignment]: `sys.stdout` is worked out where it is read
+ --> sys_refused.py:6:5
+  |
+6 |     sys.stdout = sys.stderr
+  |     ^^^^^^^^^^
+  = help: hand the other value to the functions that use it, as a parameter of theirs
+
+error[unsupported-syntax]: typethon has no `sys.setrecursionlimit`: leave the line out: a call goes as deep as the stack is large
+ --> sys_refused.py:7:5
+  |
+7 |     sys.setrecursionlimit(5)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: argument 1 of `exit` must be int | str | None, got bool
+ --> sys_refused.py:8:14
+  |
+8 |     sys.exit(1 > 0)
+  |              ^^^^^
+  = help: pass it as a number: `int(1 > 0)` (unsafe fix)
+
+5 errors

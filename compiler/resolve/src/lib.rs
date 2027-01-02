@@ -5,9 +5,10 @@ mod names;
 mod runs;
 
 pub use constants::fold;
-pub use names::{Bound, FORMS, ModuleValue, Resolved, resolve};
+pub use names::{Bound, ModuleValue, Resolved, resolve};
 pub use runs::Load;
 pub use types;
+pub use types::syntax::FORMS;
 
 use types::syntax::diagnostics::{Diagnostic, Sources};
 use types::syntax::{Exprs, Literal};

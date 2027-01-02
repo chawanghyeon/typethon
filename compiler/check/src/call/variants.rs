@@ -116,7 +116,7 @@ impl FnCx<'_, '_> {
         self.scope.in_program() && self.has_mark(func, name)
     }
 
-    fn has_mark(&self, (unit, at): (usize, usize), name: &str) -> bool {
+    pub(crate) fn has_mark(&self, (unit, at): (usize, usize), name: &str) -> bool {
         let of = &self.world.units[unit];
         has(&of.module.exprs, &of.found.functions[at].0.decorators, name)
     }

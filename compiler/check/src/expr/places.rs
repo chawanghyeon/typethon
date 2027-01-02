@@ -86,8 +86,17 @@ impl FnCx<'_, '_> {
             Some((home, Bound::Value(at))) => {
                 self.global_value(name, self.world.units[home].values + at, span)
             }
+            Some((unit, Bound::Function(at))) if self.has_mark((unit, at), "property") => {
+                self.module_property((unit, at), span)
+            }
             Some(_) => self.no_value(name, span),
         }
+    }
+
+    fn module_property(&mut self, (unit, at): (usize, usize), span: Span) -> Checked<ExprId> {
+        let id = self.world.instance(unit, at, Vec::new())?;
+        let result = self.result_of(id, span)?;
+        Ok(self.called((id, false), Vec::new(), result, span))
     }
 
     pub(crate) fn global_value(&mut self, name: &Name, at: usize, span: Span) -> Checked<ExprId> {
@@ -210,11 +219,26 @@ impl FnCx<'_, '_> {
             let empty = ast::Call { callee: of, args: Vec::new(), keywords: Vec::new() };
             return self.above(name, &empty, span);
         }
-        if let Some((home, Bound::Value(at))) = self.of_module(of, name) {
-            return self.global_value(name, self.world.units[home].values + at, span);
+        if let Some(made) = self.module_part(of, name, span) {
+            return made;
         }
         let made = self.expr(of)?;
         self.attribute_of(made, name, span)
+    }
+
+    fn module_part(&mut self, of: ast::ExprId, name: &Name, span: Span) -> Option<Checked<ExprId>> {
+        let module = self.exprs[of].name().filter(|module| !self.is_variable(module))?.clone();
+        self.world.module_unit(self.scope.unit, &module)?;
+        match self.of_module(of, name) {
+            Some((home, Bound::Value(at))) => {
+                Some(self.global_value(name, self.world.units[home].values + at, span))
+            }
+            Some((unit, Bound::Function(at))) if self.has_mark((unit, at), "property") => {
+                Some(self.module_property((unit, at), span))
+            }
+            Some(_) => None,
+            None => Some(self.no_member(&module, name, span)),
+        }
     }
 
     pub(super) fn attribute_of(&mut self, made: ExprId, name: &Name, span: Span) -> Checked<ExprId> {

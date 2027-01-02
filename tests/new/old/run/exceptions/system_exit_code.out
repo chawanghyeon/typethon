@@ -1,0 +1,9 @@
+message BYE
+message RAISED
+[3, 1, 0, 0, 0, 1]
+3 True False 3
+bye False False bye
+None False True None
+None False True None
+0 False False 0
+raised False False raised

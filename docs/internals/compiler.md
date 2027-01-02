@@ -37,6 +37,14 @@ two it has by `in_program`, never by the number.
 A file of a folder offers a function to the other folders with `pub(crate)` and to its own folder with `pub(super)`. Use the
 smallest that compiles.
 
+## `compiler/syntax`
+
+`imported.rs` reads an imported form by its own name, so the later steps know one spelling: `enum.Enum` as a base,
+`typing.Optional`, `collections.abc.Callable` and `dc` of `from dataclasses import dataclass as dc` each become the name of the
+form, with the import that binds it. A name the file also gives to something else keeps the module in front, as `enum.Enum`.
+
+A function of a module of `library/` with `@property` at the top level is called where its name is read, as `sys.stdout`.
+
 ## `compiler/declare`
 
 `world.rs` holds `World`, the tables of the whole program, which every later step reads. It checks a body only through the one

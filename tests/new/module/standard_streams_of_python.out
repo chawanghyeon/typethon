@@ -1,0 +1,8 @@
+before
+hi
+'captured\n'
+? ['one', 'two\n', 'thrée\n', 'four']
+x
+caught 'bad'
+caught outside 'bad'
+y, ended

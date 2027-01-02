@@ -162,6 +162,7 @@ class Loop:
         self.throws: bool = False
         self.count: int = 0
         self.current: Link | None = None
+        self.exit: Link | None = None
         self.ready: list[tuple[Link, Link | None]] = []
         self.live: list[Link] = []
         self.timers: list[tuple[float, int, Link]] = []
@@ -520,6 +521,8 @@ def stepped(link: Link) -> None:
         core.error = error
         state = CANCELLED
     except BaseException as error:
+        if isinstance(error, (SystemExit, KeyboardInterrupt)):
+            LOOP.exit = link
         core.error = error
         state = FAILED
     LOOP.current = None
@@ -616,6 +619,7 @@ def run[T](main: own[Generator[None, None, T]]) -> T:
     LOOP.is_running = True
     task = create_task(main)
     until_done(task.link)
+    exit, LOOP.exit = LOOP.exit, None
     ended = gathering(living(), True)
     for link in living():
         cancel(link)
@@ -629,11 +633,13 @@ def run[T](main: own[Generator[None, None, T]]) -> T:
     LOOP.live = []
     while left:
         closed(left.pop())
+    if exit is not None:
+        settled(exit)
     return task.result()
 
 
 def until_done(link: Link) -> None:
-    while state_of(link) == WAITING:
+    while state_of(link) == WAITING and LOOP.exit is None:
         turn(True)
     turn(False)
 

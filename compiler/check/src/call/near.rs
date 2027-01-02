@@ -6,7 +6,7 @@ use crate::context::FnCx;
 
 const LOOPS: [&str; 7] = ["iter", "map", "filter", "zip", "enumerate", "reversed", "range"];
 
-const ABSENT: [&str; 22] = [
+const ABSENT: [&str; 21] = [
     "NotImplemented",
     "Ellipsis",
     "eval",
@@ -21,7 +21,6 @@ const ABSENT: [&str; 22] = [
     "memoryview",
     "breakpoint",
     "id",
-    "input",
     "object",
     "type",
     "slice",

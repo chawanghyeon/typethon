@@ -58,8 +58,9 @@ pub(crate) fn measure(state: &mut State) {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_start(state: &mut State) {
+unsafe extern "C" fn tt_start(state: &mut State, count: c_int, args: *const *const c_char) {
     measure(state);
+    state.given = (count.try_into().unwrap_or(0), args);
     state.is_terminal = std::io::stdout().is_terminal();
 }
 

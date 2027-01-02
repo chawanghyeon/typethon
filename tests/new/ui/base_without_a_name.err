@@ -1,0 +1,8 @@
+error[invalid-class-definition]: a class extends another class by its name
+ --> base_without_a_name.py:5:9
+  |
+5 | class C(made()):
+  |         ^^^^^^
+  = help: give the class it extends a `class` statement or an import of its own
+
+1 error

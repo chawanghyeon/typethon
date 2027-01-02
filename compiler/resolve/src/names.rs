@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span};
 use types::syntax::{
-    Binary, Call, Class, ExprId, ExprKind, Exprs, Function, Import, ImportName, Literal, Name, Stmt, StmtKind,
+    Binary, Call, Class, ExprId, ExprKind, Exprs, FORMS, Function, Import, ImportName, Literal, Name, Stmt,
+    StmtKind,
 };
 
 use crate::exports::exports;
@@ -25,23 +26,6 @@ pub struct ModuleValue {
 
 const BUILT: [&str; 11] =
     ["list", "dict", "set", "frozenset", "tuple", "int", "str", "float", "bool", "bytes", "bytearray"];
-
-pub const FORMS: [&str; 14] = [
-    "AsyncGenerator",
-    "AsyncIterator",
-    "Awaitable",
-    "Callable",
-    "Coroutine",
-    "Generator",
-    "Iterable",
-    "Iterator",
-    "Mapping",
-    "MutableMapping",
-    "MutableSequence",
-    "MutableSet",
-    "Sequence",
-    "Set",
-];
 
 #[derive(Debug, Clone)]
 pub enum Bound {

@@ -27,7 +27,7 @@ impl Reader<'_> {
     fn subscript(&mut self, e: &py::ExprSubscript) -> ExprKind {
         let of = self.expr(&e.value);
         let before = self.is_quoted;
-        self.is_quoted &= !matches!(&*e.value, py::Expr::Name(name) if name.id.as_str() == "Literal");
+        self.is_quoted &= !matches!(self.exprs[of].name(), Some(name) if name.ends_with("Literal"));
         let at = self.expr(&e.slice);
         self.is_quoted = before;
         ExprKind::Subscript(of, at)
@@ -38,6 +38,10 @@ impl Reader<'_> {
             && let Some(made) = self.quoted(text)
         {
             return made;
+        }
+        let span = self.span(expr);
+        if let Some(name) = self.imported.own_name(expr, (span, self.is_inside)) {
+            return self.exprs.add(ExprKind::Name(name), span);
         }
         let kind = match expr {
             py::Expr::Name(e) => ExprKind::Name(self.name(e.id.as_str())),
@@ -56,7 +60,6 @@ impl Reader<'_> {
             py::Expr::StringLiteral(e) if self.is_half(e) => ExprKind::Half,
             other => literal(other).map_or_else(|| self.larger_expr(other), ExprKind::Literal),
         };
-        let span = self.span(expr);
         self.exprs.add(kind, span)
     }
 

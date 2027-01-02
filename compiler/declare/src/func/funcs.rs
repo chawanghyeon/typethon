@@ -165,9 +165,10 @@ pub const NUMBERS: &str = "$number";
 pub const EQUALS: &str = "$equal";
 
 pub fn has(exprs: &ast::Exprs, decorators: &[ast::ExprId], name: &str) -> bool {
+    let is_it = |n: &Name| n.strip_suffix(name).is_some_and(|front| front.is_empty() || front.ends_with('.'));
     decorators.iter().any(|id| match &exprs[*id].kind {
-        ExprKind::Name(n) => **n == *name,
-        ExprKind::Call(call) => matches!(&exprs[call.callee].kind, ExprKind::Name(n) if **n == *name),
+        ExprKind::Name(n) => is_it(n),
+        ExprKind::Call(call) => matches!(&exprs[call.callee].kind, ExprKind::Name(n) if is_it(n)),
         ExprKind::Attribute(_, n) => **n == *name,
         _ => false,
     })

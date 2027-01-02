@@ -198,6 +198,9 @@ impl FnCx<'_, '_> {
         {
             return self.parts_equal(op, (left, all), (right, others), span);
         }
+        if let Some((op, left, right)) = self.evened(op, left, right, span) {
+            return self.objects_compared(op, left, right, span);
+        }
         let Some(sides) = self.sides_alike(op, left, right) else {
             return self.incomparable(op, (&a, &b), span);
         };

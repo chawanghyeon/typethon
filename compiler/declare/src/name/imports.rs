@@ -124,7 +124,8 @@ impl World<'_> {
 
     pub fn lack_read(&self, unit: usize, home: &str, name: &Name) -> Option<String> {
         let Some(Bound::Module(module)) = self.units[unit].found.bound(home) else { return None };
-        self.told_lack(module, name)
+        let names = self.offers(module)?;
+        Some(self.told_name(module, (name, &names)).1)
     }
 
     fn own_home(&self, module: &str, name: &Name) -> Option<Name> {

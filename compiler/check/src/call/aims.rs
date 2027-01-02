@@ -57,6 +57,7 @@ impl<'a> FnCx<'_, 'a> {
         span: Span,
     ) -> Checked<Option<Aim>> {
         let target = match bound {
+            Some((unit, Bound::Function(at))) if self.has_mark((unit, at), "property") => return Ok(None),
             Some((unit, Bound::Function(at))) => {
                 if self.world.is_generic(unit, self.world.units[unit].found.functions[at].0) {
                     if let Some(args) = given.and_then(|given| self.world.told_by_place((unit, at), given)) {

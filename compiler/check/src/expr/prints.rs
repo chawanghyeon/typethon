@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::diagnostics::{Code, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Many, Name};
 use types::{ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
@@ -40,11 +40,12 @@ impl FnCx<'_, '_> {
         let mut kept = Vec::new();
         let mut reads = Vec::new();
         for value in values.into_iter().chain(options.iter().map(|(_, value)| *value)) {
-            if self.is_read_in_place(value) || self.is_file(value, &options) {
+            let is_file = self.is_file(value, &options);
+            if self.is_read_in_place(value) || is_file && self.spot(value).is_some() {
                 reads.push(value);
                 continue;
             }
-            let (local, read) = self.lent(value);
+            let (local, read) = if is_file { self.kept(value) } else { self.lent(value) };
             kept.push((local, value));
             reads.push(read);
         }
@@ -152,12 +153,9 @@ impl FnCx<'_, '_> {
                 format!("`file` of `print` is an object with the methods `write` and `flush`, got {of}");
             return self.fail(Code::InvalidArgumentType, span, text);
         }
-        if self.spot(made).is_none() {
-            let text = "`print` writes into a file that a variable or a field holds";
-            let help = Fix::help("give the file a name on the line before, with `with open(...) as f:`");
-            return self.fail_with(Code::InvalidArgumentType, span, text, help);
+        if self.spot(made).is_some() {
+            self.changeable(made)?;
         }
-        self.changeable(made)?;
         Ok(Some(made))
     }
 

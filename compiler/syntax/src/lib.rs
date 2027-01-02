@@ -3,6 +3,7 @@ mod decorated;
 mod docs;
 mod exprs;
 mod given;
+mod imported;
 mod made;
 mod nested;
 mod packages;
@@ -14,6 +15,7 @@ mod updates;
 
 pub use decorated::{decorator_name, root_name};
 pub use diagnostics;
+pub use imported::FORMS;
 pub use tree::{
     Binary, Call, Case, Class, Compare, Expr, ExprId, ExprKind, Exprs, Function, Handler, Import, ImportName,
     Keyword, Literal, Loop, Many, Module, Name, Over, Package, Param, Passing, Pattern, PatternKind, Piece,
@@ -32,6 +34,7 @@ pub(crate) struct Reader<'t> {
     defaults: Vec<Stmt>,
     private: Option<String>,
     nesting: nested::Nesting,
+    imported: imported::Imported,
 }
 
 impl Reader<'_> {
@@ -56,6 +59,7 @@ pub fn read(file: u32, text: &str) -> Result<Module, Diagnostic> {
         defaults: Vec::new(),
         private: None,
         nesting: nested::Nesting::default(),
+        imported: imported::Imported::of(&parsed.syntax().body),
     };
     let whole = parsed.syntax();
     let mut body = Vec::new();
@@ -65,6 +69,7 @@ pub fn read(file: u32, text: &str) -> Result<Module, Diagnostic> {
         body.append(&mut reader.nesting.lifted);
         body.extend(made);
     }
+    reader.imported.place(&mut body);
     reader.name_nested();
     reader.docs_read(&body);
     reader.second_methods(&mut body);

@@ -314,6 +314,9 @@ impl FnCx<'_, '_> {
         let made = |told: &str, text: String| {
             Some(Fix::unsafe_one(format!("{told}: `{text}`"), vec![Edit { span, text }]))
         };
+        if *got == Type::Bool && wanted.members().contains(&Type::Int) {
+            return made("pass it as a number", format!("int({written})"));
+        }
         let members = got.class().and_then(|class| self.world.members_of(class));
         if let Some(members) = members {
             let is_kind = |(_, value): (_, &Literal)| literal_type(value) == *wanted;

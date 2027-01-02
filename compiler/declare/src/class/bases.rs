@@ -140,10 +140,12 @@ impl<'a> World<'a> {
             Ast::Subscript(named, _) => *named,
             _ => base,
         };
-        let Ast::Name(name) = &of.exprs[named].kind else {
-            return;
-        };
         let span = of.exprs[base].span;
+        let Ast::Name(name) = &of.exprs[named].kind else {
+            let text = "a class extends another class by its name";
+            let help = Fix::help("give the class it extends a `class` statement or an import of its own");
+            return self.error_with(Code::InvalidClassDefinition, span, text, help);
+        };
         let is_import = self.special(0, name).is_some();
         if self.stands_above(name, of) || is_import || self.absent_name(named) {
             return;

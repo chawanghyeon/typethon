@@ -205,6 +205,7 @@ pub(crate) struct Place {
 }
 
 pub(crate) type Writer = unsafe extern "C" fn(*mut State, Text) -> bool;
+pub(crate) type Reader = unsafe extern "C" fn(*mut State) -> bool;
 pub(crate) type Flusher = unsafe extern "C" fn() -> bool;
 pub(crate) type Releaser = unsafe extern "C" fn(*mut State, *mut c_void);
 
@@ -219,6 +220,11 @@ pub(crate) struct State {
     pub(crate) writer: Option<Writer>,
     pub(crate) flusher: Option<Flusher>,
     pub(crate) releaser: Option<Releaser>,
+    pub(crate) teller: Option<Writer>,
+    pub(crate) reader: Option<Reader>,
+    pub(crate) args: Option<fn() -> Vec<String>>,
+    pub(crate) given: (usize, *const *const std::ffi::c_char),
+    pub(crate) ahead: *mut crate::streams::Ahead,
     pub(crate) module: *mut c_void,
     pub(crate) loads: bool,
     pub(crate) homes: [*mut c_void; 2],

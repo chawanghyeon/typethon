@@ -144,7 +144,7 @@ pub(crate) fn text_made(text: Text) -> Object {
     unsafe { py::PyUnicode_FromStringAndSize(text.as_ptr().cast(), isize::try_from(text.len()).unwrap_or(0)) }
 }
 
-fn text_object(text: Text) -> Owned {
+pub(crate) fn text_object(text: Text) -> Owned {
     Owned(text_made(text))
 }
 
@@ -290,6 +290,9 @@ unsafe fn shown(state: *mut State, error: &mut Boxed) -> Option<Owned> {
 
 pub(crate) unsafe fn left(state: *mut State) {
     unsafe {
+        if (*state).error.is_none() && !py::PyErr_Occurred().is_null() {
+            return;
+        }
         let mut error = std::mem::replace(&mut (*state).error, Boxed::NONE);
         let whole = error;
         let object = shown(state, &mut error);
@@ -321,33 +324,6 @@ unsafe fn known(builtins: Object, error: &Boxed) -> bool {
     !found.0.is_null()
 }
 
-unsafe fn on_stdout(method: &CStr, given: Object) -> bool {
-    unsafe {
-        let out = py::PySys_GetObject(c"stdout".as_ptr());
-        if out.is_null() || out == nothing().0 {
-            return false;
-        }
-        py::Py_IncRef(out);
-        let out = Owned(out);
-        let name = Owned(py::PyUnicode_InternFromString(method.as_ptr()));
-        let done =
-            Owned(py::PyObject_CallMethodObjArgs(out.0, name.0, given, std::ptr::null_mut::<c_void>()));
-        done.0.is_null()
-    }
-}
-
-unsafe extern "C" fn write(state: *mut State, text: Text) -> bool {
-    unsafe {
-        let_go(state);
-        let shown = text_object(text);
-        on_stdout(c"write", shown.0)
-    }
-}
-
-unsafe extern "C" fn flushed() -> bool {
-    unsafe { on_stdout(c"flush", std::ptr::null_mut()) }
-}
-
 pub(crate) fn kept_text(text: Text) -> *const c_char {
     CString::new(text.read()).unwrap_or_default().into_raw()
 }
@@ -371,8 +347,7 @@ extern "C" fn tt_module_loads(state: &mut State) -> bool {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_module(state: *mut State, module: &'static Module) -> Object {
     unsafe {
-        (*state).writer = Some(write);
-        (*state).flusher = Some(flushed);
+        crate::python_streams::join(&mut *state);
         (*state).releaser = Some(crate::package_errors::released);
         (*state).outside = module.outside;
         measure(&mut *state);

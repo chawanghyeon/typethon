@@ -18,7 +18,7 @@ error[unsupported-syntax]: typethon has no `itertools.tee`: make a list of the i
 24 |     a, b = itertools.tee([1, 2])
    |            ^^^^^^^^^^^^^^^^^^^^^
 
-error[unsupported-syntax]: typethon does not have `itertools.nothing` yet
+error[unsupported-syntax]: typethon has no `itertools.nothing`; `itertools` provides `accumulate`, `batched`, `chain`, `combinations`, `combinations_with_replacement`, `compress`, `count`, `cycle`, `dropwhile`, `filterfalse`, `groupby`, `islice`, `pairwise`, `permutations`, `product`, `repeat`, `starmap`, `takewhile`, `zip_longest`
   --> itertools_refused.py:25:11
    |
 25 |     print(itertools.nothing(3))
