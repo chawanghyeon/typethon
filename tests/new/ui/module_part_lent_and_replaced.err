@@ -1,0 +1,29 @@
+error[borrow-conflict]: this call changes the module-level `SHAPE` while it is still borrowed here
+  --> module_part_lent_and_replaced.py:22:1
+   |
+22 | def parts_of() -> borrow[list[str]]:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `SHAPE` into a local first
+
+error[borrow-conflict]: this call changes the module-level `TABLE` while it is still borrowed here
+  --> module_part_lent_and_replaced.py:31:1
+   |
+31 | def row() -> borrow[list[int]]:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: copy what it needs of `TABLE` into a local first
+
+error[borrow-conflict]: this call changes the module-level `SHAPE` while it is still borrowed here
+  --> module_part_lent_and_replaced.py:42:5
+   |
+42 |     reset()
+   |     ^^^^^^^
+   = help: copy what it needs of `SHAPE` into a local first
+
+error[borrow-conflict]: this call changes the module-level `TABLE` while it is still borrowed here
+  --> module_part_lent_and_replaced.py:45:5
+   |
+45 |     clear()
+   |     ^^^^^^^
+   = help: copy what it needs of `TABLE` into a local first
+
+4 errors

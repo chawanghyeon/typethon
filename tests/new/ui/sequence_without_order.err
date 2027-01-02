@@ -1,0 +1,43 @@
+error[invalid-argument-type]: `set[int]` has no positions, which a `Sequence` is read by
+  --> sequence_without_order.py:12:16
+   |
+12 |     print(last({1, 2}), last(table.values()), last(reversed([1])), last({1: 2}))
+   |                ^^^^^^
+   = help: make a list of the items first, as `list(...)` or `sorted(...)`
+
+error[invalid-argument-type]: `table.values(...)` has no positions, which a `Sequence` is read by
+  --> sequence_without_order.py:12:30
+   |
+12 |     print(last({1, 2}), last(table.values()), last(reversed([1])), last({1: 2}))
+   |                              ^^^^^^^^^^^^^^
+   = help: make a list of the items first, as `list(...)` or `sorted(...)`
+
+error[invalid-argument-type]: `reversed(...)` has no positions, which a `Sequence` is read by
+  --> sequence_without_order.py:12:52
+   |
+12 |     print(last({1, 2}), last(table.values()), last(reversed([1])), last({1: 2}))
+   |                                                    ^^^^^^^^^^^^^
+   = help: make a list of the items first, as `list(...)` or `sorted(...)`
+
+error[invalid-argument-type]: `dict[int, int]` has no positions, which a `Sequence` is read by
+  --> sequence_without_order.py:12:73
+   |
+12 |     print(last({1, 2}), last(table.values()), last(reversed([1])), last({1: 2}))
+   |                                                                         ^^^^^^
+   = help: make a list of the items first, as `list(...)` or `sorted(...)`
+
+error[invalid-argument-type]: `dict[str, int]` has no positions, which a `Sequence` is read by
+  --> sequence_without_order.py:14:25
+   |
+14 |     print(random.choice(table), random.choice(deque([1, 2])), bisect_left({1, 2}, 1))
+   |                         ^^^^^
+   = help: make a list of the items first, as `list(...)` or `sorted(...)`
+
+error[invalid-argument-type]: `set[int]` has no positions, which a `Sequence` is read by
+  --> sequence_without_order.py:14:75
+   |
+14 |     print(random.choice(table), random.choice(deque([1, 2])), bisect_left({1, 2}, 1))
+   |                                                                           ^^^^^^
+   = help: make a list of the items first, as `list(...)` or `sorted(...)`
+
+6 errors

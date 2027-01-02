@@ -80,6 +80,7 @@ impl FnCx<'_, '_> {
         }
         let mut made = Vec::new();
         let (mut waiting, mut values) = (Vec::new(), Vec::new());
+        let places: Vec<usize> = written.iter().map(|(at, _)| at + skipped).collect();
         for (at, id) in written {
             if let Some(inside) = self.callable_written(unit, decl.params[at + skipped].annotation, id) {
                 waiting.push((inside, id));
@@ -104,7 +105,7 @@ impl FnCx<'_, '_> {
         let mut args = Vec::new();
         for (name, found) in vars.iter().zip(binding.found) {
             let Some(found) = found.or_else(|| may_open.then_some(Type::Unknown)) else {
-                self.holds_no_items((unit, decl), (skipped, call), &made)?;
+                self.holds_no_items((unit, decl), call, places.into_iter().zip(&made))?;
                 let shown = self.callee_shown(unit, &decl.name, call);
                 let text = format!("nothing here tells what `{name}` of `{shown}` is");
                 let fix = Fix::help("give the variable that takes the result its type");
@@ -115,28 +116,42 @@ impl FnCx<'_, '_> {
         if !may_open && args.iter().any(Type::is_unknown) { Err(Failed) } else { Ok((args, made)) }
     }
 
-    fn holds_no_items(
+    fn holds_no_items<'m>(
         &mut self,
         (unit, decl): (usize, &ast::Function),
-        (skipped, call): (usize, &ast::Call),
-        made: &[Option<ExprId>],
+        call: &ast::Call,
+        made: impl Iterator<Item = (usize, &'m Option<ExprId>)>,
     ) -> Checked<()> {
-        let params = decl.params.iter().skip(skipped);
-        for ((param, id), value) in params.zip(&call.args).zip(made.iter().flatten()) {
-            let exprs = &self.world.units[unit].module.exprs;
-            let Some(Ast::Subscript(head, _)) = param.annotation.map(|id| &exprs[id].kind) else {
+        for (at, value) in made {
+            let (Some(value), Some(head)) = (value, self.container(unit, decl.params[at].annotation)) else {
                 continue;
             };
-            let head = exprs[*head].name().filter(|head| self.world.library_class(head).is_some());
             let got = self.of(*value);
             let is_plain = matches!(got, Type::Int | Type::Float | Type::Bool | Type::None | Type::Str);
-            if let Some(head) = head.filter(|_| is_plain) {
+            let is_tuple = &*head == "list" && self.world.sides_of(&got).is_some();
+            if is_plain || is_tuple {
                 let shown = self.callee_shown(unit, &decl.name, call);
-                let text = format!("`{}` of `{shown}` must be a {head}, got {got}", param.name);
-                return self.fail(Code::InvalidArgumentType, self.exprs[*id].span, text);
+                let article = if &*head == "Iterable" { "an" } else { "a" };
+                let text =
+                    format!("`{}` of `{shown}` must be {article} {head}, got {got}", decl.params[at].name);
+                return self.fail(Code::InvalidArgumentType, self.tree[*value].span, text);
             }
         }
         Ok(())
+    }
+
+    fn container(&self, unit: usize, annotation: Option<AstId>) -> Option<Name> {
+        let exprs = &self.world.units[unit].module.exprs;
+        let mut at = annotation?;
+        while let Ast::Subscript(head, inside) = &exprs[at].kind {
+            let name = exprs[*head].name()?;
+            match self.world.special(unit, name).as_deref() {
+                Some("inout" | "own") => at = *inside,
+                Some("Iterable" | "Sequence") => return Some(name.clone()),
+                _ => return self.world.library_class(name).map(|_| name.clone()),
+            }
+        }
+        None
     }
 
     fn callee_shown<'n>(&'n self, unit: usize, name: &'n str, call: &ast::Call) -> &'n str {

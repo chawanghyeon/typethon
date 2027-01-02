@@ -48,6 +48,10 @@ impl World<'_> {
         self.form_of(unit, annotation).is_some_and(|what| stands_as(&what) == Some("list"))
     }
 
+    pub fn takes_order(&self, unit: usize, annotation: Option<ExprId>) -> bool {
+        self.form_of(unit, annotation).is_some_and(|what| &*what == "Sequence")
+    }
+
     pub fn takes_steps(&self, unit: usize, annotation: Option<ExprId>) -> bool {
         self.form_of(unit, annotation).is_some_and(|what| &*what == "Iterable")
     }

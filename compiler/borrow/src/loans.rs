@@ -247,8 +247,10 @@ impl Loans<'_> {
         if !self.program.classes.is_iterator(of) {
             held.closes = false;
         }
-        let lent = self.known.lends(&self.known.called(*callee));
-        held.places.extend(lent.into_iter().map(|at| Place { root: Root::Global(at), path: Vec::new() }));
+        let classes = &self.program.classes;
+        let may_lend = |at: &usize| classes.may_lend(&self.program.values[*at].kind, of, is_lent);
+        let lent = self.known.lends(&self.known.called(*callee)).into_iter().filter(may_lend);
+        held.places.extend(lent.map(|at| Place { root: Root::Global(at), path: Vec::new() }));
         held.is_part = true;
         now.insert(local, held);
     }

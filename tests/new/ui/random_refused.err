@@ -1,0 +1,51 @@
+error[invalid-argument-type]: argument 1 of `seed` must be int | None, got str
+  --> random_refused.py:10:17
+   |
+10 |     random.seed("text")
+   |                 ^^^^^^
+
+error[invalid-argument-type]: `set[int]` has no positions, which a `Sequence` is read by
+  --> random_refused.py:11:25
+   |
+11 |     print(random.choice({1, 2, 3}))
+   |                         ^^^^^^^^^
+   = help: make a list of the items first, as `list(...)` or `sorted(...)`
+
+error[invalid-argument-type]: `set[int]` has no positions, which a `Sequence` is read by
+  --> random_refused.py:12:25
+   |
+12 |     print(random.sample({1, 2, 3}, 2))
+   |                         ^^^^^^^^^
+   = help: make a list of the items first, as `list(...)` or `sorted(...)`
+
+error[unsupported-syntax]: typethon has no `random.SystemRandom`: use `secrets.randbelow` or `secrets.choice`, which read the entropy of the system
+  --> random_refused.py:13:11
+   |
+13 |     print(random.SystemRandom().random())
+   |           ^^^^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: typethon has no `random.getstate`: keep a `random.Random`, whose copy goes on from the same state
+  --> random_refused.py:14:11
+   |
+14 |     print(random.getstate())
+   |           ^^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: `weights` of `random.choices` must be an Iterable, got None
+  --> random_refused.py:15:42
+   |
+15 |     print(random.choices([1, 2], weights=None))
+   |                                          ^^^^
+
+error[invalid-argument-type]: `x` of `random.shuffle` must be a list, got tuple[int, int]
+  --> random_refused.py:16:20
+   |
+16 |     random.shuffle((1, 2))
+   |                    ^^^^^^
+
+error[invalid-argument-type]: argument 1 of `triangular` must be int | float | None, got str
+  --> random_refused.py:17:34
+   |
+17 |     print(random.triangular(mode="x"))
+   |                                  ^^^
+
+8 errors

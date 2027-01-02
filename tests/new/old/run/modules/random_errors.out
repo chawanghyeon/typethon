@@ -1,0 +1,4 @@
+IndexError Cannot choose from an empty sequence
+ValueError empty range for randrange()
+ValueError Sample larger than population or is negative
+ValueError zero step for randrange()

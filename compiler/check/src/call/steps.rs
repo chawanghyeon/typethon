@@ -37,7 +37,7 @@ impl FnCx<'_, '_> {
             let lends = self.world.library_for(functions::STEPS_LENT, vec![gives, result])?;
             return self.send(lends, made, Vec::new(), exprs[given].span);
         }
-        self.items_for(given, wanted)
+        self.items_for(given, wanted, self.world.takes_order(unit, annotation))
     }
 
     fn held_steps(&self, given: ast::ExprId) -> Option<(Type, Type)> {

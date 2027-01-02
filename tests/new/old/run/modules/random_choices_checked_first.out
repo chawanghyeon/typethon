@@ -1,0 +1,5 @@
+['c', 'c', 'c', 'c'] [] []
+ValueError The number of weights does not match the population ValueError The number of weights does not match the population
+ValueError Total of weights must be greater than zero ValueError Total of weights must be greater than zero
+bbabbb ValueError Total of weights must be finite ValueError Total of weights must be greater than zero
+IndexError list index out of range [] 0.9009004917506227

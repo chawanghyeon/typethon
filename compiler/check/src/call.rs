@@ -18,6 +18,7 @@ pub(crate) mod mixins;
 pub(crate) mod near;
 pub(crate) mod nested;
 pub(crate) mod objects;
+mod ordered;
 pub(crate) mod overrides;
 pub(crate) mod protocols;
 pub(crate) mod python;

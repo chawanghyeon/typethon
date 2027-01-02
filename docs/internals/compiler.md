@@ -114,6 +114,7 @@ writes. `program.rs` runs the checks of a program in order.
 | `args.rs`, `keywords.rs`, `given.rs`, `mixins.rs` | arguments bound to parameters, `**`, and a mapping handed on |
 | `infer.rs`, `fit.rs`, `aims.rs`, `protocols.rs`, `overrides.rs`, `iterators.rs` | type variables from arguments, and a value made to fit the type its place expects |
 | `variants.rs` | which version of a library function a call picks, by its keywords or the count of its arguments; the makers of a library class are such versions too, as `Counter__1` |
+| `ordered.rs` | refuses a set, a table, a view or an iterator where a `Sequence` is read by position |
 | `tables.rs` | a library class made from a table or from keywords, as `Counter__1_table`, and `update` given a table or items. A library class marked `@apart`, as `OrderedDict`, takes over the fields and methods of another one, as `dict`, and never stands in for it, so a call on a `dict` stays direct |
 | `steps.rs` | an iterator given as `Iterable[T]`: a copy of the function that takes the iterator itself, so each item is made when the function asks for it, as a Rust function over `impl IntoIterator` is compiled per type |
 | `functions.rs`, `nested.rs`, `adapters.rs`, `method_read.rs` | function values, nested functions and what they capture |

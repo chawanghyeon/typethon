@@ -8,6 +8,7 @@ use crate::context::FnCx;
 use crate::fix::unknown::TEXTS;
 use crate::{Checked, Failed};
 use declare::name::names::methods;
+use declare::world::in_program;
 
 impl FnCx<'_, '_> {
     pub(crate) fn sent(
@@ -270,9 +271,14 @@ impl FnCx<'_, '_> {
     }
 
     fn counted_method(&self, class: ClassId, name: &Name, call: &ast::Call) -> Option<(usize, usize)> {
-        let found = self.world.find_method(class, name).or_else(|| {
-            let count = call.args.len() + call.keywords.len();
-            self.world.find_method(class, &format!("{name}__{count}"))
+        let (args, words) = (call.args.len(), call.keywords.iter().filter_map(|word| word.name.as_ref()));
+        let told = words.flat_map(|word| [format!("{name}__{args}_{word}"), format!("{name}__{word}")]);
+        let counted = |count: usize| format!("{name}__{count}");
+        let given = call.keywords.is_empty().then(|| counted(args));
+        let mut known = told.chain(given).chain([name.to_string(), counted(args + call.keywords.len())]);
+        let found = known.find_map(|known| {
+            let found = self.world.find_method(class, &known);
+            found.filter(|(unit, _)| known == **name || !in_program(*unit))
         });
         found.filter(|at| self.world.is_open_to(self.scope.unit, *at))
     }

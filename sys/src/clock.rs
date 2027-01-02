@@ -1,4 +1,5 @@
 use std::ffi::{c_int, c_long};
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::time::Duration;
 
 use crate::output::flush;
@@ -23,4 +24,9 @@ unsafe extern "C" fn tt_pause(state: &mut State, seconds: f64) -> bool {
     flush(state);
     std::thread::sleep(Duration::try_from_secs_f64(seconds).unwrap_or(Duration::ZERO));
     false
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn tt_entropy(_state: &mut State) -> i64 {
+    RandomState::new().build_hasher().finish().cast_signed()
 }

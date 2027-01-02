@@ -5,10 +5,11 @@ error[invalid-argument-type]: `run` has a version in a subclass, so it takes a l
    |                     ^^^^^^
    = help: make a list of the items first, as `list(...)`
 
-error[invalid-argument-type]: argument 1 of `longest` must be list[int], got Iterator[int]
+error[invalid-argument-type]: `Iterator[int]` has no positions, which a `Sequence` is read by
   --> iterators_given.py:27:19
    |
 27 |     print(longest(ones()), use(Child()))
    |                   ^^^^^^
+   = help: make a list of the items first, as `list(...)` or `sorted(...)`
 
 2 errors

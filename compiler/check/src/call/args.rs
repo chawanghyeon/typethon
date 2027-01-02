@@ -167,7 +167,7 @@ impl FnCx<'_, '_> {
             return self.collected(how, given, of.as_ref(), self.exprs[given].span);
         }
         self.iterates = stops_early.then_some(given);
-        self.looped_for(given, wanted, how)
+        self.looped_for(given, wanted, (how, false))
     }
 
     fn is_pure(&self, given: ast::ExprId) -> bool {
@@ -180,14 +180,27 @@ impl FnCx<'_, '_> {
         }
     }
 
-    pub(crate) fn items_for(&mut self, given: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
+    pub(crate) fn items_for(
+        &mut self,
+        given: ast::ExprId,
+        wanted: Option<&Type>,
+        is_ordered: bool,
+    ) -> Checked<ExprId> {
         if self.is_pure(given) && self.reads_here(given) {
+            if is_ordered {
+                self.view_has_order(given)?;
+            }
             return self.collected(ast::Many::List, given, wanted, self.exprs[given].span);
         }
-        self.looped_for(given, wanted, ast::Many::List)
+        self.looped_for(given, wanted, (ast::Many::List, is_ordered))
     }
 
-    fn looped_for(&mut self, given: ast::ExprId, wanted: Option<&Type>, how: ast::Many) -> Checked<ExprId> {
+    fn looped_for(
+        &mut self,
+        given: ast::ExprId,
+        wanted: Option<&Type>,
+        (how, is_ordered): (ast::Many, bool),
+    ) -> Checked<ExprId> {
         let span = self.exprs[given].span;
         let name = declare::name::names::display(how).0;
         if let Some(ones) = self.parts_listed(given, wanted, how) {
@@ -197,6 +210,9 @@ impl FnCx<'_, '_> {
         self.iterates = matches!(self.exprs[given].kind, ast::ExprKind::Call(_)).then_some(given);
         let made = self.expected(given, wanted)?;
         let got = self.of(made);
+        if is_ordered {
+            self.has_order(&got, span)?;
+        }
         let is_same = got.class().is_some_and(|class| *self.world.classes[class].name == *name);
         let is_stepped = how != ast::Many::Dict && !stops_early && self.world.classes.is_iterator(&got);
         if is_same || !(is_stepped || self.is_looped(made)) {

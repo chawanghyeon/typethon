@@ -302,15 +302,30 @@ impl Classes {
         lent.flat_map(|inner| inner.members()).any(|one| *one != Type::None && owned.contains(one))
     }
 
+    fn is_near(&self, one: &Type, wanted: &Type) -> bool {
+        match (one.class(), wanted.class()) {
+            (Some(one), Some(wanted)) => self.is_below(one, wanted) || self.is_below(wanted, one),
+            _ => one == wanted,
+        }
+    }
+
     pub fn may_own(&self, from: &Type, part: &Type) -> bool {
         let mut parts = Vec::new();
         self.parts(from, &mut parts);
-        let is_near = |one: &Type, wanted: &Type| match (one.class(), wanted.class()) {
-            (Some(one), Some(wanted)) => self.is_below(one, wanted) || self.is_below(wanted, one),
-            _ => one == wanted,
-        };
         let owned = parts.iter().flat_map(|one| one.members());
-        owned.into_iter().any(|one| part.members().iter().any(|wanted| is_near(one, wanted)))
+        owned.into_iter().any(|one| part.members().iter().any(|wanted| self.is_near(one, wanted)))
+    }
+
+    pub fn may_lend(&self, from: &Type, to: &Type, is_part: bool) -> bool {
+        let mut parts = Vec::new();
+        self.parts(to, &mut parts);
+        let lent = parts.iter().filter_map(Type::lent).chain(is_part.then_some(to));
+        let wanted: Vec<&Type> = lent.flat_map(Type::members).filter(|one| **one != Type::None).collect();
+        let is_closed = |one: &Type| self.is_closure(one) || matches!(one, Type::Func(_));
+        wanted.is_empty()
+            || self.reaches(vec![from.clone()], |one| {
+                is_closed(one) || self.borrows(one) || wanted.iter().any(|part| self.is_near(one, part))
+            })
     }
 
     pub fn may_hold(&self, from: &Type, part: &Type) -> bool {

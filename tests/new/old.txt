@@ -766,6 +766,15 @@ run/modules/module_alias_asyncio.py
 run/modules/module_constants.py
 run/modules/python_header.py
 run/modules/quoted_annotations.py
+run/modules/random_choices_checked_first.py
+run/modules/random_errors.py
+run/modules/random_least_seed.py
+run/modules/random_of_objects.py
+run/modules/random_picks_of_a_range.py
+run/modules/random_reads_once.py
+run/modules/random_seeded.py
+run/modules/random_triangular_mode.py
+run/modules/random_widest_range.py
 run/modules/reduce_of_none.py
 run/modules/statistics_of_equal_data.py
 run/modules/typing_names.py
@@ -995,6 +1004,7 @@ run/ownership/temporary_ends_before_store.py
 run/ownership/temporary_owner_ends_first.py
 run/ownership/text_beside_its_next_value.py
 run/ownership/text_replaced_by_a_number.py
+run/ownership/treap_of_owned_nodes.py
 run/ownership/tuple_of_borrows.py
 run/ownership/tuple_of_lent_items.py
 run/ownership/tuple_parameter_unpacked.py
