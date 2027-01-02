@@ -25,6 +25,10 @@ pub struct ClassInfo {
     pub apart: Option<ClassId>,
 }
 
+fn lends_raw(args: &[Type], is_iterator: bool) -> bool {
+    is_iterator && matches!(args, [Type::Raw(_), ..])
+}
+
 fn shown_class(name: &Name, args: &[Type], (is_counted, is_iterator): (bool, bool)) -> Name {
     let written: Vec<String> = args.iter().map(ToString::to_string).collect();
     match args {
@@ -150,6 +154,7 @@ impl<'a> World<'a> {
             name,
             is_open,
             is_iterator,
+            is_manager: lends_raw(&args, is_iterator),
             is_function,
             is_protocol: self.is_protocol(decl),
             borrows,

@@ -1,0 +1,64 @@
+del a
+zero a
+del b
+other b
+after 1
+del c
+big c 2
+after 2
+del b
+stop at b
+after the loop
+del a
+not 0
+del b
+del a
+not 0
+del b
+not 1
+del c
+not 2
+b none
+in the case part
+after the case
+del part
+whole c
+after the whole
+del c
+body a!
+exit a
+del maker a
+after a
+del a!
+open aa
+body 2
+close aa
+del aa
+after aa
+open bbb
+body 3
+close bbb
+del bbb
+after bbb
+open early
+close early
+del early
+5
+inside
+closed front
+del door front
+after the door
+failed 1
+value 1
+del one
+after one
+failed 1
+value 1
+del two
+after two
+open async
+inside 3
+close async
+del async
+after async
+end

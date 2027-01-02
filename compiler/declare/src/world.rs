@@ -385,6 +385,9 @@ impl<'a> World<'a> {
         let written: BTreeSet<_> = self.done.iter().map(|done| done.id).collect();
         let mut signatures = Vec::new();
         for (at, (func, gives)) in self.funcs.iter().zip(gives).enumerate() {
+            let is_marked = |mark: &str| {
+                !func.scope.in_program() && func.has(&self.units[func.scope.unit].module.exprs, mark)
+            };
             signatures.push(Signature {
                 name: func.name.clone(),
                 symbol: func.symbol.clone(),
@@ -393,8 +396,8 @@ impl<'a> World<'a> {
                 result: func.result.clone().unwrap_or(Type::None),
                 lends: func.lends,
                 is_adapter: func.adapts.is_some(),
-                is_rare: !func.scope.in_program()
-                    && func.has(&self.units[func.scope.unit].module.exprs, "rare"),
+                is_rare: is_marked("rare"),
+                lets_go: is_marked("lets_go"),
                 captured: func.captured,
                 is_native: !written.contains(&FuncId(small(at))),
                 yields: func.result.as_ref().is_some_and(|result| self.classes.is_iterator(result)),

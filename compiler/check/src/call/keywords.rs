@@ -268,7 +268,7 @@ impl FnCx<'_, '_> {
     ) -> Checked<ExprId> {
         let of = self.world.many_of(&param.kind).ok_or(Failed)?;
         let mut steps = Vec::new();
-        for (id, made) in given {
+        for (id, made) in given.into_iter().filter(|_| of != Type::None) {
             steps.push(match (&self.exprs[id].kind, made) {
                 (ast::ExprKind::Star(_), Some(made)) => {
                     let source = self.object_source(made, span)?;

@@ -1,0 +1,19 @@
+skipped x None
+skipped 3 3
+known 4
+skipped y 3
+returned None
+returned abababababababababababababababababababab
+nothing ABABABABABABABABABABABABABABABABABABABAB
+emptied None
+inner 2
+outer 2
+inner None
+outer None
+102 3
+in a
+out a
+last A
+in c
+out c
+end None

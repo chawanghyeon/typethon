@@ -25,6 +25,18 @@ impl Binding<'_> {
         true
     }
 
+    pub fn classes(&mut self, world: &World, annotation: AstId, more: Vec<Type>) {
+        let Ast::Subscript(_, inside) = world.units[self.unit].module.exprs[annotation].kind else { return };
+        let name = world.units[self.unit].module.exprs[inside].name();
+        if let Some(at) = self.vars.iter().position(|var| Some(var) == name) {
+            let known = match self.found[at].take() {
+                Some(Type::Tuple(all)) => all.to_vec(),
+                _ => Vec::new(),
+            };
+            self.found[at] = Some(Type::Tuple([known, more].concat().into()));
+        }
+    }
+
     pub fn leave(&mut self, world: &World, annotation: AstId, got: &Type) {
         let mut held = Binding { unit: self.unit, vars: self.vars, found: vec![None; self.vars.len()] };
         held.bind(world, annotation, got);

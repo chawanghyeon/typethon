@@ -65,6 +65,7 @@ impl<'a> FnCx<'_, 'a> {
         let again = self.seen_as(left_read, some);
         let raise = Stmt { kind: StmtKind::Raise(again), span };
         out.push(StmtKind::If(is_none, Vec::new(), vec![raise]));
+        out.extend([kept, clauses].map(StmtKind::Delete));
         let body = out.into_iter().map(|kind| Stmt { kind, span }).collect();
         Ok(Handler { classes: vec![class], caught, body })
     }
@@ -98,7 +99,8 @@ impl<'a> FnCx<'_, 'a> {
         }
         let keeps = keeps.into_iter().map(|kind| Stmt { kind, span }).collect();
         let again = Handler { classes: vec![any], caught: new, body: keeps };
-        let runs = [StmtKind::Set(part, current), StmtKind::Try(body, vec![again], Vec::new())];
+        let tried = StmtKind::Try(body, vec![again], Vec::new());
+        let runs = [StmtKind::Set(part, current), tried, StmtKind::Delete(part)];
         let runs = runs.into_iter().map(|kind| Stmt { kind, span }).collect();
         let takes = self.part_of(clauses, methods::TAKES, Vec::new(), span)?;
         out.push(StmtKind::If(takes, runs, other));

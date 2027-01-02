@@ -5,7 +5,7 @@ use types::syntax::{self as ast, ExprKind, Literal, Name, Passing};
 use types::{Constant, FuncId, Mode, ParamType, Start, Type};
 
 use crate::func::funcs::{Func, Scope};
-use crate::func::withs::is_exit;
+use crate::func::withs::{LENDERS, is_exit};
 use crate::kind::kinds;
 use crate::read::evidence;
 use crate::world::{World, in_program};
@@ -389,7 +389,7 @@ impl World<'_> {
 }
 
 pub fn is_lender(func: &Func, exprs: &ast::Exprs) -> bool {
-    ["contextmanager", "asynccontextmanager"].iter().any(|word| func.has(exprs, word))
+    LENDERS.iter().any(|word| func.has(exprs, word))
 }
 
 fn gives_value(world: &World, unit: usize, of: &Type) -> bool {

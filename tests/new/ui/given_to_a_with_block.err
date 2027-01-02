@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot use `door.shut` inside a `with` block that was given it to change
+  --> given_to_a_with_block.py:18:9
+   |
+18 |         print(door.shut)
+   |         ^^^^^^^^^^^^^^^^
+   = help: name what the block is given after `as`, and use that name inside
+
+1 error

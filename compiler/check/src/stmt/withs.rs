@@ -72,7 +72,8 @@ impl<'a> FnCx<'_, 'a> {
         let made = self.iterating(*of)?;
         let of_made = self.of(made);
         if self.is_lending(&of_made, is_async) {
-            return self.lent_by(made, *into, (rest, body, is_async), at);
+            let swallows = self.world.may_swallow(self.scope.unit, *of);
+            return self.lent_by((made, swallows), *into, (rest, body, is_async), at);
         }
         let (enter, exit) = self.managed(made, is_async, at)?;
         let gives_itself = self.world.gives_itself(enter);
@@ -301,7 +302,7 @@ impl<'a> FnCx<'_, 'a> {
 
     fn lent_by(
         &mut self,
-        made: ExprId,
+        (made, swallows): (ExprId, bool),
         into: Option<ast::ExprId>,
         inside: Inside<'a>,
         span: Span,
@@ -309,7 +310,7 @@ impl<'a> FnCx<'_, 'a> {
         let (local, read) = self.kept(made);
         let mut before = vec![StmtKind::Set(local, made)];
         if let Some(gives) = self.world.waited_items(&self.of(read)) {
-            return self.lent_waiting((read, local, gives), before, into, inside);
+            return self.lent_waiting((read, local, gives), (before, swallows), into, inside);
         }
         let (gives, result) = self.world.iterated(&self.of(read)).ok_or(Failed)?;
         let Type::Raw(gives) = gives else {
@@ -324,13 +325,22 @@ impl<'a> FnCx<'_, 'a> {
         self.given_to(into, first, &mut before)?;
         let (caught, error) = self.caught_error(span)?;
         let failed = vec![StmtKind::Expr(asked(self, functions::LEFT_BY, vec![error])?)];
+        let failed = self.never_passed(failed, swallows, span)?;
         let passed = vec![StmtKind::Expr(asked(self, functions::LEFT, Vec::new())?)];
-        self.lent_until(
-            local,
-            before,
-            Ends { failed, caught, passed, swallows: true, is_outside: false },
-            inside,
-        )
+        self.lent_until(local, before, Ends { failed, caught, passed, swallows, is_outside: false }, inside)
+    }
+
+    fn never_passed(
+        &mut self,
+        mut failed: Vec<StmtKind>,
+        swallows: bool,
+        span: Span,
+    ) -> Checked<Vec<StmtKind>> {
+        if !swallows {
+            let wanted = self.text_literal("an exception that goes on", span);
+            failed.push(StmtKind::Expr(self.library(functions::NOTHING_GIVEN, vec![wanted], span)?));
+        }
+        Ok(failed)
     }
 
     fn given_to(
@@ -362,7 +372,7 @@ impl<'a> FnCx<'_, 'a> {
     fn lent_waiting(
         &mut self,
         (read, local, gives): (ExprId, LocalId, Type),
-        mut before: Vec<StmtKind>,
+        (mut before, swallows): (Vec<StmtKind>, bool),
         into: Option<ast::ExprId>,
         inside: Inside<'a>,
     ) -> Checked<Vec<Stmt>> {
@@ -381,15 +391,11 @@ impl<'a> FnCx<'_, 'a> {
         let thrown = self.send(thrown, read, vec![error], span)?;
         let thrown = self.waited_step(thrown, read, span)?;
         let failed = vec![StmtKind::Expr(self.library(functions::THROWN_WAIT, vec![thrown], span)?)];
+        let failed = self.never_passed(failed, swallows, span)?;
         let last = self.send(step, read, Vec::new(), span)?;
         let last = self.waited_step(last, read, span)?;
         let passed = vec![StmtKind::Expr(self.library(functions::LEFT_WAIT, vec![last], span)?)];
-        self.lent_until(
-            local,
-            before,
-            Ends { failed, caught, passed, swallows: true, is_outside: false },
-            inside,
-        )
+        self.lent_until(local, before, Ends { failed, caught, passed, swallows, is_outside: false }, inside)
     }
 
     pub(super) fn lends_out(&mut self, made: ExprId, span: Span) -> Vec<StmtKind> {

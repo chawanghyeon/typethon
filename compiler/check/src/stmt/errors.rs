@@ -4,10 +4,12 @@ use types::{ClassId, ExprId, ExprKind, FuncId, Handler, LocalId, Mode, Stmt, Stm
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
+use declare::class::unset::is_named;
 use declare::kind::errors::BASE;
 use declare::name::names::classes;
 use declare::read::flow::each_stmt;
 use declare::read::given::stored;
+use declare::world::in_program;
 
 type ErrorTexts = (Vec<StmtKind>, Option<ExprId>, Option<ExprId>);
 
@@ -179,9 +181,41 @@ impl<'a> FnCx<'_, 'a> {
         }
         let mut classes = Vec::new();
         for id in self.each_class(class) {
-            classes.push(self.named_error(id)?);
+            match self.classes_held(id) {
+                Some(held) => classes.extend(held),
+                None => classes.push(self.named_error(id)?),
+            }
         }
         Ok(classes)
+    }
+
+    fn classes_held(&self, id: ast::ExprId) -> Option<Vec<ClassId>> {
+        let name = self.exprs[id].name()?;
+        match self.scope.vars.iter().find(|(var, _)| var == name) {
+            Some((_, Type::Tuple(all))) => Some(all.iter().filter_map(Type::class).collect()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn error_classes(&mut self, given: ast::ExprId) -> Checked<Vec<Type>> {
+        let all = match self.exprs[given].kind {
+            AstKind::Star(all) => all,
+            _ => given,
+        };
+        let mut classes = Vec::new();
+        for id in self.each_class(all) {
+            let class = self.named_error(id)?;
+            classes.push(self.world.type_of(class));
+        }
+        Ok(classes)
+    }
+
+    pub(crate) fn takes_classes(&self, unit: usize, annotation: Option<ast::ExprId>) -> Option<ast::ExprId> {
+        let exprs = &self.world.units[unit].module.exprs;
+        annotation.filter(|id| match exprs[*id].kind {
+            AstKind::Subscript(of, _) => !in_program(unit) && is_named(exprs, of, "type"),
+            _ => false,
+        })
     }
 
     pub(super) fn handler(&mut self, tried: &[ast::Stmt], handler: &'a ast::Handler) -> Checked<Handler> {

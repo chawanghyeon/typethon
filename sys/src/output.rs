@@ -1,9 +1,17 @@
 use std::io::Write;
 
+use crate::sinks::{now, put_to};
 use crate::start::measure;
 use crate::state::{State, Text};
 
 fn put(state: *mut State, text: &[u8]) -> bool {
+    match now(unsafe { &*state }, 1) {
+        0 => put_past(state, text),
+        number => put_to(state, (1, number), Text { start: text.as_ptr(), long: text.len() }),
+    }
+}
+
+pub(crate) fn put_past(state: *mut State, text: &[u8]) -> bool {
     if let Some(writer) = unsafe { (*state).writer } {
         let raised = unsafe { writer(state, Text { start: text.as_ptr(), long: text.len() }) };
         measure(unsafe { &mut *state });

@@ -1,0 +1,29 @@
+open s0
+close s0
+row0 ['in', 'ok']
+open s1
+cell ['in', 'ok']
+cell ['in', 'ok']
+close s1
+row1 ['in', 'hit', 'ok']
+1:6
+open s0
+cell ['in', 'ok']
+close s0
+row0 ['in', 'ok']
+none
+open outer
+inner ['in', 'ok']
+close outer
+3
+open outer
+inner ['in', 'fail']
+rethrow list index out of range
+caught from outer
+n 0
+n 1
+gen ['in', '0', '1', 'fail']
+try ['in', 'fail']
+key 'k'
+loop ['in', 'ok']
+done

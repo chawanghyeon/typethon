@@ -112,11 +112,20 @@ impl World<'_> {
             return Some(known.into_iter().flatten().flatten().map(|name| Name::from(*name)).collect());
         }
         let unit = self.modules.get(module)?;
-        Some(self.units[*unit].found.exported.clone())
+        let all = self.units[*unit].found.exported.iter();
+        Some(all.filter(|name| self.lacking(module, name).is_none()).cloned().collect())
+    }
+
+    fn lacking(&self, module: &str, name: &Name) -> Option<&Name> {
+        let found = &self.units[*self.modules.get(module)?].found;
+        found.lacking.get(name).or_else(|| match found.bound(name)? {
+            Bound::From(home, name) if **home != *module => self.lacking(home, name),
+            _ => None,
+        })
     }
 
     fn told_lack(&self, module: &str, name: &Name) -> Option<String> {
-        let own = self.modules.get(module).and_then(|unit| self.units[*unit].found.lacking.get(name));
+        let own = self.lacking(module, name);
         let core = || found_in(&REFUSED, &format!("{module}.{name}")).map(Into::into);
         let why = own.cloned().or_else(core)?;
         Some(format!("typethon has no `{module}.{name}`: {why}"))

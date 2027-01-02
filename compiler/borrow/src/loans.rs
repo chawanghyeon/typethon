@@ -231,7 +231,7 @@ impl Loans<'_> {
         let signature = &self.program.signatures[large(func.0)];
         if let (Some(local), true) = (into.whole_local(), signature.yields) {
             let held = self.iterator((*callee, signature.captured), args, now);
-            now.insert(local, held);
+            now.insert(local, held.let_go(signature.lets_go));
             return;
         }
         let is_kept = |local: &LocalId| self.body.hold(*local) == Hold::Ref || self.borrows(*local);
@@ -242,7 +242,12 @@ impl Loans<'_> {
         let of = &self.body.locals[large(local.0)].kind;
         let is_lent = self.body.hold(local) == Hold::Ref;
         for arg in args {
+            if let Some(handed) = self.handed(arg, now).filter(|_| is_lent) {
+                held.places.extend(handed);
+                continue;
+            }
             held.add(&if is_lent { self.given(arg, now) } else { self.given_to(of, arg, now) });
+            held.through.extend(self.stepped(arg));
         }
         if !self.program.classes.is_iterator(of) {
             held.closes = false;
@@ -253,6 +258,17 @@ impl Loans<'_> {
         held.places.extend(lent.map(|at| Place { root: Root::Global(at), path: Vec::new() }));
         held.is_part = true;
         now.insert(local, held);
+    }
+
+    fn handed(&self, arg: &Operand, now: &State) -> Option<Vec<Place>> {
+        let held = now.get(&self.stepped(arg)?)?;
+        (!held.handed.is_empty()).then(|| held.handed.clone())
+    }
+
+    fn stepped(&self, arg: &Operand) -> Option<LocalId> {
+        let Operand::Refer(place, Mode::Change) = arg else { return None };
+        let of = |local: &LocalId| &self.body.locals[large(local.0)].kind;
+        place.whole_local().filter(|local| self.program.classes.is_iterator(of(local)))
     }
 
     fn iterator(&self, (callee, captured): (Callee, usize), args: &[Operand], now: &State) -> Held {
@@ -363,31 +379,6 @@ impl Loans<'_> {
             Effect::Read(place) => self.read(place, now, at),
             Effect::Fill(_) => {}
         }
-    }
-
-    fn read(&mut self, place: &Place, now: &State, (live, span): (&Live, Span)) {
-        if now.values().all(|held| held.changed.is_empty()) {
-            return;
-        }
-        let base = self.base(place, now);
-        let is_it = |one: &Place| {
-            matches!(one.root, Root::Local(_)) && base.places.iter().any(|place| overlap(place, one))
-        };
-        let changer = live.iter().filter(|one| !base.through.contains(one)).find(|one| {
-            let of = &self.body.locals[large(one.0)].kind;
-            self.program.classes.is_iterator(of)
-                && now.get(one).is_some_and(|held| held.changed.iter().any(is_it))
-        });
-        let Some(changer) = changer else { return };
-        let name = shown(self.body, self.program, place);
-        let by = &self.body.locals[large(changer.0)].name;
-        let text = if by.is_empty() {
-            format!("cannot use `{name}` while a loop changes its elements")
-        } else {
-            format!("cannot use `{name}` while iterator `{by}` changes its elements")
-        };
-        let help = "loop over a list of the keys or positions, and read each item where it changes";
-        self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
     }
 
     fn is_holder(&self, place: &Place) -> bool {

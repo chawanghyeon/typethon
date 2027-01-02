@@ -48,7 +48,31 @@ def stdin_take(into: str, most: int) -> int: ...
 def stdin_back(data: str, at: int, count: int) -> None: ...
 
 
-def stderr_write(data: str) -> None: ...
+def stream_write(stream: int, sink: int, data: str) -> None: ...
+
+
+def sink_new() -> int: ...
+
+
+def sink_hold(sink: int, by: int) -> None: ...
+
+
+def sink_now(stream: int) -> int: ...
+
+
+def sink_put(stream: int, sink: int) -> None: ...
+
+
+def sink_size(sink: int) -> int: ...
+
+
+def sink_seen(sink: int) -> str: ...
+
+
+def sink_clear(sink: int, is_shut: bool) -> None: ...
+
+
+def sink_missed(sink: int) -> bool: ...
 
 
 def stdout_by_line(is_on: bool) -> None: ...
@@ -105,6 +129,7 @@ class OpenFile:
         self.is_standard: bool = False
         self.place: str = ""
         self.ends_later: bool = False
+        self.sink: int = 0
         if "a" in how and not self.is_closed:
             file_seek(self.file, 0, 2)
 
@@ -113,6 +138,7 @@ class OpenFile:
             self.leave()
         except OSError:
             pass
+        sink_hold(self.sink, -1)
 
     def called(self: inout[Self], path: str, is_removed: bool, ends_at_close: bool) -> None:
         self.name = path
@@ -148,12 +174,22 @@ class OpenFile:
         self.is_standard = True
         self.name = name
         self.shown = repr(name)
+        self.sink = sink_now(self.file)
+        sink_hold(self.sink, 1)
 
-    def write_standard(self, data: bytes) -> None:
-        if self.file == 1:
-            write_str(data.held)
-        elif self.file == 2:
-            stderr_write(data.held)
+    def sunk(self: inout[Self]) -> int:
+        if self.sink == 0:
+            self.sink = -self.file if self.is_standard else sink_new()
+        return self.sink
+
+    def pending(self) -> int:
+        return 0 if self.sink <= 0 or self.is_standard else sink_size(self.sink)
+
+    def drain(self: inout[Self]) -> None:
+        if self.pending() > 0:
+            text = sink_seen(self.sink)
+            sink_clear(self.sink, False)
+            self.write(text.encode())
 
     def give_back(self: inout[Self]) -> None:
         unread = len(self.ahead) - self.at
@@ -164,9 +200,10 @@ class OpenFile:
 
     def flush(self: inout[Self]) -> None:
         if self.is_standard:
-            if self.file == 1:
+            if self.file == 1 and self.sink <= 0:
                 flush_output()
             return
+        self.drain()
         sent = 0
         size = len(self.out)
         while sent < size:
@@ -180,6 +217,9 @@ class OpenFile:
     def close(self: inout[Self]) -> None:
         if self.is_closed:
             return
+        self.drain()
+        if not self.is_standard:
+            sink_clear(self.sink, True)
         self.is_closed = True
         self.ahead = b""
         try:
@@ -199,8 +239,9 @@ class OpenFile:
 
     def write(self: inout[Self], data: bytes) -> None:
         if self.is_standard:
-            self.write_standard(data)
+            stream_write(self.file, self.sink, data.held)
             return
+        self.drain()
         self.forget()
         self.out.add_bytes(data)
         if len(self.out) >= self.room:
@@ -271,9 +312,10 @@ class OpenFile:
         return whole.seen()
 
     def tell(self) -> int:
-        return done(file_seek(self.file, 0, 1)) - (len(self.ahead) - self.at) + len(self.out)
+        return done(file_seek(self.file, 0, 1)) - (len(self.ahead) - self.at) + len(self.out) + self.pending()
 
     def seek(self: inout[Self], by: int, whence: int) -> int:
+        self.drain()
         self.forget()
         self.flush()
         return done(file_seek(self.file, by, whence))
@@ -552,6 +594,26 @@ class TextIO:
 
     def seekable(self) -> bool:
         return file_seek(self.fileno(), 0, 1) >= 0
+
+    @inner
+    def sunk(self: inout[Self]) -> int:
+        self.__is_open()
+        self.__raw.must_write("not writable")
+        if self.__codec != 0 or self.__newline not in (None, "", "\n"):
+            raise UnsupportedOperation("only a UTF-8 file with plain newlines takes what is printed")
+        return self.__raw.sunk()
+
+    @inner
+    def printed(self) -> int:
+        return self.__raw.sink if self.__raw.pending() > 0 else 0
+
+    @inner
+    def shut(self) -> None:
+        sink_clear(self.__raw.sink, True)
+
+    @inner
+    def sinks(self: inout[Self]) -> int:
+        return self.__raw.sunk()
 
     @inner
     def __can_read(self) -> None:

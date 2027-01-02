@@ -6,7 +6,9 @@ use types::{ExprId, Type};
 use crate::Checked;
 use crate::call::args::Sent;
 use crate::context::FnCx;
+use declare::class::unset::is_named;
 use declare::func::funcs::has;
+use declare::func::owning::INOUT;
 use declare::name::names::classes;
 use declare::world::in_program;
 
@@ -118,7 +120,16 @@ impl FnCx<'_, '_> {
             let item = |got: &Type| self.world.args_as(got, classes::LIST)?.first().cloned();
             given.iter().any(|got| got == of || item(got).as_ref() == Some(of))
         };
-        for of in args.iter_mut().filter(|of| is_held(of)) {
+        let changed = |name: &ast::Name| {
+            decl.params.iter().filter_map(|param| param.annotation).any(|id| match exprs[id].kind {
+                Ast::Subscript(of, inside) => {
+                    is_named(exprs, of, INOUT) && exprs[inside].name() == Some(name)
+                }
+                _ => false,
+            })
+        };
+        let vars = decl.vars.iter().map(|var| changed(&var.name));
+        for (of, _) in args.iter_mut().zip(vars).filter(|(of, is_changed)| !is_changed && is_held(of)) {
             *of = self.world.lented(of);
         }
     }

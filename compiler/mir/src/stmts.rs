@@ -21,7 +21,35 @@ impl<'a> Builder<'a> {
                 let ended = self.lasting.split_off(lasting);
                 ended.into_iter().rev().for_each(|local| self.drop_local(local, stmt.span));
             }
+            if let StmtKind::Set(local, id) = stmt.kind
+                && self.classes().is_iterator(&self.tree[id].of)
+            {
+                let kept = self.lasting[lasting.min(self.lasting.len())..].iter();
+                let kept: Vec<LocalId> = kept.copied().filter(|one| *one != local).collect();
+                self.read_by.insert(local, kept);
+            }
             self.around.truncate(kept);
+        }
+    }
+
+    fn end_iterator(&mut self, local: LocalId, span: Span) -> Vec<LocalId> {
+        self.step(StepKind::Drop(Place::local(local)), span);
+        let lends = self.referred.iter().any(|(_, value)| self.comes_from(*value, local));
+        let read = self.read_by.get(&local).filter(|_| !lends).cloned().unwrap_or_default();
+        read.iter().rev().for_each(|one| self.drop_local(*one, span));
+        read
+    }
+
+    fn comes_from(&self, value: ExprId, from: LocalId) -> bool {
+        match &self.tree[value].kind {
+            ExprKind::Local(local) => *local == from,
+            ExprKind::Copy(of)
+            | ExprKind::Into(of)
+            | ExprKind::Member(of)
+            | ExprKind::Refer(of, _)
+            | ExprKind::Lend(of) => self.comes_from(*of, from),
+            ExprKind::Call(_, args) => args.first().is_some_and(|first| self.comes_from(*first, from)),
+            _ => false,
         }
     }
 
@@ -71,8 +99,9 @@ impl<'a> Builder<'a> {
             }
             StmtKind::Store(into, id) => self.store(*into, *id, span),
             StmtKind::Delete(local) => {
+                let read = self.end_iterator(*local, span);
+                self.ended_here.extend(read);
                 self.ended_here.push(*local);
-                self.step(StepKind::Drop(Place::local(*local)), span);
             }
             StmtKind::Return(value) => self.returned(*value, span),
             StmtKind::Yield(value, from) => self.yielded(*value, *from, span),
@@ -242,7 +271,7 @@ impl<'a> Builder<'a> {
                 self.stmts(last);
             }
             if let Around::Iterator(local) = &around {
-                self.drop_local(*local, span);
+                self.end_iterator(*local, span);
             }
             left.push(around);
         }
@@ -282,7 +311,9 @@ impl<'a> Builder<'a> {
         self.unwind = outer;
         self.stmts(then);
         self.end_into(End::Goto(after), span, landing);
-        ended.iter().rev().for_each(|local| self.drop_local(*local, span));
+        let is_iterator = |local: &&LocalId| self.classes().is_iterator(&self.locals[large(local.0)].kind);
+        let (first, then): (Vec<LocalId>, Vec<LocalId>) = ended.iter().rev().partition(is_iterator);
+        first.into_iter().chain(then).for_each(|local| self.drop_local(local, span));
         self.ended_here.extend(ended);
         (outer, after)
     }

@@ -63,6 +63,12 @@ impl FnCx<'_, '_> {
         Ok(value)
     }
 
+    fn bind_fields(&mut self, binding: &mut Binding, of: Option<usize>, values: &[(Name, Type)]) {
+        if let Some(class) = of {
+            binding.found = self.world.told_by_fields(class, values);
+        }
+    }
+
     pub(crate) fn inferred(
         &mut self,
         Maker { unit, decl, skipped, of, may_open, known }: Maker,
@@ -86,6 +92,12 @@ impl FnCx<'_, '_> {
         let outer = std::mem::replace(&mut self.mixes, mixes.then_some(span));
         for (at, id) in written {
             let annotation = decl.params[at + skipped].annotation;
+            if let Some(annotation) = self.takes_classes(unit, annotation) {
+                let classes = self.error_classes(id)?;
+                binding.classes(self.world, annotation, classes);
+                made.push(Some(self.literal(&ast::Literal::None, span)?));
+                continue;
+            }
             if let Some(inside) = self.callable_written(unit, annotation, id) {
                 waiting.push((inside, id));
                 made.push(None);
@@ -97,9 +109,7 @@ impl FnCx<'_, '_> {
             made.push(Some(value));
         }
         self.mixes = outer;
-        if let Some(class) = of {
-            binding.found = self.world.told_by_fields(class, &values);
-        }
+        self.bind_fields(&mut binding, of, &values);
         self.start_together(&mut made, span);
         binding.prefer(self.world, hoped, decl.result);
         for (inside, id) in waiting {

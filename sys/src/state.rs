@@ -225,6 +225,7 @@ pub(crate) struct State {
     pub(crate) args: Option<fn() -> Vec<String>>,
     pub(crate) given: (usize, *const *const std::ffi::c_char),
     pub(crate) ahead: *mut crate::streams::Ahead,
+    pub(crate) sinks: *mut crate::sinks::Sinks,
     pub(crate) module: *mut c_void,
     pub(crate) loads: bool,
     pub(crate) homes: [*mut c_void; 2],

@@ -94,6 +94,7 @@ class StringIO(TextIO):
 
     def close(self: inout[Self]) -> None:
         self.__is_shut = True
+        self.shut()
         self.__made = TextMaker()
 
     def flush(self: inout[Self]) -> None:
@@ -125,16 +126,44 @@ class StringIO(TextIO):
         made = self.__made
         return raw_text_end(made.text, made.size, made.letters) if made.size > 0 else ""
 
+    @inner
+    def sunk(self: inout[Self]) -> int:
+        self.__is_open()
+        return self.sinks()
+
+    @inner
+    def __drain(self: inout[Self]) -> None:
+        self.__is_open()
+        sink = self.printed()
+        if sink > 0:
+            text = sink_seen(sink)
+            sink_clear(sink, False)
+            self.write(text)
+
+    @inner
+    def __with_printed(self, sink: int) -> StringIO:
+        whole = StringIO(self.__seen(), "")
+        whole.seek(self.__letter)
+        whole.__newline = self.__newline
+        whole.write(sink_seen(sink))
+        return whole
+
     def getvalue(self) -> str:
         self.__is_open()
+        sink = self.printed()
+        if sink > 0:
+            return self.__with_printed(sink).getvalue()
         return bytes_text(self.__seen(), 0, self.__made.size)
 
     def tell(self) -> int:
         self.__is_open()
+        sink = self.printed()
+        if sink > 0:
+            return self.__with_printed(sink).tell()
         return self.__letter
 
     def seek(self: inout[Self], cookie: int, whence: int = 0) -> int:
-        self.__is_open()
+        self.__drain()
         if whence < 0 or whence > 2:
             raise ValueError(f"Invalid whence ({whence}, should be 0, 1 or 2)")
         if whence == 0 and cookie < 0:
@@ -175,13 +204,13 @@ class StringIO(TextIO):
         return letters_on(self.__seen(), self.__place, size, end)
 
     def read(self: inout[Self], size: int | None = -1) -> str:
-        self.__is_open()
+        self.__drain()
         if self.__letter >= self.__made.letters:
             return ""
         return self.__taken(self.__end_after(size, self.__made.size))
 
     def readline(self: inout[Self], size: int | None = -1) -> str:
-        self.__is_open()
+        self.__drain()
         made = self.__made
         if self.__letter >= made.letters:
             return ""
@@ -215,7 +244,7 @@ class StringIO(TextIO):
         self.__made = fresh
 
     def write(self: inout[Self], text: str) -> int:
-        self.__is_open()
+        self.__drain()
         sent = text
         newline = self.__newline
         if newline is None:
@@ -236,7 +265,7 @@ class StringIO(TextIO):
         return len(text)
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
-        self.__is_open()
+        self.__drain()
         long = self.__letter if size is None else size
         if long < 0:
             raise ValueError(f"Negative size value {long}")

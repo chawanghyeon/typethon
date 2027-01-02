@@ -84,8 +84,7 @@ unsafe extern "C" fn tt_stdin_back(state: &mut State, from: Text, at: i64, count
     false
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn tt_stderr_write(state: *mut State, text: Text) -> bool {
+pub(crate) fn told(state: *mut State, text: Text) -> bool {
     if let Some(teller) = unsafe { (*state).teller } {
         let raised = unsafe { teller(state, text) };
         measure(unsafe { &mut *state });

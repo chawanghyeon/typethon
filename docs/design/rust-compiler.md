@@ -162,6 +162,7 @@ difference is listed; no other expected output changes. The output of CPython is
 | `shutil` | a function that gives back its `dst` gives the type it was given, or a text where it made the path; a folder is removed as CPython 3.14 removes it, with its errors; `onexc`, `onerror`, `dir_fd` and the archives are refused |
 | `glob`, `fnmatch` | `iglob` reads each folder when the loop gets there, as in CPython; patterns and paths are `str` only; `translate` is refused, as its answer is the text of an expression |
 | `io` | `StringIO` and `BytesIO` extend `TextIO` and `BinaryIO`, so a function that takes a file takes them too; `IO[str]` and `IO[bytes]` are those two types; `getbuffer` is missing, as there is no `memoryview` |
+| `contextlib` | `redirect_stdout` takes a `StringIO` or a UTF-8 file, and what is printed stands in it at once; the buffer is read by its own name or the one after `as` inside the block; what `closing` is given is read by the name after `as` until the block ends; a module has no `redirect_stdout`, as its caller redirects it; `aclosing` and the base classes are missing |
 | all | where versions of CPython differ, as `textwrap` with a width of one letter and `quantiles` of one point, a library does what the newest does |
 
 ### Stage 3

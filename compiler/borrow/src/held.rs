@@ -10,13 +10,21 @@ pub(crate) struct Held {
     pub(crate) changed: Vec<Place>,
     pub(crate) captured: Vec<Place>,
     pub(crate) copied: Vec<Place>,
+    pub(crate) handed: Vec<Place>,
     pub(crate) closes: bool,
     pub(crate) is_part: bool,
 }
 
 impl Held {
     pub(crate) fn holds(&self) -> bool {
-        self.closes || [&self.places, &self.copied, &self.changed].into_iter().any(|one| !one.is_empty())
+        self.closes
+            || [&self.places, &self.copied, &self.changed, &self.handed]
+                .into_iter()
+                .any(|one| !one.is_empty())
+    }
+
+    pub(crate) fn let_go(self, lets_go: bool) -> Self {
+        if lets_go { Self { handed: self.places, ..Self::default() } } else { self }
     }
 
     pub(crate) fn add(&mut self, more: &Self) {
@@ -33,6 +41,7 @@ impl Held {
         let captured: Vec<Place> = captured.cloned().collect();
         self.captured.extend(captured);
         extended(&mut self.copied, &more.copied);
+        extended(&mut self.handed, &more.handed);
         self.closes |= more.closes;
         self.is_part |= more.is_part;
     }
@@ -92,6 +101,7 @@ pub(crate) fn joined(start: &mut Option<State>, now: &State) -> bool {
         grew |= extended(&mut own.changed, &held.changed);
         grew |= extended(&mut own.captured, &held.captured);
         grew |= extended(&mut own.copied, &held.copied);
+        grew |= extended(&mut own.handed, &held.handed);
         grew |= held.closes && !own.closes;
         own.closes |= held.closes;
         grew |= held.is_part && !own.is_part;

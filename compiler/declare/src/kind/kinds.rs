@@ -325,12 +325,12 @@ fn form(world: &mut World, scope: &Scope, (name, id): (&Name, ExprId), inside: E
     {
         return stepped(world, scope, (&what, id), span);
     }
+    if !scope.in_program()
+        && let Some(made) = library_form(world, scope, &what, inside)
+    {
+        return made;
+    }
     match &*what {
-        "Unlent" if !scope.in_program() => annotated(world, scope, inside).map(|of| world.unlent(&of)),
-        "Lent" if !scope.in_program() => annotated(world, scope, inside).map(|of| world.lented(&of)),
-        "Beyond" if !scope.in_program() => annotated(world, scope, inside).map(|of| world.beyond_json(&of)),
-        "To" if !scope.in_program() => annotated(world, scope, inside).map(|of| world.pointed(&of)),
-        "Raw" if !scope.in_program() => Ok(Type::Raw(annotated(world, scope, inside)?.into())),
         "Optional" => Ok(Type::union([annotated(world, scope, inside)?, Type::None])),
         "Union" => Ok(Type::union(all(world, scope, inside)?)),
         "Final" | "ClassVar" => annotated(world, scope, inside),
@@ -340,6 +340,19 @@ fn form(world: &mut World, scope: &Scope, (name, id): (&Name, ExprId), inside: E
         "IO" => file_form(world, scope, id, inside),
         _ => unknown_form(world, scope, id),
     }
+}
+
+fn library_form(world: &mut World, scope: &Scope, what: &str, inside: ExprId) -> Option<Checked<Type>> {
+    let made = match what {
+        "type" => |_: &mut World, _: Type| Type::None,
+        "Unlent" => |world: &mut World, of: Type| world.unlent(&of),
+        "Lent" => |world: &mut World, of: Type| world.lented(&of),
+        "Beyond" => |world: &mut World, of: Type| world.beyond_json(&of),
+        "To" => |world: &mut World, of: Type| world.pointed(&of),
+        "Raw" => |_: &mut World, of: Type| Type::Raw(of.into()),
+        _ => return None,
+    };
+    Some(annotated(world, scope, inside).map(|of| made(world, of)))
 }
 
 fn file_form(world: &mut World, scope: &Scope, id: ExprId, inside: ExprId) -> Checked<Type> {

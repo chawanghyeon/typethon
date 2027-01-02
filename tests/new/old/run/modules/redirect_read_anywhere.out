@@ -1,0 +1,13 @@
+(1, 'ab')
+(2, 'ababc')
+(5, 'ababcababcab')
+'one;' 19 'one;two;<mark>past;'
+[3, 205, 309] 'a;bb;ccc;dd;yes;h;1'
+between
+[2, 5, 10] 'a bc |def |'
+x 1
+y 1
+x 2
+back on the real one
+out b
+['open a', 'open b', 'in a\n', 'in b\nout a\n', 'in a\nlate\n', 'in b\nout a\n']

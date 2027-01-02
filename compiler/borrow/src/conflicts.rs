@@ -2,15 +2,48 @@ use std::collections::BTreeSet;
 
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
 use mir::types::{Hold, LocalId, Type};
-use mir::{Place, Step, StepKind};
+use mir::{Place, Root, Step, StepKind};
 
-use crate::held::State;
+use crate::held::{State, overlap};
+use crate::live::Live;
 use crate::loans::Loans;
 use crate::names::shown;
 
 pub(crate) const TWO_FIRST: &str = "work out one of the two in a variable first";
 
 impl Loans<'_> {
+    pub(crate) fn read(&mut self, place: &Place, now: &State, (live, span): (&Live, Span)) {
+        if now.values().all(|held| held.changed.is_empty()) {
+            return;
+        }
+        let base = self.base(place, now);
+        let is_it = |one: &Place| {
+            matches!(one.root, Root::Local(_)) && base.places.iter().any(|place| overlap(place, one))
+        };
+        let changer = live.iter().filter(|one| !base.through.contains(one)).find(|one| {
+            let of = &self.body.locals[large(one.0)].kind;
+            self.program.classes.is_iterator(of)
+                && now.get(one).is_some_and(|held| held.changed.iter().any(is_it))
+        });
+        let Some(changer) = changer else { return };
+        let name = shown(self.body, self.program, place);
+        let changer = &self.body.locals[large(changer.0)];
+        let by = &changer.name;
+        if changer.kind.class().is_some_and(|class| self.program.classes[class].is_manager) {
+            let text = format!("cannot use `{name}` inside a `with` block that was given it to change");
+            let help = "name what the block is given after `as`, and use that name inside";
+            self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
+            return;
+        }
+        let text = if by.is_empty() {
+            format!("cannot use `{name}` while a loop changes its elements")
+        } else {
+            format!("cannot use `{name}` while iterator `{by}` changes its elements")
+        };
+        let help = "loop over a list of the keys or positions, and read each item where it changes";
+        self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
+    }
+
     pub(crate) fn conflict(
         &mut self,
         place: &Place,

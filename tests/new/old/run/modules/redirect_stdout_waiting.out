@@ -1,0 +1,5 @@
+begins
+['open a', 'open b'] ["a: 'in a\\n'"]
+['open a', 'open b', 'open c'] ["a: 'in a\\n'", "b: 'in b\\nout a\\n'", "c: 'in c\\nout b\\n'"]
+'shown\nloud\n'
+7

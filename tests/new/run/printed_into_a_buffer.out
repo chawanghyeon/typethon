@@ -1,0 +1,10 @@
+'report a\n' 'report b\n'
+'one\nthree\n' 'two\nseen True True\n'
+stopped 'before\n'
+'first\nsecond\nthird\n'
+to the terminal
+7
+'kept é\n'
+'wrong\n'
+['a', 'b']
+I/O operation on closed file
