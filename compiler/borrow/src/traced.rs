@@ -1,11 +1,43 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mir::types::syntax::diagnostics::large;
 use mir::types::{FuncId, Hold, LocalId, Program, Type};
-use mir::{Body, Callee, End, Inside, Operand, Place, Root, StepKind, operands};
+use mir::{Body, Callee, End, Inside, Operand, Place, Root, StepKind, Value, operands};
+
+enum Source<'a> {
+    Value(&'a Value),
+    Call(FuncId, &'a [Operand]),
+}
+
+pub(crate) struct Given<'a> {
+    of: BTreeMap<LocalId, Vec<Source<'a>>>,
+}
+
+impl<'a> Given<'a> {
+    pub(crate) fn new(body: &'a Body) -> Self {
+        let mut of: BTreeMap<LocalId, Vec<Source>> = BTreeMap::new();
+        for block in &body.blocks {
+            for step in &block.steps {
+                if let StepKind::Set(into, value) = &step.kind
+                    && let Some(local) = into.whole_local()
+                {
+                    of.entry(local).or_default().push(Source::Value(value));
+                }
+            }
+            if let End::Call { callee: Callee::Direct(func) | Callee::Virtual(func), args, into, .. } =
+                &block.end
+                && let Some(local) = into.as_ref().and_then(Place::whole_local)
+            {
+                of.entry(local).or_default().push(Source::Call(*func, args));
+            }
+        }
+        Self { of }
+    }
+}
 
 pub(crate) struct Traced<'a> {
     body: &'a Body,
+    given: &'a Given<'a>,
     program: &'a Program,
     seen: BTreeSet<LocalId>,
     globals: BTreeSet<usize>,
@@ -13,8 +45,9 @@ pub(crate) struct Traced<'a> {
 }
 
 impl<'a> Traced<'a> {
-    pub(crate) fn new(body: &'a Body, program: &'a Program) -> Self {
-        Self { body, program, seen: BTreeSet::new(), globals: BTreeSet::new(), called: BTreeSet::new() }
+    pub(crate) fn new(body: &'a Body, given: &'a Given<'a>, program: &'a Program) -> Self {
+        let (seen, globals, called) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        Self { body, given, program, seen, globals, called }
     }
 
     pub(crate) fn found(self) -> (BTreeSet<usize>, BTreeSet<FuncId>) {
@@ -63,20 +96,13 @@ impl<'a> Traced<'a> {
 
     fn sources(&mut self, local: LocalId) -> Vec<&'a Place> {
         let mut found = Vec::new();
-        for block in &self.body.blocks {
-            for step in &block.steps {
-                if let StepKind::Set(into, value) = &step.kind
-                    && into.whole_local() == Some(local)
-                {
-                    found.extend(operands(value).into_iter().filter_map(placed));
+        for source in self.given.of.get(&local).into_iter().flatten() {
+            match source {
+                Source::Value(value) => found.extend(operands(value).into_iter().filter_map(placed)),
+                Source::Call(func, args) => {
+                    self.called.insert(*func);
+                    found.extend(args.iter().filter_map(placed).filter(|place| self.may_lend(place, local)));
                 }
-            }
-            if let End::Call { callee: Callee::Direct(func) | Callee::Virtual(func), args, into, .. } =
-                &block.end
-                && into.as_ref().and_then(Place::whole_local) == Some(local)
-            {
-                self.called.insert(*func);
-                found.extend(args.iter().filter_map(placed).filter(|place| self.may_lend(place, local)));
             }
         }
         found

@@ -1,9 +1,12 @@
+mod digests;
 mod front;
+mod gathered;
 mod home;
 mod joined;
 mod make;
 mod mended;
 mod project;
+mod shelf;
 mod together;
 mod units;
 

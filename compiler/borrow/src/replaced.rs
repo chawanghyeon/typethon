@@ -182,7 +182,7 @@ impl Loans<'_> {
                 _ => false,
             });
             let live = at.0.iter().filter(|one| !self.is_waiting(*one));
-            if is_lent || live.filter_map(|one| now.get(&one)).any(is_it) {
+            if is_lent || live.filter_map(|one| now.get(&one)).any(|held| is_it(held)) {
                 let name = &self.program.values[changed].name;
                 let text =
                     format!("this call changes the module-level `{name}` while it is still borrowed here");

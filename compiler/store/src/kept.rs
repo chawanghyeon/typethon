@@ -29,6 +29,10 @@ impl Store {
         Ok(store)
     }
 
+    pub fn place(&self, key: &str) -> PathBuf {
+        self.folder.join(key)
+    }
+
     pub fn find(&self, key: &str) -> Option<PathBuf> {
         let path = self.folder.join(key);
         let file = fs::File::options().append(true).open(&path).ok()?;

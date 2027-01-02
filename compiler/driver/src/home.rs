@@ -10,6 +10,8 @@ use store::{Store, key};
 use diagnostics::{Diagnostic, Source, Sources};
 use syntax::{Around, Files, Module, Name};
 
+use crate::shelf::Shelf;
+
 type Imported = Vec<(Name, Module)>;
 
 pub struct Home {
@@ -18,8 +20,10 @@ pub struct Home {
     pub(crate) library: Vec<Module>,
     pub(crate) sources: Vec<(String, String)>,
     pub(crate) shared: OnceLock<Result<PathBuf, String>>,
+    pub(crate) shelf: Shelf,
     store: OnceLock<Option<Store>>,
     edition: OnceLock<String>,
+    offers: OnceLock<Vec<(String, String)>>,
     folder: PathBuf,
 }
 
@@ -47,8 +51,10 @@ impl Home {
             library: Vec::new(),
             sources: Vec::new(),
             shared: OnceLock::new(),
+            shelf: Shelf::default(),
             store: OnceLock::new(),
             edition: OnceLock::new(),
+            offers: OnceLock::new(),
             folder,
         };
         let mut paths = Vec::new();
@@ -147,18 +153,22 @@ impl Home {
         Ok(found)
     }
 
+    fn offers(&self) -> Vec<(String, String)> {
+        let listed = |(name, path): (String, PathBuf)| {
+            let text = fs::read_to_string(path).unwrap_or_default();
+            let listed = text.split_once("__all__ = [").and_then(|(_, rest)| rest.split_once(']'));
+            (name, listed.map_or_else(String::new, |(names, _)| names.to_owned()))
+        };
+        self.offered().unwrap_or_default().into_iter().map(listed).collect()
+    }
+
     pub(crate) fn home_of(&self, name: &str) -> Option<Name> {
-        let files = self.offered().ok()?;
-        if files.iter().any(|(known, _)| known == name) {
+        let offers = self.offers.get_or_init(|| self.offers());
+        if offers.iter().any(|(known, _)| known == name) {
             return Some(name.into());
         }
         let quoted = format!("\"{name}\"");
-        let offers = |(_, path): &(String, PathBuf)| {
-            let text = fs::read_to_string(path).unwrap_or_default();
-            let listed = text.split_once("__all__ = [").and_then(|(_, rest)| rest.split_once(']'));
-            listed.is_some_and(|(names, _)| names.contains(&quoted))
-        };
-        files.into_iter().find(offers).map(|(known, _)| known.as_str().into())
+        offers.iter().find(|(_, names)| names.contains(&quoted)).map(|(known, _)| known.as_str().into())
     }
 
     pub(crate) fn sources(&self, files: &Files) -> Sources {

@@ -3,8 +3,7 @@ use std::collections::BTreeSet;
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large, small};
 use mir::types::{Hold, LocalId, Mode, Program};
 use mir::{
-    Assigned, Body, Effect, End, HELD, Inside, MOVED, Paths, Place, Root, StepKind, after, assigned, of_end,
-    of_step,
+    Assigned, Body, Effect, End, HELD, Inside, MOVED, Paths, Place, Root, StepKind, after, of_end, of_step,
 };
 
 type Point = (usize, usize);
@@ -32,11 +31,14 @@ struct Moves<'a> {
     found: Vec<Diagnostic>,
 }
 
-pub(crate) fn check(body: &Body, program: &Program, sources: &Sources) -> Vec<Diagnostic> {
-    let known = assigned(body, &program.classes, &program.values);
+pub(crate) fn check(
+    body: &Body,
+    known: &Assigned,
+    (program, sources): (&Program, &Sources),
+) -> Vec<Diagnostic> {
     let mut moves = Moves { body, program, sources, moves: Vec::new(), uses: Vec::new(), found: Vec::new() };
-    for at in (0..body.blocks.len()).filter(|at| is_reached(&known, *at)) {
-        moves.block(at, &known);
+    for at in (0..body.blocks.len()).filter(|at| is_reached(known, *at)) {
+        moves.block(at, known);
     }
     moves.told()
 }
@@ -61,9 +63,8 @@ fn parts_held(paths: &Paths, now: &[u8], place: &Place) -> Vec<Place> {
     path.below.iter().filter(|at| is_held(**at)).map(part).collect()
 }
 
-pub(crate) fn ends(body: &Body, program: &Program, see: &mut dyn FnMut(Point, &Place)) {
-    let known = assigned(body, &program.classes, &program.values);
-    for (at, block) in body.blocks.iter().enumerate().filter(|(at, _)| is_reached(&known, *at)) {
+pub(crate) fn ends(body: &Body, known: &Assigned, see: &mut dyn FnMut(Point, &Place)) {
+    for (at, block) in body.blocks.iter().enumerate().filter(|(at, _)| is_reached(known, *at)) {
         after(&known.paths, block, &mut known.starts[at].clone(), &mut |now, (effect, step)| {
             if let Effect::End(place) = effect {
                 parts_held(&known.paths, now, place).iter().for_each(|part| see((at, step), part));

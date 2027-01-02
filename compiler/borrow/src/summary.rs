@@ -2,12 +2,15 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use mir::types::syntax::diagnostics::{large, small};
-use mir::types::{ClassId, FuncId, Mode, Program, Type, natives};
-use mir::{BlockId, Body, Callee, Effect, End, Operand, Place, Root, Value, of_end, of_step, operands};
+use mir::types::{ClassId, Classes, FuncId, Mode, Program, Type, natives};
+use mir::{
+    Assigned, BlockId, Body, Callee, Effect, End, Operand, Place, Root, Value, assigned, of_end, of_step,
+    operands,
+};
 
 use crate::assigned::ends;
 use crate::replaced::{Handed, Slot, handed, slots};
-use crate::traced::Traced;
+use crate::traced::{Given, Traced};
 
 const CLOSING: &str = "GeneratorExit";
 
@@ -31,11 +34,21 @@ struct Summary {
     handed: Vec<Handed>,
 }
 
+impl Summary {
+    fn size(&self) -> usize {
+        let globals = [&self.changes, &self.late, &self.lends, &self.reads];
+        let count: usize = globals.iter().map(|all| all.len()).sum();
+        count + self.given.len() + usize::from(self.closes)
+    }
+}
+
 pub(crate) struct Summaries<'a> {
     program: &'a Program,
     known: BTreeMap<FuncId, Summary>,
+    flows: BTreeMap<FuncId, Assigned>,
     generators: Vec<(FuncId, Type)>,
     enders: RefCell<BTreeMap<ClassId, Vec<FuncId>>>,
+    same: BTreeMap<FuncId, Vec<FuncId>>,
 }
 
 fn held(of: &Type, into: &mut Vec<ClassId>) {
@@ -46,11 +59,29 @@ fn held(of: &Type, into: &mut Vec<ClassId>) {
     }
 }
 
+fn same_slot(classes: &Classes) -> BTreeMap<FuncId, Vec<FuncId>> {
+    let long = classes.0.iter().map(|class| class.slots.len()).max().unwrap_or(0);
+    let mut found: BTreeMap<FuncId, Vec<FuncId>> = BTreeMap::new();
+    for slot in 0..long {
+        let same = classes.0.iter().filter_map(|class| *class.slots.get(slot)?);
+        let mut seen = BTreeSet::new();
+        let same: Vec<FuncId> = same.filter(|func| seen.insert(*func)).collect();
+        for func in &same {
+            found.entry(*func).or_insert_with(|| same.clone());
+        }
+    }
+    found
+}
+
 impl<'a> Summaries<'a> {
     pub(crate) fn new(bodies: &[Body], program: &'a Program) -> Self {
         let gives = |body: &Body| body.gives.clone().map(|gives| (body.id, gives));
         let generators = bodies.iter().filter_map(gives).collect();
-        let mut made = Self { program, known: BTreeMap::new(), generators, enders: RefCell::default() };
+        let flow = |body: &Body| (body.id, assigned(body, &program.classes, &program.values));
+        let flows = bodies.iter().map(flow).collect();
+        let (known, enders) = (BTreeMap::new(), RefCell::default());
+        let same = same_slot(&program.classes);
+        let mut made = Self { program, known, flows, generators, enders, same };
         let with_body: BTreeSet<FuncId> = bodies.iter().map(|body| body.id).collect();
         for body in bodies {
             let mut summary = made.of_body(body);
@@ -61,6 +92,10 @@ impl<'a> Summaries<'a> {
         made.enter_again();
         made.close();
         made
+    }
+
+    pub(crate) fn flow(&self, body: &Body) -> &Assigned {
+        &self.flows[&body.id]
     }
 
     fn enter_again(&mut self) {
@@ -79,52 +114,72 @@ impl<'a> Summaries<'a> {
         }
     }
 
-    fn close(&mut self) {
-        let mut changed = true;
-        while changed {
-            changed = false;
-            let ids: Vec<FuncId> = self.known.keys().copied().collect();
-            for id in ids {
-                let Some(mut own) = self.known.remove(&id) else { continue };
-                let long = |own: &Summary| {
-                    let globals = own.changes.len() + own.late.len() + own.lends.len() + own.reads.len();
-                    globals + own.given.len()
-                };
-                let before = long(&own);
-                let closed = own.closes;
-                for called_id in own.calls.iter().copied().map(Some) {
-                    let Some(called) = called_id.and_then(|called| self.known.get(&called)) else { continue };
-                    own.closes |= called.closes;
-                    own.changes.extend(&called.changes);
-                    own.late.extend(&called.late);
-                    own.lends.extend(
-                        called.lends.iter().filter(|_| called_id.is_some_and(|id| self.hands_out(id))),
-                    );
-                    own.reads.extend(&called.reads);
-                    let is_wide = |slot: &&Slot| !matches!(slot, Slot::Param(_));
-                    let is_start = called_id == self.program.starts;
-                    own.given.extend(called.given.iter().filter(|slot| !is_start && is_wide(slot)));
+    fn order(&self) -> Vec<FuncId> {
+        let (mut found, mut seen) = (Vec::new(), BTreeSet::new());
+        for start in self.known.keys() {
+            let mut waiting = vec![(*start, false)];
+            while let Some((at, is_left)) = waiting.pop() {
+                if is_left {
+                    found.push(at);
+                } else if seen.insert(at) {
+                    waiting.push((at, true));
+                    let calls = self.known.get(&at).into_iter().flat_map(|one| &one.calls);
+                    waiting.extend(calls.filter(|id| self.known.contains_key(id)).map(|id| (*id, false)));
                 }
-                let lent = own.through.iter().filter_map(|id| self.known.get(id));
-                own.changes.extend(lent.flat_map(|one| &one.lends).copied().collect::<Vec<_>>());
-                let is_given = |(callee, at, _): &&Handed| {
-                    self.given_new(&self.called(*callee)).contains(&Slot::Param(*at))
-                };
-                let slots: Vec<Slot> = own.handed.iter().filter(is_given).map(|(.., slot)| *slot).collect();
-                own.given.extend(slots);
-                for resumed in own.resumes.iter().filter_map(|resumed| self.known.get(resumed)) {
-                    own.late.extend(resumed.changes.iter().chain(&resumed.late));
-                }
-                for ended in own.ends.iter().filter_map(|ended| self.known.get(ended)) {
-                    if ended.closes {
-                        own.late.extend(ended.changes.iter().chain(&ended.late));
-                    }
-                }
-                changed |= own.closes != closed;
-                changed |= long(&own) > before;
-                self.known.insert(id, own);
             }
         }
+        found
+    }
+
+    fn close(&mut self) {
+        let order = self.order();
+        let mut callers: BTreeMap<FuncId, Vec<usize>> = BTreeMap::new();
+        for (at, id) in order.iter().enumerate() {
+            let own = &self.known[id];
+            for other in [&own.calls, &own.through, &own.resumes, &own.ends].into_iter().flatten() {
+                callers.entry(*other).or_default().push(at);
+            }
+            for (callee, ..) in &own.handed {
+                self.called(*callee).into_iter().for_each(|id| callers.entry(id).or_default().push(at));
+            }
+        }
+        let mut waiting: BTreeSet<usize> = (0..order.len()).collect();
+        while let Some(at) = waiting.pop_first() {
+            let id = order[at];
+            let Some(mut own) = self.known.remove(&id) else { continue };
+            let before = own.size();
+            self.gather(&mut own);
+            if own.size() > before {
+                waiting.extend(callers.get(&id).into_iter().flatten());
+            }
+            self.known.insert(id, own);
+        }
+    }
+
+    fn gather(&self, own: &mut Summary) {
+        for id in &own.calls {
+            let Some(called) = self.known.get(id) else { continue };
+            own.closes |= called.closes;
+            own.changes.extend(&called.changes);
+            own.late.extend(&called.late);
+            if self.hands_out(*id) {
+                own.lends.extend(&called.lends);
+            }
+            own.reads.extend(&called.reads);
+            let is_start = Some(*id) == self.program.starts;
+            let is_wide = |slot: &&Slot| !is_start && !matches!(slot, Slot::Param(_));
+            own.given.extend(called.given.iter().filter(is_wide));
+        }
+        let lent = own.through.iter().filter_map(|id| self.known.get(id));
+        own.changes.extend(lent.flat_map(|one| &one.lends));
+        let is_given = |(callee, at, _): &&Handed| {
+            let known = self.called(*callee).into_iter().filter_map(|id| self.known.get(&id));
+            known.into_iter().any(|one| one.given.contains(&Slot::Param(*at)))
+        };
+        own.given.extend(own.handed.iter().filter(is_given).map(|(.., slot)| *slot));
+        let resumed = own.resumes.iter().filter_map(|id| self.known.get(id));
+        let ended = own.ends.iter().filter_map(|id| self.known.get(id)).filter(|one| one.closes);
+        own.late.extend(resumed.chain(ended).flat_map(|one| one.changes.iter().chain(&one.late)));
     }
 
     fn hands_out(&self, id: FuncId) -> bool {
@@ -134,8 +189,9 @@ impl<'a> Summaries<'a> {
 
     fn of_body(&self, body: &Body) -> Summary {
         let mut found = Summary::default();
-        let mut traced = Traced::new(body, self.program);
-        let mut lent = Traced::new(body, self.program);
+        let given = Given::new(body);
+        let mut traced = Traced::new(body, &given, self.program);
+        let mut lent = Traced::new(body, &given, self.program);
         let mut runs = false;
         for block in &body.blocks {
             if let End::Yield { unwind, .. } = &block.end
@@ -146,7 +202,7 @@ impl<'a> Summaries<'a> {
             let mut see = |effect: Effect| match effect {
                 Effect::Fill(place) => traced.follow(place),
                 Effect::End(place) => {
-                    runs |= !self.ended_by(body, place).is_empty();
+                    runs = runs || !self.ended_by(body, place).is_empty();
                 }
                 Effect::Read(Place { root: Root::Global(at), .. })
                 | Effect::Move(Place { root: Root::Global(at), .. }) => {
@@ -172,7 +228,7 @@ impl<'a> Summaries<'a> {
             }
         }
         if runs {
-            ends(body, self.program, &mut |_, place| found.calls.extend(self.ended_by(body, place)));
+            ends(body, self.flow(body), &mut |_, place| found.calls.extend(self.ended_by(body, place)));
         }
         let (changes, through) = traced.found();
         found.changes = changes;
@@ -235,14 +291,7 @@ impl<'a> Summaries<'a> {
     pub(crate) fn called(&self, callee: Callee) -> Vec<FuncId> {
         match callee {
             Callee::Direct(func) => vec![func],
-            Callee::Virtual(func) => {
-                let classes = &self.program.classes.0;
-                let mut slots =
-                    classes.iter().map(|class| class.slots.iter().position(|one| *one == Some(func)));
-                let slot = slots.find_map(|slot| slot);
-                let all = classes.iter().filter_map(|class| *class.slots.get(slot?)?);
-                all.chain([func]).collect()
-            }
+            Callee::Virtual(func) => self.same.get(&func).cloned().unwrap_or_else(|| vec![func]),
         }
     }
 

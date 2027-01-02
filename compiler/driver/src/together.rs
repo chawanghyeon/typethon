@@ -6,6 +6,7 @@ use std::time::SystemTime;
 use codegen::{Entry, chooser, emit};
 use store::key;
 
+use crate::gathered::{How, gathered};
 use crate::joined::joined;
 use crate::make::{Effort, compiler, edition, link, object, run, runtime_edition, unit, unless_made};
 use crate::{Checked, Home, Kind};
@@ -58,7 +59,8 @@ pub fn build_together(home: &Home, programs: &[&Checked], out: &Path, effort: Ef
             codes.push(emit(&unit(home, program)?, &Entry::Named(&name)));
             names.push(name);
         }
-        let objects = [object(store, &joined(&codes), effort)?, object(store, &chooser(&names), effort)?];
+        let mut objects = gathered((home, store), &joined(&codes), &How { effort, copied: 300, parts: 1 })?;
+        objects.push(object(store, &chooser(&names), effort)?);
         link(&runtime, &objects, out, Kind::Program)
     })
 }

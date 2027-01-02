@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use mir::types::LocalId;
 use mir::{Inside, Place};
@@ -27,19 +28,25 @@ impl Held {
         if lets_go { Self { handed: self.places, ..Self::default() } } else { self }
     }
 
+    fn has_all(&self, more: &Self) -> bool {
+        let pairs = [
+            (&self.places, &more.places),
+            (&self.changed, &more.changed),
+            (&self.captured, &more.captured),
+            (&self.copied, &more.copied),
+            (&self.handed, &more.handed),
+        ];
+        let has_marks = (self.closes || !more.closes) && (self.is_part || !more.is_part);
+        has_marks
+            && self.through.is_superset(&more.through)
+            && pairs.iter().all(|(own, more)| more.iter().all(|one| own.contains(one)))
+    }
+
     pub(crate) fn add(&mut self, more: &Self) {
-        for place in &more.places {
-            if !self.places.contains(place) {
-                self.places.push(place.clone());
-            }
-        }
-        self.through.extend(more.through.iter().copied());
-        self.changed.extend(
-            more.changed.iter().filter(|one| !self.changed.contains(one)).cloned().collect::<Vec<_>>(),
-        );
-        let captured = more.captured.iter().filter(|one| !self.captured.contains(one));
-        let captured: Vec<Place> = captured.cloned().collect();
-        self.captured.extend(captured);
+        self.through.extend(&more.through);
+        extended(&mut self.places, &more.places);
+        extended(&mut self.changed, &more.changed);
+        extended(&mut self.captured, &more.captured);
         extended(&mut self.copied, &more.copied);
         extended(&mut self.handed, &more.handed);
         self.closes |= more.closes;
@@ -47,17 +54,15 @@ impl Held {
     }
 }
 
-fn extended(own: &mut Vec<Place>, more: &[Place]) -> bool {
-    let before = own.len();
+fn extended(own: &mut Vec<Place>, more: &[Place]) {
     for place in more {
         if !own.contains(place) {
             own.push(place.clone());
         }
     }
-    own.len() > before
 }
 
-pub(crate) type State = BTreeMap<LocalId, Held>;
+pub(crate) type State = BTreeMap<LocalId, Rc<Held>>;
 
 const DEEPEST: usize = 6;
 const MOST: usize = 24;
@@ -88,24 +93,15 @@ pub(crate) fn joined(start: &mut Option<State>, now: &State) -> bool {
     };
     let mut grew = false;
     for (local, held) in now {
-        let own = known.entry(*local).or_default();
-        for place in &held.places {
-            if !own.places.contains(place) {
-                own.places.push(place.clone());
-                grew = true;
-            }
+        let Some(own) = known.get_mut(local) else {
+            known.insert(*local, Rc::clone(held));
+            grew |= **held != Held::default();
+            continue;
+        };
+        if !Rc::ptr_eq(own, held) && !own.has_all(held) {
+            Rc::make_mut(own).add(held);
+            grew = true;
         }
-        for one in &held.through {
-            grew |= own.through.insert(*one);
-        }
-        grew |= extended(&mut own.changed, &held.changed);
-        grew |= extended(&mut own.captured, &held.captured);
-        grew |= extended(&mut own.copied, &held.copied);
-        grew |= extended(&mut own.handed, &held.handed);
-        grew |= held.closes && !own.closes;
-        own.closes |= held.closes;
-        grew |= held.is_part && !own.is_part;
-        own.is_part |= held.is_part;
     }
     grew
 }

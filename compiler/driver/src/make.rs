@@ -7,7 +7,8 @@ use std::thread;
 use codegen::{Entry, Unit, emit};
 use store::{Store, key};
 
-use crate::units::units;
+use crate::gathered::{How, gathered};
+use crate::joined::joined;
 use crate::{Checked, Home, Kind};
 
 const OPTIONS: [&str; 7] = [
@@ -20,6 +21,7 @@ const OPTIONS: [&str; 7] = [
     "-c",
 ];
 const WORKERS: usize = 4;
+const WHOLE: usize = 700_000;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Effort {
@@ -73,19 +75,23 @@ pub(crate) fn object(store: &Store, code: &str, effort: Effort) -> io::Result<Pa
     store.keep(&name)
 }
 
-fn objects(store: &Store, codes: &[String]) -> io::Result<Vec<PathBuf>> {
+pub(crate) fn objects(
+    store: &Store,
+    codes: &[String],
+    (effort, workers): (Effort, usize),
+) -> io::Result<Vec<PathBuf>> {
     let next = AtomicUsize::new(0);
     let worker = || {
         let mut made = Vec::new();
         while let Some((at, code)) =
             Some(next.fetch_add(1, Relaxed)).and_then(|at| Some((at, codes.get(at)?)))
         {
-            made.push((at, object(store, code, Effort::Shipped)?));
+            made.push((at, object(store, code, effort)?));
         }
         Ok::<_, io::Error>(made)
     };
     let mut made = thread::scope(|scope| {
-        let workers: Vec<_> = (0..codes.len().min(WORKERS)).map(|_| scope.spawn(worker)).collect();
+        let workers: Vec<_> = (0..codes.len().min(workers)).map(|_| scope.spawn(worker)).collect();
         let lost = |_| Err(io::Error::other("a worker ended early"));
         let done = workers.into_iter().map(|worker| worker.join().unwrap_or_else(lost));
         done.collect::<io::Result<Vec<_>>>()
@@ -165,5 +171,12 @@ fn made(home: &Home, store: &Store, checked: &Checked, (out, kind): (&Path, Kind
     let file = out.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
     let name = file.split('.').next().unwrap_or_default().to_owned();
     let entry = if kind == Kind::Program { Entry::Main } else { Entry::Module(&name) };
-    link(&home.runtime, &objects(store, &units(emit(&unit(home, checked)?, &entry)))?, out, kind)
+    let code = emit(&unit(home, checked)?, &entry);
+    let objects = if code.len() < WHOLE {
+        vec![object(store, &code, Effort::Shipped)?]
+    } else {
+        let how = How { effort: Effort::Shipped, copied: 9000, parts: WORKERS };
+        gathered((home, store), &joined(&[code]), &how)?
+    };
+    link(&home.runtime, &objects, out, kind)
 }

@@ -98,13 +98,11 @@ impl Last<'_> {
         for block in &body.blocks {
             for step in &block.steps {
                 if let StepKind::Set(into, value) = &step.kind {
-                    let holds = self.holds_none(body, into);
-                    operands(value).into_iter().for_each(|of| self.look(body, of, holds));
+                    self.look(body, operands(value), Some(into));
                 }
             }
             if let End::Call { args, into, .. } = &block.end {
-                let holds = into.as_ref().is_none_or(|into| self.holds_none(body, into));
-                args.iter().for_each(|of| self.look(body, of, holds));
+                self.look(body, args.iter().collect(), into.as_ref());
             }
         }
     }
@@ -114,16 +112,22 @@ impl Last<'_> {
         is_owner && self.is_plain(&body.kind(into, self.classes, self.globals))
     }
 
-    fn look(&mut self, body: &Body, operand: &Operand, holds_none: bool) {
-        let Some(place) = place_of(operand) else {
-            return;
-        };
-        let is_whole =
-            place.whole_local().is_some() && matches!(operand, Operand::Copy(_) | Operand::Move(_));
-        if is_whole || holds_none && self.is_plain(&body.kind(place, self.classes, self.globals)) {
+    fn look(&mut self, body: &Body, operands: Vec<&Operand>, into: Option<&Place>) {
+        let is_whole = |of: &Operand| matches!(of, Operand::Copy(_) | Operand::Move(_));
+        let parts = operands.into_iter().filter_map(|of| {
+            let place = place_of(of).filter(|place| !is_whole(of) || place.whole_local().is_none())?;
+            root(place).filter(|local| self.owned.contains(*local)).map(|_| place)
+        });
+        let parts: Vec<&Place> = parts.collect();
+        if parts.is_empty() {
             return;
         }
-        self.lose(place);
+        let holds_none = into.is_none_or(|into| self.holds_none(body, into));
+        for place in parts {
+            if !holds_none || !self.is_plain(&body.kind(place, self.classes, self.globals)) {
+                self.lose(place);
+            }
+        }
     }
 
     fn used(&self, effect: &Effect, now: &mut Locals) {

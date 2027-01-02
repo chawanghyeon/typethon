@@ -40,7 +40,7 @@ pub struct Global {
 
 pub const PROGRAM: usize = 0;
 
-pub const LIBRARY: usize = 1;
+pub(crate) const LIBRARY: usize = 1;
 
 pub fn in_program(unit: usize) -> bool {
     unit == PROGRAM

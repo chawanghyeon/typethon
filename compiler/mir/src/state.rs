@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use types::syntax::diagnostics::{large, small};
 use types::{Classes, Hold, LocalId, Type, Value as Global};
@@ -98,15 +98,14 @@ pub struct Path {
 
 pub struct Paths {
     pub all: Vec<Path>,
-    known: BTreeMap<(LocalId, Vec<usize>), usize>,
+    whole: Vec<Option<usize>>,
 }
 
-fn fields_of(place: &Place) -> Vec<usize> {
-    let fields = place.path.iter().map_while(|step| match step {
+fn fields_of(place: &Place) -> impl Iterator<Item = usize> {
+    place.path.iter().map_while(|step| match step {
         Inside::Field(at) => Some(*at),
         _ => None,
-    });
-    fields.collect()
+    })
 }
 
 fn count(of: &Type, classes: &Classes) -> usize {
@@ -118,7 +117,7 @@ fn count(of: &Type, classes: &Classes) -> usize {
 
 impl Paths {
     fn find(body: &Body, classes: &Classes, globals: &[Global]) -> Self {
-        let mut paths = Self { all: Vec::new(), known: BTreeMap::new() };
+        let mut paths = Self { all: Vec::new(), whole: vec![None; body.locals.len()] };
         for (at, local) in body.locals.iter().enumerate() {
             if !local.name.is_empty() || classes.needs_drop(&local.kind) {
                 let of = if local.hold == Hold::Own { count(&local.kind, classes) } else { usize::MAX };
@@ -131,7 +130,7 @@ impl Paths {
                 if let Effect::Move(place) | Effect::Fill(place) = effect
                     && let Root::Local(local) = place.root
                 {
-                    let fields = fields_of(place);
+                    let fields: Vec<usize> = fields_of(place).collect();
                     parts.extend((1..=fields.len()).map(|long| (local, fields[..long].to_vec())));
                 }
             };
@@ -154,33 +153,44 @@ impl Paths {
     fn add(&mut self, local: LocalId, fields: Vec<usize>, count: usize) {
         let at = self.all.len();
         if let Some((_, above)) = fields.split_last() {
-            let Some(parent) = self.known.get(&(local, above.to_vec())).copied() else {
+            let whole = self.whole(local);
+            let parent =
+                whole.and_then(|whole| above.iter().try_fold(whole, |at, step| self.part(at, *step)));
+            let Some(parent) = parent else {
                 return;
             };
             self.all[parent].below.push(at);
+        } else {
+            self.whole[large(local.0)] = Some(at);
         }
-        self.known.insert((local, fields.clone()), at);
         self.all.push(Path { local, fields, below: Vec::new(), count });
+    }
+
+    fn whole(&self, local: LocalId) -> Option<usize> {
+        self.whole.get(large(local.0)).copied().flatten()
+    }
+
+    fn part(&self, at: usize, field: usize) -> Option<usize> {
+        self.all[at].below.iter().copied().find(|below| self.all[*below].fields.last() == Some(&field))
     }
 
     pub fn exact(&self, place: &Place) -> Option<usize> {
         let Root::Local(local) = place.root else {
             return None;
         };
-        self.known.get(&(local, fields_of(place))).copied()
+        fields_of(place).try_fold(self.whole(local)?, |at, field| self.part(at, field))
     }
 
     pub(crate) fn nearest(&self, place: &Place) -> Option<usize> {
         let Root::Local(local) = place.root else {
             return None;
         };
-        let mut fields = fields_of(place);
-        loop {
-            if let Some(at) = self.known.get(&(local, fields.clone())) {
-                return Some(*at);
-            }
-            fields.pop()?;
-        }
+        let whole = self.whole(local)?;
+        let deeper = |at: &mut usize, field: usize| {
+            *at = self.part(*at, field)?;
+            Some(*at)
+        };
+        Some(fields_of(place).scan(whole, deeper).last().unwrap_or(whole))
     }
 
     pub fn below(&self, at: usize) -> Vec<usize> {
@@ -208,14 +218,17 @@ impl Paths {
         Some(if state == 0 { HELD } else { state })
     }
 
+    fn fill(&self, now: &mut [u8], at: usize, state: u8) {
+        now[at] = state;
+        self.all[at].below.iter().for_each(|below| self.fill(now, *below, state));
+    }
+
     fn apply(&self, now: &mut [u8], effect: &Effect) {
         let Some((place, state)) = effect.changes() else {
             return;
         };
         if let Some(at) = self.exact(place) {
-            for at in self.below(at) {
-                now[at] = state;
-            }
+            self.fill(now, at, state);
         }
     }
 }

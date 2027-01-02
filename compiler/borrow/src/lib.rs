@@ -28,7 +28,7 @@ pub fn check(bodies: &[Body], program: &Program, sources: &Sources) -> (Ends, Ve
     let (mut order, mut found) = endings::order(program, &known);
     let mut seen = std::collections::BTreeSet::new();
     for body in bodies {
-        let mut wrong = assigned::check(body, program, sources);
+        let mut wrong = assigned::check(body, known.flow(body), (program, sources));
         if wrong.is_empty() {
             found.extend(loans::check(body, program, (&known, &tasks, sources)));
         }

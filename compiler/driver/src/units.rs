@@ -1,13 +1,6 @@
-use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
-use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::joined::{Item, read};
-
-const LEAST: usize = 700_000;
-const LIBRARY: usize = 250_000;
-const PROGRAM: usize = 50_000;
-const SMALL: usize = 9000;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Role {
@@ -20,13 +13,13 @@ enum Role {
     Outside,
 }
 
-fn role_of_function(item: &Item) -> Role {
+fn role_of_function(item: &Item, small: usize) -> Role {
     let is_cold = item.between.iter().any(|text| text.contains(") cold noinline {\n"));
     let size: usize = item.between.iter().chain(&item.names).map(|text| text.len()).sum();
-    if size < SMALL && !is_cold { Role::Small } else { Role::Large }
+    if size < small && !is_cold { Role::Small } else { Role::Large }
 }
 
-fn role(item: &Item) -> Role {
+fn role(item: &Item, small: usize) -> Role {
     let (start, after) = (item.between[0], item.between.get(1).copied().unwrap_or_default());
     let Some(name) = item.names.first() else {
         return Role::Outside;
@@ -35,7 +28,7 @@ fn role(item: &Item) -> Role {
         return Role::Kind;
     }
     if start.starts_with("define internal ") {
-        return role_of_function(item);
+        return role_of_function(item, small);
     }
     match start {
         "" if after.starts_with(" = internal") || name.starts_with("@\"place.") => Role::Data,
@@ -43,12 +36,6 @@ fn role(item: &Item) -> Role {
         _ if start.starts_with("define ") => Role::Entry,
         _ => Role::Outside,
     }
-}
-
-fn hashed(name: &str) -> usize {
-    let mut hasher = DefaultHasher::new();
-    name.hash(&mut hasher);
-    usize::try_from(hasher.finish() >> 32).unwrap_or(0)
 }
 
 fn kind_of(text: &str) -> &str {
@@ -60,13 +47,14 @@ fn kind_of(text: &str) -> &str {
     &text[..end.unwrap_or(text.len())]
 }
 
-struct Whole<'a> {
+pub(crate) struct Whole<'a> {
     items: Vec<Item<'a>>,
     roles: Vec<Role>,
     declared: BTreeMap<&'a str, usize>,
 }
 
 struct Part<'w> {
+    how: &'static str,
     whole: &'w Whole<'w>,
     kinds: String,
     out: String,
@@ -77,9 +65,10 @@ struct Part<'w> {
 }
 
 impl<'w> Part<'w> {
-    fn new(whole: &'w Whole<'w>, is_data: bool) -> Self {
+    fn new(whole: &'w Whole<'w>, how: &'static str, is_data: bool) -> Self {
         let (names, outside) = (BTreeMap::new(), BTreeSet::new());
-        Self { whole, kinds: String::new(), out: String::new(), names, waiting: Vec::new(), outside, is_data }
+        let (kinds, out) = (String::new(), String::new());
+        Self { how, whole, kinds, out, names, waiting: Vec::new(), outside, is_data }
     }
 
     fn named(&mut self, at: usize) -> String {
@@ -123,7 +112,7 @@ impl<'w> Part<'w> {
         self.waiting.retain(|one| *one != at);
         let text = self.written(at, false);
         let (start, rest) = text.split_once(" = ").filter(|_| text.starts_with('@')).unwrap_or(("", &text));
-        let rest = rest.replacen("private unnamed_addr ", "hidden ", 1).replacen("internal ", "hidden ", 1);
+        let rest = rest.replacen("private unnamed_addr ", "hidden ", 1).replacen("internal ", self.how, 1);
         self.out.push_str(start);
         self.out.push_str(if start.is_empty() { "" } else { " = " });
         self.out.push_str(&rest);
@@ -182,53 +171,56 @@ impl<'w> Part<'w> {
     }
 }
 
-fn homes(whole: &Whole, needed: &BTreeSet<usize>) -> Vec<Vec<usize>> {
-    let mut groups = [(0, Vec::new()), (0, Vec::new())];
-    for (at, item) in whole.items.iter().enumerate() {
-        if whole.roles[at] == Role::Large || needed.contains(&at) {
-            let of_program = item.names.iter().any(|name| name.starts_with("@\"place."));
-            let (size, all) = &mut groups[usize::from(of_program)];
-            *size += item.between.iter().map(|text| text.len()).sum::<usize>();
-            all.push(at);
-        }
+impl<'a> Whole<'a> {
+    pub(crate) fn read(text: &'a str, small: usize) -> Self {
+        let mut items = Vec::new();
+        read((0, text), &mut items);
+        let roles: Vec<Role> = items.iter().map(|item| role(item, small)).collect();
+        let outside = items.iter().enumerate();
+        let outside = outside.filter(|(at, item)| roles[*at] == Role::Outside && !item.names.is_empty());
+        let declared = outside.map(|(at, item)| (item.names[0], at)).collect();
+        Self { items, roles, declared }
     }
-    let mut found = Vec::new();
-    for ((size, all), long) in groups.into_iter().zip([LIBRARY, PROGRAM]) {
-        let count = (size / long + 1).next_power_of_two();
-        let mut units = vec![Vec::new(); count];
-        for at in all {
-            units[hashed(whole.items[at].names[0]) % count].push(at);
-        }
-        found.extend(units.into_iter().filter(|unit| !unit.is_empty()));
-    }
-    found
-}
 
-pub(crate) fn units(text: String) -> Vec<String> {
-    if text.len() < LEAST {
-        return vec![text];
-    }
-    let mut items = Vec::new();
-    read((0, &text), &mut items);
-    let roles: Vec<Role> = items.iter().map(role).collect();
-    let outside =
-        items.iter().enumerate().filter(|(at, item)| roles[*at] == Role::Outside && !item.names.is_empty());
-    let declared = outside.map(|(at, item)| (item.names[0], at)).collect();
-    let whole = Whole { items, roles, declared };
-    let mut data = Part::new(&whole, true);
-    for (at, role) in whole.roles.iter().enumerate() {
-        if matches!(role, Role::Data | Role::Entry) {
-            data.defined(at);
+    pub(crate) fn data(&self) -> (String, Vec<usize>) {
+        let mut data = Part::new(self, "hidden ", true);
+        for (at, role) in self.roles.iter().enumerate() {
+            if matches!(role, Role::Data | Role::Entry) {
+                data.defined(at);
+            }
         }
+        data.filled();
+        let is_apart = |at: &usize| {
+            self.roles[*at] == Role::Large || (self.roles[*at] == Role::Small && data.names.contains_key(at))
+        };
+        let apart = (0..self.items.len()).filter(is_apart).collect();
+        (data.whole(), apart)
     }
-    data.filled();
-    let needed = data.names.keys().filter(|at| whole.roles[**at] == Role::Small).copied().collect();
-    let mut found = vec![data.whole()];
-    for home in homes(&whole, &needed) {
-        let mut part = Part::new(&whole, false);
-        home.into_iter().for_each(|at| part.defined(at));
-        found.push(part.whole());
+
+    pub(crate) fn name(&self, at: usize) -> &'a str {
+        self.items[at].names[0]
     }
-    found.sort_by_key(|unit| Reverse(unit.len()));
-    found
+
+    pub(crate) fn split(&self, of: &[usize], (least, most): (usize, usize)) -> Vec<Vec<usize>> {
+        let long = |at: &usize| self.items[*at].between.iter().map(|text| text.len()).sum::<usize>();
+        let whole: usize = of.iter().map(long).sum();
+        let each = (whole / most).max(least);
+        let mut found: Vec<Vec<usize>> = Vec::new();
+        let mut size = each;
+        for at in of {
+            if size >= each {
+                found.push(Vec::new());
+                size = 0;
+            }
+            size += long(at);
+            found.last_mut().into_iter().for_each(|part| part.push(*at));
+        }
+        found
+    }
+
+    pub(crate) fn part(&self, of: &[usize]) -> String {
+        let mut part = Part::new(self, "weak_odr hidden ", false);
+        of.iter().for_each(|at| part.defined(*at));
+        part.whole()
+    }
 }

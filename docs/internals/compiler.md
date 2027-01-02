@@ -209,6 +209,22 @@ a number as a float, `evidence.rs`, `open_fields.rs` and `added.rs` find a missi
 | `glue.rs`, `frames.rs`, `recursion.rs` | ending and copying a value, frames of generators and coroutines, the check of the stack |
 | `borders.rs` | `main`, and the table that a Python module is made from |
 
+## `compiler/driver`: machine code made once
+
+The tests link 16 programs into one executable, and most of its code is the library, which every such group holds again. So each function is
+compiled once, as rustc links a program with the one copy of a generic function that its library already holds:
+
+- `joined.rs` joins the LLVM text of the programs and names each function, type and constant by a digest of what it means, which `digests.rs`
+  works out also for functions that call one another in a circle. The same function has the same name in every group.
+- A class table `@info` is named by its class alone, because it holds other methods in another program while the functions that name it stay
+  the same. Where two programs of a group have different tables of one class, the entry of each program copies its own into place first.
+- `shelf.rs` remembers which object file holds which function, and `gathered.rs` compiles only the functions no object holds yet. A function
+  below `copied` bytes is also copied into each part that calls it, so it can be inlined: 300 in the tests, 9000 in a program a user builds.
+- `units.rs` cuts the text into those parts. `typethon build` uses the same cut for a program above 700 KB, compiled in up to four parts.
+
+`reach_virtuals` of `declare/src/class/overrides.rs` puts a method that a library class inherits into the slot of its highest base and sorts
+the slots, so the order in which a program reaches them changes no library function.
+
 ## `library/builtins` at the border to Python
 
 `packages.py` holds the class of an object of a package and every conversion, `outside.py` what makes classes and functions for Python, `raised.py`

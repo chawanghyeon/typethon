@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large, small};
 use mir::types::{FuncId, Hold, LocalId, Mode, Program, Type};
 use mir::{
@@ -107,7 +109,7 @@ impl Loans<'_> {
             Operand::Refer(place, _) => self.carried(place, now),
             Operand::Copy(place) | Operand::Move(place) | Operand::Peek(place) => match place.root {
                 Root::Local(local) if self.borrows(local) || place.path.is_empty() => {
-                    now.get(&local).cloned().unwrap_or_default()
+                    now.get(&local).map(|held| Held::clone(held)).unwrap_or_default()
                 }
                 _ => Held::default(),
             },
@@ -130,7 +132,7 @@ impl Loans<'_> {
         }
         match place.root {
             Root::Local(local) if kinds.iter().any(|of| classes.borrows(of)) => {
-                let mut held = now.get(&local).cloned().unwrap_or_default();
+                let mut held = now.get(&local).map(|held| Held::clone(held)).unwrap_or_default();
                 let is_passed = |one: &Place| {
                     let of = self.body.kind(one, classes, &self.program.values);
                     classes.borrows(&of) && !classes.lends_from(&of, wanted)
@@ -153,7 +155,7 @@ impl Loans<'_> {
             let of = &self.body.locals[large(into.0)].kind;
             let others = args.iter().enumerate().filter(|(other, _)| *other != number);
             let more: Vec<Held> = others.map(|(_, other)| self.given_to(of, other, now)).collect();
-            let own = now.entry(into).or_default();
+            let own = Rc::make_mut(now.entry(into).or_default());
             more.iter().for_each(|more| own.add(more));
         }
     }
@@ -163,7 +165,7 @@ impl Loans<'_> {
             && self.borrows(local)
         {
             let more: Vec<Held> = operands(value).into_iter().map(|of| self.given(of, now)).collect();
-            let own = now.entry(local).or_default();
+            let own = Rc::make_mut(now.entry(local).or_default());
             more.iter().for_each(|more| own.add(more));
         }
     }
@@ -181,11 +183,11 @@ impl Loans<'_> {
             return self.stored(into, value, now);
         };
         if let Value::Use(Operand::Refer(place, _)) = value {
-            now.insert(local, self.carried(place, now));
+            now.insert(local, self.carried(place, now).into());
             return;
         }
         if let Value::Widen(Type::Lent(_), Operand::Refer(place, _)) = value {
-            now.insert(local, self.copied_out(place, now));
+            now.insert(local, self.copied_out(place, now).into());
             return;
         }
         if self.holds_nothing(local) {
@@ -220,7 +222,7 @@ impl Loans<'_> {
             }
         }
         if held.holds() {
-            now.insert(local, held);
+            now.insert(local, held.into());
         }
     }
 
@@ -234,7 +236,7 @@ impl Loans<'_> {
         let signature = &self.program.signatures[large(func.0)];
         if let (Some(local), true) = (into.whole_local(), signature.yields) {
             let held = self.iterator((*callee, signature.captured), args, now);
-            now.insert(local, held.let_go(signature.lets_go));
+            now.insert(local, held.let_go(signature.lets_go).into());
             return;
         }
         let is_kept = |local: &LocalId| self.body.hold(*local) == Hold::Ref || self.borrows(*local);
@@ -260,7 +262,7 @@ impl Loans<'_> {
         let lent = self.known.lends(&self.known.called(*callee)).into_iter().filter(may_lend);
         held.places.extend(lent.map(|at| Place { root: Root::Global(at), path: Vec::new() }));
         held.is_part = true;
-        now.insert(local, held);
+        now.insert(local, held.into());
     }
 
     fn handed(&self, arg: &Operand, now: &State) -> Option<Vec<Place>> {
@@ -391,7 +393,7 @@ impl Loans<'_> {
 
     fn ends_here(&self) -> bool {
         let mut is_held = false;
-        ends(self.body, self.program, &mut |at, _| is_held |= at == self.at);
+        ends(self.body, self.known.flow(self.body), &mut |at, _| is_held |= at == self.at);
         is_held
     }
 
@@ -484,7 +486,7 @@ impl Loans<'_> {
                 _ => false,
             });
             let live = at.0.iter().filter(|one| !self.is_waiting(*one));
-            if is_lent || live.filter_map(|one| now.get(&one)).any(is_it) {
+            if is_lent || live.filter_map(|one| now.get(&one)).any(|held| is_it(held)) {
                 let (name, by) = (&self.body.locals[number].name, &signature.name);
                 let text = format!(
                     "this can run `{by}` again, which changes `{name}` while it is still borrowed here"

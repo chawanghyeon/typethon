@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span, small};
+use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span, large, small};
 use types::syntax::{self as ast, Name};
 use types::{ClassId, Mode, ParamType, Type};
 
@@ -62,8 +62,31 @@ impl<'a> World<'a> {
         kinds::annotated(self, scope, annotation)
     }
 
+    fn highest(&self, class: ClassId, name: &str) -> ClassId {
+        let is_ours = |class: ClassId| !self.class_decls[self.infos[large(class.0)].decl].in_program();
+        let above = |class: &ClassId| {
+            let base = self.classes[*class].base.filter(|_| is_ours(*class))?;
+            self.find_method(base, name).map(|_| base)
+        };
+        std::iter::successors(Some(class), above).last().unwrap_or(class)
+    }
+
+    fn in_order(&mut self) {
+        let mut order: Vec<usize> = (0..self.virtuals.len()).collect();
+        order.sort_by(|one, other| {
+            let [(class, name, args), (base, known, given)] = [one, other].map(|at| &self.virtuals[*at]);
+            (class, known, args).cmp(&(base, name, given))
+        });
+        self.virtuals = order.iter().map(|at| self.virtuals[*at].clone()).collect();
+        self.asked = order.iter().map(|at| self.asked[*at]).collect();
+        for class in &mut self.classes.0 {
+            let slot = |at: &usize| class.slots.get(*at).copied().flatten();
+            class.slots = order.iter().map(slot).collect();
+        }
+    }
+
     pub fn reach(&mut self, class: ClassId, name: &str, args: Vec<Type>, asked: Option<Span>) {
-        let slot = (class, Name::from(name), args);
+        let slot = (self.highest(class, name), Name::from(name), args);
         if !self.virtuals.contains(&slot) {
             self.virtuals.push(slot);
             self.asked.push(asked);
@@ -92,14 +115,7 @@ impl<'a> World<'a> {
             }
             self.errors.extend(told.into_iter().next());
         }
-        let longest = self.virtuals.len();
-        self.classes
-            .0
-            .iter_mut()
-            .filter(|class| class.is_open || class.base.is_some() || !class.fits.is_empty())
-            .for_each(|class| {
-                class.slots.resize(longest, None);
-            });
+        self.in_order();
     }
 
     fn contract_of(&self, id: types::FuncId) -> Option<Contract> {

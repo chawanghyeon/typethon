@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Span, large};
 use mir::types::{ClassId, FuncId, Program, natives};
 use mir::{
-    Assigned, Body, Callee, Effect, End, HELD, Inside, Place, Root, Step, StepKind, Value, after, assigned,
-    of_end, of_step,
+    Assigned, Body, Callee, Effect, End, HELD, Inside, Place, Root, Step, StepKind, Value, after, of_end,
+    of_step,
 };
 
 use crate::summary::Summaries;
@@ -68,9 +68,9 @@ impl Early<'_> {
     fn learn(&mut self, id: FuncId) {
         let Some(body) = self.bodies.get(&id).filter(|_| !self.own.contains_key(&id)) else { return };
         let mut own = Own::default();
-        let known = assigned(body, &self.program.classes, &self.program.values);
+        let known = self.known.flow(body);
         for (at, block) in body.blocks.iter().enumerate() {
-            own.ends.extend(self.enders(body, at, &known).into_iter().map(|(_, func)| func));
+            own.ends.extend(self.enders(body, at, known).into_iter().map(|(_, func)| func));
             let mut see = |effect: Effect| match effect {
                 Effect::Read(Place { root: Root::Global(at), .. })
                 | Effect::Move(Place { root: Root::Global(at), .. }) => {
@@ -147,10 +147,10 @@ impl Early<'_> {
         let unset = self.spans.keys().copied().collect();
         starts[0] = Some(State { unset, makes: BTreeSet::new() });
         let mut waiting = vec![0];
-        let known = assigned(body, &self.program.classes, &self.program.values);
+        let known = self.known.flow(body);
         while let Some(at) = waiting.pop() {
             let block = &body.blocks[at];
-            let enders = self.enders(body, at, &known);
+            let enders = self.enders(body, at, known);
             let mut state = starts[at].clone().unwrap_or_default();
             for (number, step) in block.steps.iter().enumerate() {
                 if let Some(class) = made(step, body, self.program) {
