@@ -159,9 +159,12 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn of_module(&self, of: ast::ExprId, name: &Name) -> Option<(usize, Bound)> {
-        let module = self.exprs[of].name().filter(|module| !self.is_variable(module))?;
-        let home = self.world.module_unit(self.scope.unit, module)?;
-        self.world.member(home, name)
+        self.world.member(self.module_written(of)?, name)
+    }
+
+    pub(crate) fn module_written(&self, of: ast::ExprId) -> Option<usize> {
+        let root = ast::root_name(self.exprs, of).filter(|root| !self.is_variable(root));
+        root.and_then(|_| self.world.module_at(self.scope.unit, of))
     }
 
     pub(crate) fn part_of_function(&self, of: ast::ExprId, name: &Name) -> Option<(usize, Bound)> {
@@ -227,8 +230,7 @@ impl FnCx<'_, '_> {
     }
 
     fn module_part(&mut self, of: ast::ExprId, name: &Name, span: Span) -> Option<Checked<ExprId>> {
-        let module = self.exprs[of].name().filter(|module| !self.is_variable(module))?.clone();
-        self.world.module_unit(self.scope.unit, &module)?;
+        let module = self.module_written(of)?;
         match self.of_module(of, name) {
             Some((home, Bound::Value(at))) => {
                 Some(self.global_value(name, self.world.units[home].values + at, span))
@@ -237,7 +239,7 @@ impl FnCx<'_, '_> {
                 Some(self.module_property((unit, at), span))
             }
             Some(_) => None,
-            None => Some(self.no_member(&module, name, span)),
+            None => Some(self.no_member(module, name, span)),
         }
     }
 

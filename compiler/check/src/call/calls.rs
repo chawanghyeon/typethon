@@ -119,10 +119,6 @@ impl FnCx<'_, '_> {
         }
     }
 
-    pub(super) fn module_named(&self, name: &str) -> Option<usize> {
-        if self.is_variable(name) { None } else { self.world.module_unit(self.scope.unit, name) }
-    }
-
     fn not_called(&mut self, call: &ast::Call, span: Span) -> Checked<ExprId> {
         if let Some(class) = self.class_written(call.callee) {
             return self.construct_class(class, (call, Vec::new()), span);

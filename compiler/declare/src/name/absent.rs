@@ -200,7 +200,7 @@ impl World<'_> {
         };
         let (unit, bound) = match &exprs[callee].kind {
             Ast::Name(name) => self.bound(PROGRAM, name)?,
-            Ast::Attribute(of, name) => self.member(self.module_unit(PROGRAM, exprs[*of].name()?)?, name)?,
+            Ast::Attribute(of, name) => self.member(self.module_at(PROGRAM, *of)?, name)?,
             _ => return None,
         };
         let Bound::Class(at) = bound else { return None };

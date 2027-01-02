@@ -10,6 +10,12 @@ use declare::func::lent::inside;
 use declare::func::owning::INOUT;
 
 impl FnCx<'_, '_> {
+    pub(crate) fn changes_by(&mut self, own: ExprId, name: &str, span: Span) -> Checked<()> {
+        let params = self.method_of(own, name).and_then(|func| self.world.func(func).params.as_ref());
+        let mode = params.and_then(|params| params.first()).map(|own| own.mode);
+        if mode == Some(Mode::Read) { Ok(()) } else { self.changes_from(own, span) }
+    }
+
     pub(crate) fn changeable(&mut self, place: ExprId) -> Checked<()> {
         self.changes_from(place, self.tree[place].span)
     }

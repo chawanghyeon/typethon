@@ -11,6 +11,8 @@ DICT = 7
 SET = 8
 FROZENSET = 9
 INDEXED = 13
+WHOLE = 1
+TEXT = 4
 
 
 def py_import(name: str) -> int: ...
@@ -318,6 +320,8 @@ def error_read(origin: int) -> BaseException:
     quoted = py_error_text(origin, True)
     error._BaseException__quoted = None if quoted == f"({error._BaseException__text!r},)" else quoted
     error._BaseException__origin = Origin(origin, py_class_name(origin))
+    if isinstance(error, OSError):
+        system_read(error, PackageObject(py_share(origin)))
     return error
 
 
@@ -347,11 +351,27 @@ def package(at: int) -> PackageObject:
     return PackageObject(at)
 
 
+def system_args(error: OSError) -> str | None:
+    first, other = error.filename, error.filename2
+    if error.errno is None or first is None:
+        return error._BaseException__quoted
+    names = f"{first!r}" if other is None else f"{first!r}, None, {other!r}"
+    return f"({error.errno}, {error.strerror!r}, {names})"
+
+
+def system_read(error: inout[OSError], of: PackageObject) -> None:
+    code, text, first, other = [package_read(of, name) for name in ("errno", "strerror", "filename", "filename2")]
+    error.errno = int_of_package(code, "int") if py_kind(code.at) == WHOLE else None
+    error.strerror = str_of_package(text, "str") if py_kind(text.at) == TEXT else None
+    error.filename = str_of_package(first, "str") if py_kind(first.at) == TEXT else None
+    error.filename2 = str_of_package(other, "str") if py_kind(other.at) == TEXT else None
+
+
 def package_error(error: BaseException) -> PackageObject:
     origin = error._BaseException__origin.at
     if origin != 0:
         return PackageObject(py_share(origin))
-    quoted = error._BaseException__quoted
+    quoted = system_args(error) if isinstance(error, OSError) else error._BaseException__quoted
     if isinstance(error, ExceptionGroup):
         return group_sent(error)
     made = error_sent(error)

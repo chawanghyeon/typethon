@@ -189,9 +189,28 @@ impl<'a> World<'a> {
         self.modules.iter().find(|(_, home)| **home == unit).map(|(name, _)| name.clone())
     }
 
-    pub fn module_unit(&self, unit: usize, name: &str) -> Option<usize> {
-        match self.units[unit].found.bound(name) {
-            Some(Bound::Module(module)) => self.modules.get(module).copied(),
+    pub fn module_at(&self, unit: usize, id: ast::ExprId) -> Option<usize> {
+        self.modules.get(&self.module_read(unit, id)?).copied()
+    }
+
+    fn module_read(&self, unit: usize, id: ast::ExprId) -> Option<Name> {
+        let bound = match &self.units[unit].module.exprs[id].kind {
+            ast::ExprKind::Name(name) => self.bound(unit, name),
+            ast::ExprKind::Attribute(of, name) => {
+                let home = self.module_read(unit, *of)?;
+                let inner = format!("{home}.{name}");
+                let starts = |known: &Name| {
+                    known.strip_prefix(&*inner).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+                };
+                if self.modules.keys().any(starts) {
+                    return Some(inner.into());
+                }
+                self.member(*self.modules.get(&home)?, name)
+            }
+            _ => None,
+        };
+        match bound?.1 {
+            Bound::Module(module) => Some(module),
             _ => None,
         }
     }

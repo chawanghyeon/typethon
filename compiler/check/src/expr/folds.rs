@@ -125,7 +125,7 @@ impl FnCx<'_, '_> {
             return Ok(None);
         }
         let rows = self.rows_by_words(call, span)?;
-        if !self.is_table(items) {
+        if !self.is_table(items) && !self.is_mapping(items) {
             let text = "`dict` takes words beside another dict, not beside pairs";
             let help = Fix::help("write `{**dict(pairs), \"name\": value}`");
             return self.fail_with(Code::InvalidCall, span, text, help);

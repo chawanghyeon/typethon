@@ -25,11 +25,13 @@ const KINDS: [(ErrorKind, i64); 12] = [
 const NO_CHILD: i64 = 10;
 const NO_PROCESS: i64 = 3;
 
-fn lent(number: i64) -> ManuallyDrop<File> {
-    ManuallyDrop::new(unsafe { File::from_raw_fd(c_int::try_from(number).unwrap_or(c_int::MAX)) })
+pub(crate) fn lent(number: i64) -> ManuallyDrop<File> {
+    ManuallyDrop::new(unsafe {
+        File::from_raw_fd(c_int::try_from(number).ok().filter(|file| *file >= 0).unwrap_or(c_int::MAX))
+    })
 }
 
-fn told(done: Result<i64>) -> i64 {
+pub(crate) fn told(done: Result<i64>) -> i64 {
     done.unwrap_or_else(|error| -i64::from(error.raw_os_error().unwrap_or(5)))
 }
 

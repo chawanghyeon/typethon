@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use store::{Store, key};
 
 use diagnostics::{Diagnostic, Source, Sources};
-use syntax::{Module, Name};
+use syntax::{Around, Module, Name};
 
 type Imported = Vec<(Name, Module)>;
 
@@ -97,19 +97,20 @@ impl Home {
         &self,
         program: &Module,
         sources: &mut Sources,
-        is_program: bool,
+        around: &Around,
     ) -> Result<Imported, Diagnostic> {
         let mut found: Imported = Vec::new();
         let mut waiting = program.imports();
         while let Some(name) = waiting.pop() {
             let is_known = &*name == "builtins" || found.iter().any(|(known, _)| *known == name);
-            let Some((path, text)) = (!is_known).then(|| self.text_of(&name, is_program)).flatten() else {
+            let Some((path, text)) = (!is_known).then(|| self.text_of(&name, around.is_program)).flatten()
+            else {
                 continue;
             };
             let file = diagnostics::small(sources.0.len());
             sources.0.push(Source { path: path.display().to_string(), text });
             let text = sources.0.last().map_or("", |source| source.text.as_str());
-            let module = syntax::read(file, text)?;
+            let module = syntax::read_around(file, text, around)?;
             waiting.extend(module.imports());
             found.push((name, module));
         }

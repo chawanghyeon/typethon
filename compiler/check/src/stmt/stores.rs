@@ -301,12 +301,12 @@ impl<'a> FnCx<'_, 'a> {
         let Some(func) = func else {
             return self.no_item_set(&kind, self.exprs[target].span, span);
         };
-        self.changes_from(made, self.exprs[target].span)?;
-        self.takes_no_items(made, ("__setitem__", types::Mode::Change))?;
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
-        let [_, key, item] = params.as_slice() else {
+        let [own, key, item] = params.as_slice() else {
             return Err(Failed);
         };
+        self.changes_by(made, "__setitem__", self.exprs[target].span)?;
+        self.takes_no_items(made, ("__setitem__", own.mode))?;
         self.widens(&item.kind, made, given.made)?;
         let shown = self.world.text(self.scope.unit, of).into();
         let index = self.expected(at, Some(&key.kind))?;

@@ -1,0 +1,5 @@
+refused read length must be non-negative or -1 0
+refused read length must be non-negative or -1 0
+b'one' b'\n' b'two\n' b''
+refused read length must be non-negative or -1
+'one\ntwo\n'

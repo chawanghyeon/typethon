@@ -223,6 +223,7 @@ class OSError(Exception):
     errno: int | None
     strerror: str | None
     filename: str | None
+    filename2: str | None
 
     def __init__(
         self, errno: int | str | None = None, strerror: str | None = None, filename: str | None = None
@@ -230,6 +231,7 @@ class OSError(Exception):
         self.errno = None
         self.strerror = strerror
         self.filename = filename
+        self.filename2 = None
         if strerror is not None:
             if isinstance(errno, int):
                 self.errno = errno
@@ -276,6 +278,13 @@ def os_error(code: int, text: str, name: str | None = None) -> OSError:
             return ProcessLookupError(code, text, name)
         case _:
             return OSError(code, text, name)
+
+
+def os_error_of_two(code: int, name: str, other: str) -> OSError:
+    made = os_error(code, os_error_text(code), name)
+    made.filename2 = other
+    made._BaseException__text = f"{made._BaseException__text} -> {other!r}"
+    return made
 
 
 class RuntimeError(Exception):

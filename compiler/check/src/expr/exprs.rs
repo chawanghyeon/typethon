@@ -354,7 +354,7 @@ impl FnCx<'_, '_> {
         (owned == same && (owned == *one || owned == *other)).then_some(owned)
     }
 
-    fn common_base(&self, one: &Type, other: &Type) -> Option<Type> {
+    pub(crate) fn common_base(&self, one: &Type, other: &Type) -> Option<Type> {
         let (classes, other) = (&self.world.classes, other.class()?);
         let found =
             classes.lines_above(one.class()?).into_iter().find(|class| classes.is_below(other, *class));

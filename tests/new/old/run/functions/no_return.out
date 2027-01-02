@@ -1,0 +1,26 @@
+2
+failure: 3 is too many
+SECOND
+through no kind c
+failure: no kind c
+5
+failure: nothing
+12
+failure: 'x' is no number
+['a', 'end']
+failure: stopped with 2
+3
+failure: negative
+7
+failure: f:2
+3
+failure: nested 1
+5
+failure: handled
+caught inside
+closed
+0 1
+through handled
+lambda handled
+exit 1
+exit 2

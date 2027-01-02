@@ -1,0 +1,7 @@
+['a'] True
+exists
+True
+not a file
+[Errno 20] Not a directory: '/etc/passwd'
+[Errno 2] No such file or directory: '/no/such/directory'
+True

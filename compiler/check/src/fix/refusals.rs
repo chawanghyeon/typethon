@@ -31,8 +31,9 @@ pub(crate) const LEFT_OUT: [(&str, &str, &str); 4] = [
 ];
 
 impl FnCx<'_, '_> {
-    pub(crate) fn no_member<T>(&mut self, module: &str, name: &Name, span: Span) -> Checked<T> {
-        if let Some(text) = self.world.lack_read(self.scope.unit, module, name) {
+    pub(crate) fn no_member<T>(&mut self, unit: usize, name: &Name, span: Span) -> Checked<T> {
+        let module = self.world.module_named(unit).ok_or(crate::Failed)?;
+        if let Some(text) = self.world.lack_read(&module, name) {
             return self.fail(Code::UnsupportedSyntax, span, text);
         }
         self.unsupported(&format!("`{module}.{name}`"), span)

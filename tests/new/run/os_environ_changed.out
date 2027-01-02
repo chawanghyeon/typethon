@@ -1,0 +1,12 @@
+filled b b.txt x/y
+filled gone None
+c c
+['TT_B', 'TT_C', 'TT_D', 'TT_E', 'TT_F']
+True
+other b True
+False c!
+OSError
+ValueError
+missing 'TT_B'
+False
+set

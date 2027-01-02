@@ -3,7 +3,7 @@ use types::syntax::{self as ast, Case, Compare, ExprKind as Ast, Literal, Name, 
 use types::{ClassId, Constant, ExprId, ExprKind, LocalId, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::stmt::narrow::{Known, Sides, either};
+use crate::stmt::narrow::{Known, Sides};
 use crate::{Checked, Failed};
 use declare::kind::narrow::Narrowed;
 
@@ -372,7 +372,7 @@ impl<'a> FnCx<'_, 'a> {
                         _ => None,
                     };
                     let no = found.no.or(before.no);
-                    Matched { test, yes: either(before.yes, &found.yes), no, binds: Vec::new() }
+                    Matched { test, yes: self.either_known(before.yes, &found.yes), no, binds: Vec::new() }
                 }
             });
         }

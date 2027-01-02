@@ -1,0 +1,8 @@
+'TT_LIB2_EQ' abc=1 abc=1 True
+abc=1
+'TT_LIB2_EQ=abc' None none False
+KeyError 'TT_LIB2_EQ=abc'
+'TT_LIB2_EQ=' None none False
+KeyError 'TT_LIB2_EQ='
+'TT_LIB2_EQ=x' None none False
+KeyError 'TT_LIB2_EQ=x'

@@ -1,0 +1,12 @@
+worked
+['enter s', 'work']
+swallowed
+['enter s', 'TooLate 1 hours late']
+late 5
+['enter s', 'TooLate 5 hours late']
+inner
+['enter c', 'base False']
+9 hours late ['enter c', 'base False', 'enter c', 'base True']
+[]
+no key 'k' KeyError('k') KeyError('k')
+0 ['enter b']

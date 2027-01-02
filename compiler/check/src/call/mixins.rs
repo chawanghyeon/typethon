@@ -59,11 +59,15 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn table_of_mapping(&mut self, items: ast::ExprId, span: Span) -> Checked<Option<ExprId>> {
-        if !self.object_named(items).is_some_and(|of| self.world.takes_part(&of, "Mapping")) {
+        if !self.is_mapping(items) {
             return Ok(None);
         }
         let made = self.expr(items)?;
         self.part_of(made, methods::AS_TABLE, Vec::new(), span).map(Some)
+    }
+
+    pub(crate) fn is_mapping(&mut self, items: ast::ExprId) -> bool {
+        self.object_named(items).is_some_and(|of| self.world.takes_part(&of, "Mapping"))
     }
 
     pub(super) fn object_named(&mut self, items: ast::ExprId) -> Option<Type> {

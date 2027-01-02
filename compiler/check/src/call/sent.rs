@@ -44,6 +44,12 @@ impl FnCx<'_, '_> {
         (call, wanted): (&ast::Call, Option<&Type>),
         span: Span,
     ) -> Checked<Option<ExprId>> {
+        if let Some(unit) = self.module_written(of) {
+            return match self.world.member(unit, name) {
+                Some(bound) => self.call_bound(bound, (name, call), wanted, span).map(Some),
+                None => self.no_member(unit, name, span),
+            };
+        }
         if let Some(bound) = self.part_of_function(of, name) {
             return self.call_bound(bound, (name, call), wanted, span).map(Some);
         }
@@ -65,12 +71,6 @@ impl FnCx<'_, '_> {
         (call, wanted): (&ast::Call, Option<&Type>),
         span: Span,
     ) -> Checked<Option<ExprId>> {
-        if let Some(unit) = self.module_named(home) {
-            return match self.world.member(unit, name) {
-                Some(bound) => self.call_bound(bound, (name, call), wanted, span).map(Some),
-                None => self.no_member(home, name, span),
-            };
-        }
         if self.is_dataclasses(home)
             && let Some(made) = self.data_call(name, call, span)?
         {

@@ -56,10 +56,10 @@ fn parsed(file: u32, text: &str) -> Result<py::ModModule, Diagnostic> {
     Ok(parsed.into_syntax())
 }
 
-pub fn read_program(text: &str, around: &Around) -> Result<Module, Diagnostic> {
-    let mut whole = parsed(0, text)?;
+pub fn read_around(file: u32, text: &str, around: &Around) -> Result<Module, Diagnostic> {
+    let mut whole = parsed(file, text)?;
     decided::decided(&mut whole.body, around);
-    Ok(made(0, text, &whole))
+    Ok(made(file, text, &whole))
 }
 
 pub fn read(file: u32, text: &str) -> Result<Module, Diagnostic> {

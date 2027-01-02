@@ -122,8 +122,7 @@ impl World<'_> {
         Some(format!("typethon has no `{module}.{name}`: {why}"))
     }
 
-    pub fn lack_read(&self, unit: usize, home: &str, name: &Name) -> Option<String> {
-        let Some(Bound::Module(module)) = self.units[unit].found.bound(home) else { return None };
+    pub fn lack_read(&self, module: &str, name: &Name) -> Option<String> {
         let names = self.offers(module)?;
         Some(self.told_name(module, (name, &names)).1)
     }

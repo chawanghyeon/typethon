@@ -27,6 +27,10 @@ pub struct ModuleValue {
 const BUILT: [&str; 11] =
     ["list", "dict", "set", "frozenset", "tuple", "int", "str", "float", "bool", "bytes", "bytearray"];
 
+fn first_part(name: &str) -> &str {
+    name.split('.').next().unwrap_or(name)
+}
+
 #[derive(Debug, Clone)]
 pub enum Bound {
     Function(usize),
@@ -181,9 +185,11 @@ impl<'a> Reader<'a, '_> {
             let one: &ImportName = one;
             let bound = match &import.from {
                 Some(from) => Bound::From(from.clone(), one.name.clone()),
-                None => Bound::Module(one.name.clone()),
+                None if one.bound.is_some() => Bound::Module(one.name.clone()),
+                None => Bound::Module(Name::from(first_part(&one.name))),
             };
-            self.found.named.insert(one.bound.clone().unwrap_or(one.name.clone()), bound);
+            let named = one.bound.clone().unwrap_or_else(|| Name::from(first_part(&one.name)));
+            self.found.named.insert(named, bound);
         }
     }
 
@@ -310,6 +316,7 @@ impl<'a> Reader<'a, '_> {
             ExprKind::Tuple(all) => !all.is_empty() && all.iter().all(|one| self.is_second_name(*one)),
             ExprKind::Name(name) => match self.found.bound(name) {
                 Some(bound) => matches!(bound, Bound::Function(_) | Bound::Class(_) | Bound::Alias(_)),
+                None if !exprs[id].span.in_program() => true,
                 None => BUILT.contains(&&**name) || name.ends_with("Error") || name.ends_with("Exception"),
             },
             _ => false,

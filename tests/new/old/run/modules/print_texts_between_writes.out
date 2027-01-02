@@ -1,0 +1,6 @@
+['a', ' ', 'log of 2 parts', ' ', 'b', ' ', 'log of 6 parts', '\n']
+failed over 3 ['made', ' ', 'limit 1', ' ', 'end', '\n', 'named', ' ', 'limit 1', ' ', 'end', '\n', 'made', ' ']
+failed over 3 ['made', ' ', 'limit 1', ' ', 'end', '\n', 'named', ' ', 'limit 1', ' ', 'end', '\n', 'made', ' ', 'named', ' ']
+['limit 1', ' ', '1', ' ', 'limit 1', '\n']
+limit 2
+['1', ' ', '5', ' ', '5', '\n']

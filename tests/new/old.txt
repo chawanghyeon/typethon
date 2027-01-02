@@ -63,11 +63,14 @@ run/classes/enums.py
 run/classes/eq_false_keeps_base_eq.py
 run/classes/equal_by_identity_first.py
 run/classes/equal_with_else.py
+run/classes/exit_inherited_and_nested.py
 run/classes/exit_keeps_exception.py
 run/classes/exit_packed.py
 run/classes/exit_packed_arguments_read.py
+run/classes/exit_reads_exception.py
 run/classes/exit_swallows_in_every_flow.py
 run/classes/exit_swallows_in_managers.py
+run/classes/exit_traceback_type.py
 run/classes/factory_with_comprehension.py
 run/classes/fields_unpacked_from_json.py
 run/classes/flag_by_its_name.py
@@ -248,6 +251,7 @@ run/collections/copies_from_new_dicts.py
 run/collections/counter_filled_by_update.py
 run/collections/deep_copy_of_sets.py
 run/collections/defaultdict_nested_keys.py
+run/collections/defaultdict_results.py
 run/collections/deleted_slice_ends_from_last.py
 run/collections/dict_comprehension.py
 run/collections/dict_ends_from_first.py
@@ -560,6 +564,7 @@ run/exceptions/note_on_raised_group.py
 run/exceptions/note_seen_through_context.py
 run/exceptions/notes_asked_for.py
 run/exceptions/notes_in_a_loop_before_raise.py
+run/exceptions/os_error_fields.py
 run/exceptions/own_exception_in_optional.py
 run/exceptions/raise_assigned_name.py
 run/exceptions/raise_from.py
@@ -605,6 +610,7 @@ run/functions/any_views.py
 run/functions/argument_order.py
 run/functions/async_augmented_once.py
 run/functions/async_basics.py
+run/functions/async_bounded_subclass.py
 run/functions/async_cancel_counts.py
 run/functions/async_cancel_while_running.py
 run/functions/async_cancellation.py
@@ -735,6 +741,7 @@ run/functions/never_as_value.py
 run/functions/new_type_optional_defaults.py
 run/functions/new_types.py
 run/functions/next_default_first.py
+run/functions/no_return.py
 run/functions/none_call_returned.py
 run/functions/nonlocal_variables.py
 run/functions/packed_arguments_in_order.py
@@ -794,7 +801,11 @@ run/modules/all_in_program.py
 run/modules/any_iterable_to_library.py
 run/modules/changed_globals.py
 run/modules/class_named_json_value.py
+run/modules/environ_as_a_value.py
+run/modules/environ_name_with_equals.py
+run/modules/files_used_once.py
 run/modules/groupby_key_as_read.py
+run/modules/imported_members.py
 run/modules/itertools_checked_at_the_call.py
 run/modules/json_byte_order_mark.py
 run/modules/json_decoder.py
@@ -824,6 +835,12 @@ run/modules/library_textwrap_options.py
 run/modules/module_alias_asyncio.py
 run/modules/module_constants.py
 run/modules/module_name_at_top_level.py
+run/modules/os_environ.py
+run/modules/os_environ_constants.py
+run/modules/os_files.py
+run/modules/os_path.py
+run/modules/path_shown.py
+run/modules/print_texts_between_writes.py
 run/modules/python_header.py
 run/modules/quoted_annotations.py
 run/modules/random_choices_checked_first.py
@@ -836,6 +853,7 @@ run/modules/random_seeded.py
 run/modules/random_triangular_mode.py
 run/modules/random_widest_range.py
 run/modules/reduce_of_none.py
+run/modules/statistics_far_from_one.py
 run/modules/statistics_of_equal_data.py
 run/modules/stdout_encoding.py
 run/modules/sys_values.py
@@ -1104,6 +1122,10 @@ run/strings/bytes_more_methods.py
 run/strings/bytes_owned.py
 run/strings/capwords.py
 run/strings/encode_with_surrogate_handlers.py
+run/strings/files_binary.py
+run/strings/files_lone_returns.py
+run/strings/files_negative_sizes.py
+run/strings/files_positions.py
 run/strings/files_text.py
 run/strings/float_of_str.py
 run/strings/format_map_templates.py

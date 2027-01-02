@@ -1,0 +1,25 @@
+error[unsupported-syntax]: typethon has no `os.fork`: write `subprocess.run` to start a program, or `asyncio.create_task` to do two things at a time
+ --> os_lacking.py:5:11
+  |
+5 |     print(os.fork())
+  |           ^^^^^^^^^
+
+error[unsupported-syntax]: typethon has no `os.getcwdb`: write `os.getcwd().encode()`
+ --> os_lacking.py:6:11
+  |
+6 |     print(os.getcwdb())
+  |           ^^^^^^^^^^^^
+
+error[unsupported-syntax]: typethon has no `os.putenv`: write `os.environ[key] = value`
+ --> os_lacking.py:7:5
+  |
+7 |     os.putenv("A", "b")
+  |     ^^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: typethon has no `os.path.samestat`: compare `st_ino` and `st_dev` of the two
+ --> os_lacking.py:8:11
+  |
+8 |     print(os.path.samestat(os.stat("a"), os.stat("b")))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+4 errors

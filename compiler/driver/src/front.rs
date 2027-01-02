@@ -102,8 +102,8 @@ fn read(home: &Home, sources: &mut Sources, kind: Kind) -> Result<Read, Vec<Diag
     let text = sources.0.first().map_or("", |source| source.text.as_str());
     let is_program = kind == Kind::Program;
     let around = Around { text_of: &|name| home.text_of(name, is_program).map(|(_, text)| text), is_program };
-    let mut module = syntax::read_program(text, &around).map_err(|error| vec![error])?;
-    let modules = home.imported(&module, sources, is_program).map_err(|error| vec![error])?;
+    let mut module = syntax::read_around(0, text, &around).map_err(|error| vec![error])?;
+    let modules = home.imported(&module, sources, &around).map_err(|error| vec![error])?;
     if !is_program {
         let has = |name: &str| home.home_of(name).is_some_and(|home| *home == *name);
         module.packages_loaded(|name| check::is_package(name) && !has(name));

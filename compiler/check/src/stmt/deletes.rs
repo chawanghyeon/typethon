@@ -63,8 +63,8 @@ impl FnCx<'_, '_> {
         let Some(func) = self.method_of(made, "__delitem__") else {
             return self.keeps_items(made, at, span);
         };
-        self.changeable(made)?;
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
+        self.changes_by(made, "__delitem__", self.tree[made].span)?;
         let wanted = params.get(1).map(|param| param.kind.clone());
         let key = self.expected(key, wanted.as_ref())?;
         let key = wanted.and_then(|wanted| self.fitted(key, &wanted)).unwrap_or(key);

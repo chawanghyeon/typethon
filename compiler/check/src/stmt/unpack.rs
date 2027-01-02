@@ -315,7 +315,7 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<Vec<StmtKind>> {
         self.told_by_read(held, at)?;
-        self.changes_from(held, span)?;
+        self.changes_by(held, "__setitem__", span)?;
         let mut out = Vec::new();
         let held = self.key_kept(held, &mut out);
         let mut index = self.key_read_for(held, at)?;
@@ -332,6 +332,7 @@ impl FnCx<'_, '_> {
         };
         let of = self.of(item);
         if of.is_register() && !self.runs(by) && self.is_stored_in(held, item) {
+            self.changes_from(held, span)?;
             return self.number_changed(item, (op, by), out, span);
         }
         if self.runs(by) && self.world.classes.is_shared(&of) {

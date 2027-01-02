@@ -1,0 +1,32 @@
+import os
+import tempfile
+
+import environ_shared
+
+environ_shared.put("TT_FROM_MODULE", "one")
+print(os.environ["TT_FROM_MODULE"], environ_shared.read("TT_FROM_MODULE"))
+os.environ["TT_FROM_PYTHON"] = "two"
+print(environ_shared.read("TT_FROM_PYTHON"))
+environ_shared.drop("TT_FROM_PYTHON")
+print("TT_FROM_PYTHON" in os.environ, environ_shared.read("TT_FROM_PYTHON"))
+for name, value in (("A=B", "1"), ("TT_NUL", "a\0b")):
+    try:
+        environ_shared.put(name, value)
+    except (OSError, ValueError) as error:
+        print(type(error).__name__)
+try:
+    environ_shared.drop("TT_MISSING")
+except KeyError as error:
+    print("KeyError", error)
+with tempfile.TemporaryDirectory() as home:
+    os.makedirs(os.path.join(home, "a", "b"))
+    print(environ_shared.folders(home))
+    try:
+        environ_shared.size(os.path.join(home, "none"))
+    except FileNotFoundError as error:
+        print(error.errno, error.filename == os.path.join(home, "none"))
+print(environ_shared.told(os.path.getsize, "/no/such/file"))
+try:
+    environ_shared.moved("/no/such/file", "/no/other")
+except FileNotFoundError as error:
+    print(error, error.args, error.filename, error.filename2)

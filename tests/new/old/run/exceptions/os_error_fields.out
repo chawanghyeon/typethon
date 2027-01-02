@@ -1,0 +1,13 @@
+2 No such file or directory /no/such/file
+21 Is a directory /
+FileNotFoundError(2, 'No such file or directory') | [Errno 2] No such file or directory: 'no ] such.txt' | No such file or directory ["FileNotFoundError(2, 'No such file or directory')"]
+FileNotFoundError(2, 'No such file or directory') [Errno 2] No such file or directory: 'missing.txt' -> 'other.txt'
+ProcessLookupError(3, 'No such process') [Errno 3] No such process
+OSError('[Errno 2] made up') [Errno 2] made up
+2
+FileNotFoundError [Errno 2] No such file or directory: '/no/such/folder'
+/NO/SUCH/FOLDER
+None None None gone
+None None None no config
+False /etc/passwd/x
+it's [Errno 2] No such file or directory: "it's"

@@ -156,10 +156,7 @@ fn member_class(world: &World, unit: usize, id: ExprId) -> Option<usize> {
     let ExprKind::Attribute(of, name) = &exprs[id].kind else {
         return None;
     };
-    let ExprKind::Name(home) = &exprs[*of].kind else {
-        return None;
-    };
-    match world.member(world.module_unit(unit, home)?, name)? {
+    match world.member(world.module_at(unit, *of)?, name)? {
         (unit, Bound::Class(at)) => Some(world.units[unit].classes + at),
         _ => None,
     }

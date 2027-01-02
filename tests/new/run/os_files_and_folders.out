@@ -1,0 +1,44 @@
+ ['a', 'b', 'to_a'] []
+/a ['deep'] ['one.txt']
+/b [] ['two.txt']
+['']
+['', '/a', '/a/deep', '/a/deep/er', '/b', '/to_a', '/to_a/deep', '/to_a/deep/er']
+['a', 'b', 'to_a'] ['two.txt']
+FileNotFoundError [Errno 2] No such file or directory: '/none'
+<DirEntry 'a'> /a (True, False, False, True) True
+<DirEntry 'b'> /b (True, False, False, True) True
+<DirEntry 'to_a'> /to_a (True, False, True, False) True
+FileExistsError [Errno 17] File exists: '/b'
+FileNotFoundError [Errno 2] No such file or directory: '/none' -> '/other' True
+NotADirectoryError [Errno 20] Not a directory: '/b/two.txt/x'
+OSError [Errno 66] Directory not empty: '/b'
+signed integer is greater than maximum
+0o100640 5 1 True
+1000.5 2000.25 2000250000000
+1000000007
+True 2
+False 2 False
+a True True
+6 False
+b'thr' b'ough' b''
+[Errno 9] Bad file descriptor
+abcdef
+b'ab'
+'/a/b.tar.gz' ('/a', 'b.tar.gz') ('/a/b.tar', '.gz') /a/b.tar.gz b.tar.gz /a True
+'a/' ('a', '') ('a/', '') a  a False
+'' ('', '') ('', '') .   False
+'/' ('/', '') ('/', '') /  / True
+'//x' ('//', 'x') ('//x', '') //x x // True
+'.hidden' ('', '.hidden') ('.hidden', '') .hidden .hidden  False
+'a/..b/c.' ('a/..b', 'c.') ('a/..b/c', '.') a/..b/c. c. a/..b False
+'///x/../../y/./z' ('///x/../../y/.', 'z') ('///x/../../y/./z', '') /y/z z ///x/../../y/. True
+../b/c . /a
+ab a/b a/b/
+here/herex/$TT_NONE/$ a~
+/a/one.txt True
+commonpath() arg is an empty sequence
+Can't mix absolute and relative paths
+False False
+3 3 5
+No such file or directory a / True True
+here True

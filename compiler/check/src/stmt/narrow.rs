@@ -9,32 +9,55 @@ pub(crate) type Known = Vec<(Spot, Type)>;
 
 pub(crate) type Sides = (Known, Known);
 
-fn joined(one: &Narrowed, other: &Narrowed) -> Narrowed {
-    let mut found = Narrowed::new();
-    for (spot, kind) in one {
-        if let Some(also) = other.get(spot) {
-            found.insert(spot.clone(), Type::union([kind.clone(), also.clone()]));
-        }
-    }
-    found
-}
-
-pub(crate) fn either(one: Known, other: &Known) -> Known {
-    let mut found = Known::new();
-    for (spot, kind) in one {
-        if let Some((_, also)) = other.iter().find(|(known, _)| *known == spot) {
-            found.push((spot, Type::union([kind, also.clone()])));
-        }
-    }
-    found
-}
-
 impl FnCx<'_, '_> {
+    fn joined(&self, one: &Narrowed, other: &Narrowed) -> Narrowed {
+        let both = one.iter().filter_map(|(spot, kind)| Some((spot, kind, other.get(spot)?)));
+        both.map(|(spot, kind, also)| (spot.clone(), self.met(spot, [kind, also]))).collect()
+    }
+
+    pub(crate) fn either_known(&self, one: Known, other: &Known) -> Known {
+        let both = one.into_iter().filter_map(|(spot, kind)| {
+            let (_, also) = other.iter().find(|(known, _)| *known == spot)?;
+            let met = self.met(&spot, [&kind, also]);
+            Some((spot, met))
+        });
+        both.collect()
+    }
+
+    pub(crate) fn met<'t>(&self, spot: &Spot, kinds: impl IntoIterator<Item = &'t Type>) -> Type {
+        let all = Type::union(kinds.into_iter().cloned());
+        if all.members().len() < 2 {
+            return all;
+        }
+        let held: Vec<Type> = self.walked_to(spot).1.iter().flat_map(|of| of.members().to_vec()).collect();
+        let holder = |one: &Type| {
+            let above = || held.iter().find(|above| one.class().is_some() && self.world.fits(one, above));
+            held.iter().find(|same| *same == one).or_else(above).cloned()
+        };
+        let told = all.members().iter().map(|one| {
+            let home = holder(one);
+            let mut beside = all.members().iter().filter(|other| home.is_some() && holder(other) == home);
+            let joined = beside.try_fold(one.clone(), |met, other| self.common_base(&met, other));
+            joined.or(home).unwrap_or_else(|| one.clone())
+        });
+        Type::union(told)
+    }
+
+    pub(super) fn members_above(&self, of: &Type, wanted: &[Type]) -> Vec<Type> {
+        let is_above = |one: &&Type| {
+            one.class().is_some()
+                && !self.world.is_wholly(one, wanted)
+                && wanted.iter().any(|class| self.world.fits(class, one))
+        };
+        let all = if matches!(of, Type::Union(_)) { of.members() } else { &[] };
+        all.iter().filter(is_above).cloned().collect()
+    }
+
     pub(crate) fn meet(&mut self, ways: Vec<(bool, Narrowed)>) {
         let mut left = ways.into_iter().filter(|(reached, _)| *reached).map(|(_, narrowed)| narrowed);
         let first = left.next();
         self.reached = first.is_some();
-        self.narrowed = left.fold(first.unwrap_or_default(), |one, other| joined(&one, &other));
+        self.narrowed = left.fold(first.unwrap_or_default(), |one, other| self.joined(&one, &other));
     }
 
     pub(crate) fn spot(&self, id: ExprId) -> Option<Spot> {
