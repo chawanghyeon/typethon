@@ -1,4 +1,4 @@
-use resolve::Bound;
+use resolve::{Bound, FORMS};
 use std::collections::BTreeSet;
 use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, Span};
 use types::syntax::{ExprId, ExprKind as Ast, Import, ImportName, Name, StmtKind as Written};
@@ -7,14 +7,10 @@ use crate::name::absent::{HOMES, names_of};
 use crate::read::flow::each_stmt;
 use crate::world::{PROGRAM, World, in_program};
 
-const MORE: [(&str, &[&str]); 4] = [
+const MORE: [(&str, &[&str]); 3] = [
     (
         "typing",
         &["BinaryIO", "IO", "Optional", "Required", "TYPE_CHECKING", "TextIO", "TypeGuard", "assert_never"],
-    ),
-    (
-        "collections.abc",
-        &["Coroutine", "Mapping", "MutableMapping", "MutableSequence", "MutableSet", "Sequence", "Set"],
     ),
     ("dataclasses", &["KW_ONLY"]),
     ("__future__", &["annotations", "division", "generator_stop", "print_function"]),
@@ -32,7 +28,7 @@ const OLDER: [(&str, &str); 7] = [
     ("Type", "type"),
 ];
 
-const REFUSED: [(&str, &str); 7] = [
+const REFUSED: [(&str, &str); 5] = [
     (
         "typing.cast",
         "`cast` claims an unchecked type; write `x: T = value`, which checks it, or test `isinstance`",
@@ -40,8 +36,6 @@ const REFUSED: [(&str, &str); 7] = [
     ("typing.overload", "write one function with a union parameter, or one function for each signature"),
     ("typing.assert_type", "`ty check` and mypy read it, and the compiler already checks every type"),
     ("typing.reveal_type", "the compiler prints no types of a correct program"),
-    ("collections.abc.Collection", "write the `list[T]`, `set[T]` or `dict[K, V]` the function takes"),
-    ("collections.abc.Hashable", "write the type the key has"),
     (
         "dataclasses.InitVar",
         "an `InitVar` is a parameter of `__init__` that is no field; write a field instead",
@@ -91,12 +85,14 @@ const LACKING: [(&str, &str); 13] = [
     ("select", "give a socket a deadline with `settimeout`, or wait for several at once with `asyncio`"),
 ];
 
-const MOVED: &str = "collections.abc";
-
 pub fn is_package(module: &str) -> bool {
     let root = module.split('.').next().unwrap_or(module);
     let is_core = |name| names_of(name).is_some() || found_in(&MORE, name).is_some();
     !is_core(module) && !is_core(root) && found_in(&LACKING, root).is_none()
+}
+
+fn is_form(name: &str) -> bool {
+    FORMS.contains(&name)
 }
 
 type Told = (Code, String, Option<Fix>);
@@ -132,12 +128,9 @@ impl World<'_> {
     }
 
     fn own_home(&self, module: &str, name: &Name) -> Option<Name> {
-        let core = HOMES.iter().chain(&MORE);
-        let is_core = core.clone().any(|(home, _)| *home == module);
-        let found =
-            core.filter(|(_, names)| names.contains(&&**name)).map(|(home, _)| Name::from(*home)).next();
-        let is_moved = |home: &Name| module != "typing" || &**home != "collections.abc";
-        found.or_else(|| (self.input.home_of)(name)).filter(|home| is_core && is_moved(home))
+        let mut core = HOMES.iter().chain(&MORE);
+        let found = core.find(|(_, names)| names.contains(&&**name)).map(|(home, _)| Name::from(*home));
+        found.or_else(|| (self.input.home_of)(name)).filter(|_| module != "typing" || !is_form(name))
     }
 
     fn no_module(&mut self, module: &str, span: Span) {
@@ -165,8 +158,8 @@ impl World<'_> {
             let brackets = if builtin == "str" { "" } else { "[...]" };
             return Some((format!("{builtin}{brackets}"), Some(builtin)));
         }
-        let is_moved = self.offers(MOVED).is_some_and(|names| names.contains(name));
-        is_moved.then(|| (format!("from {MOVED} import {name}"), None))
+        let home = (self.input.home_of)(name).filter(|_| is_form(name))?;
+        Some((format!("from {home} import {name}"), None))
     }
 
     fn told_name(&self, module: &str, (name, names): (&Name, &BTreeSet<Name>)) -> Told {

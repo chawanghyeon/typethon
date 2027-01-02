@@ -1,0 +1,33 @@
+enter a
+inside A
+exit a
+2
+enter early
+inside EARLY
+exit early
+1
+['x', '!']
+listed 2
+['y', '?']
+listed 2
+swallowed
+after shielded
+plain in
+middle
+plain out
+enter outer
+enter inner
+OUTER INNER
+exit inner
+exit outer
+enter raises
+exit raises
+key error
+enter loop0
+exit loop0
+enter loop1
+body LOOP1
+exit loop1
+enter loop2
+exit loop2
+loop done

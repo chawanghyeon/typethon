@@ -1,0 +1,19 @@
+8 [Job(rank=3, name='c', tags=[]), Job(rank=1, name='a', tags=['xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx']), Job(rank=2, name='b', tags=[])]
+m=['one'], z=['p', 'q'] {'Z': 2, 'M': 1, 'A': 0}
+a 1 1
+b 7 5
+cccccccccccccccccccccccccccccccccccccccccccccccccc 4 4
+b [4, 10]
+cccccccccccccccccccccccccccccccccccccccccccccccccc [8]
+a [2]
+('cccccccccccccccccccccccccccccccccccccccccccccccccc', [4]) cccccccccccccccccccccccccccccccccccccccccccccccccc 1
+('b', [2, 5]) b 2
+('a', [1]) a 1
+[('a', 1), ('b', 2), ('cccccccccccccccccccccccccccccccccccccccccccccccccc', 1)] [1, 2, 4]
+key number 11 [11]
+key number 9 [9]
+key number 7 [7]
+key number 5 [5]
+key number 3 [3]
+key number 1 [1]
+yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx

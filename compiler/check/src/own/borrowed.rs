@@ -1,5 +1,6 @@
 use types::syntax::diagnostics::{Span, large};
-use types::{ExprId, ExprKind, FuncId, LocalId, Mode, Type};
+use types::syntax::{self as ast, ExprKind as Ast};
+use types::{ExprId, ExprKind, FuncId, Hold, LocalId, Mode, Type};
 
 use crate::context::FnCx;
 use crate::stmt::flow::only_called;
@@ -118,6 +119,21 @@ impl FnCx<'_, '_> {
             }
             _ => Ok(made),
         }
+    }
+
+    pub(crate) fn handed_last(&self, id: ast::ExprId) -> Option<LocalId> {
+        let Ast::Call(call) = &self.exprs[id].kind else { return None };
+        let makes = self.exprs[call.callee]
+            .name()
+            .is_some_and(|name| matches!(&**name, "dict" | "list" | "set") && self.is_unhidden(name));
+        let [only] = call.args.as_slice() else { return None };
+        let name = self.exprs[*only].name().filter(|_| makes && call.keywords.is_empty())?;
+        let local = *self.names.get(name)?;
+        let info = &self.locals[large(local.0)];
+        let is_lent = info.hold != Hold::Own || info.kind.lent().is_some();
+        let params = self.world.func(self.id).params.as_ref()?;
+        let is_read = params.iter().any(|param| param.name == *name && param.mode != Mode::Keep);
+        (!is_lent && !is_read).then_some(local)
     }
 
     fn item_kinds(&self, made: ExprId) -> &[Type] {

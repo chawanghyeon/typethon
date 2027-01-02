@@ -1,7 +1,7 @@
 use resolve::Bound;
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
-use types::{ExprId, ExprKind, Field, FuncId, FuncType, LocalId, Mode, StmtKind, Type};
+use types::{ClassId, ExprId, ExprKind, Field, FuncId, FuncType, LocalId, Mode, StmtKind, Type};
 
 use crate::call::aims::is_by_name;
 use crate::call::nested::LAMBDA;
@@ -173,6 +173,7 @@ impl<'a> FnCx<'_, 'a> {
             }
             Target::Bound(func, count, places) => self.called_bound((*func, *count, places), args, span),
             Target::Class(decl) => self.made_from(*decl, args, span),
+            Target::Filled(class) => self.made_as(*class, args, span),
             Target::Builtin(known, name) => self.builtin_aimed((*known, name), args, span),
             Target::Method(name) => self.method_aimed(name, args, span),
             Target::Package => self.pythons_called(args, span),
@@ -220,6 +221,9 @@ impl<'a> FnCx<'_, 'a> {
                 self.printed(args.into_iter().map(|arg| (arg, false)).collect(), Vec::new(), span)
             }
             [value] => self.of_one(known, name, *value, span),
+            [] if matches!(known, Builtin::Int | Builtin::Float | Builtin::Str | Builtin::Bool) => {
+                self.emptied(known, span)
+            }
             _ => self.miscounted(name, args.len(), span),
         }
     }
@@ -284,10 +288,15 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn made_from(&mut self, decl: usize, args: Vec<ExprId>, span: Span) -> Checked<ExprId> {
-        if !self.world.class_vars(decl).is_empty() {
+        let vars = self.world.class_vars(decl).len();
+        if vars > 0 && !args.is_empty() {
             return self.unsupported("a generic class used as a value", span);
         }
-        let class = self.world.class(decl, Vec::new());
+        let class = self.world.class(decl, vec![Type::Unknown; vars]);
+        self.made_as(class, args, span)
+    }
+
+    fn made_as(&mut self, class: ClassId, args: Vec<ExprId>, span: Span) -> Checked<ExprId> {
         if self.takes_anything(class) {
             return self.made_error(class, args, span);
         }

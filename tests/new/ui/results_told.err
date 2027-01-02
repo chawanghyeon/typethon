@@ -60,11 +60,4 @@ error[unsupported-syntax]: `asyncio` is a module, not a value
    |                 ^^^^^^^
    = help: name what you need of it, as `asyncio.NAME`
 
-error[invalid-call]: nothing here tells what `T` of `asyncio.Queue` is
-  --> results_told.py:48:13
-   |
-48 |     queue = asyncio.Queue()
-   |             ^^^^^^^^^^^^^^^
-   = help: give the variable that takes the result its type
-
-10 errors
+9 errors

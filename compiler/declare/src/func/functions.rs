@@ -17,6 +17,7 @@ pub enum Target {
     Function(FuncId),
     Bound(FuncId, usize, Vec<usize>),
     Class(usize),
+    Filled(ClassId),
     Builtin(Builtin, Name),
     Method(Name),
     Start(ClassId),
@@ -96,6 +97,7 @@ impl World<'_> {
             rules: Vec::new(),
             calls: None,
             members: None,
+            apart: None,
         };
         self.infos.push(info);
         let own = Type::Class(id, shown);

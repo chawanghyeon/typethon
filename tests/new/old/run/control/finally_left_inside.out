@@ -1,0 +1,17 @@
+try 0
+tried 0
+try 1
+tried 1
+open 8
+inside 8
+close 8
+7 8
+try 0
+tried 0
+try 1
+tried 1
+value invalid literal for int() with base 10: 'seven'
+open eight
+inside EIGHT
+close eight
+value invalid literal for int() with base 10: 'eight'

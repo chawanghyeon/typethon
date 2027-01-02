@@ -367,8 +367,14 @@ impl FnCx<'_, '_> {
         if let ast::ExprKind::Slice(ends) = &self.exprs[at].kind {
             return self.sliced(of, ends, span);
         }
+        self.told_by_read(of, at)?;
         let index = self.expr(at)?;
         self.item_at(of, index, span)
+    }
+
+    pub(crate) fn told_by_read(&mut self, of: ExprId, at: ast::ExprId) -> Checked<()> {
+        let reads = self.is_open_type(&self.of(of)) && self.method_of(of, "__getitem__").is_some();
+        if reads && self.learn_by_method(of, "__getitem__", &[at]) { Err(Failed) } else { Ok(()) }
     }
 
     pub(crate) fn item_at(&mut self, of: ExprId, index: ExprId, span: Span) -> Checked<ExprId> {

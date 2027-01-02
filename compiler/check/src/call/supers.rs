@@ -10,8 +10,9 @@ use declare::class::supers::starts_above;
 impl FnCx<'_, '_> {
     fn line_of(&self, decl: usize) -> Option<ClassId> {
         let own = self.scope.own.as_ref().and_then(Type::class)?;
-        let above = self.world.classes.lines_above(own);
-        above.into_iter().find(|id| self.world.infos[large(id.0)].decl == decl)
+        let apart = self.world.infos[large(own.0)].apart;
+        let above = self.world.classes.lines_above(own).into_iter().chain(apart);
+        { above }.find(|id| self.world.infos[large(id.0)].decl == decl)
     }
 
     fn class_here(&self) -> Option<ClassId> {

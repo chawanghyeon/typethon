@@ -1,0 +1,29 @@
+error[readonly-parameter]: cannot change read-only parameter `b`
+  --> operators_that_change.py:28:12
+   |
+28 |     return b[1]
+   |            ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `b`
+  --> operators_that_change.py:32:12
+   |
+32 |     return len(b)
+   |            ^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `b`
+  --> operators_that_change.py:36:12
+   |
+36 |     return 1 in b
+   |            ^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `b`
+  --> operators_that_change.py:40:12
+   |
+40 |     return b + 1
+   |            ^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+4 errors

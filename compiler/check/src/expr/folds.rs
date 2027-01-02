@@ -134,7 +134,7 @@ impl FnCx<'_, '_> {
         self.listed(Many::Dict, &rows, wanted, span).map(Some)
     }
 
-    fn rows_by_words(&mut self, call: &ast::Call, span: Span) -> Checked<Vec<Vec<ast::ExprId>>> {
+    pub(crate) fn rows_by_words(&mut self, call: &ast::Call, span: Span) -> Checked<Vec<Vec<ast::ExprId>>> {
         let row = |one: &ast::Keyword| one.word.map(|word| vec![word, one.value]);
         let Some(rows) = call.keywords.iter().map(row).collect::<Option<Vec<_>>>() else {
             let text = "`dict(name=value, **other)` stops in CPython where a name stands in both";
@@ -346,14 +346,14 @@ impl FnCx<'_, '_> {
         {
             return self.lambda_applied((&made.params, body), values, func, span);
         }
-        if let Some(made) = self.gathered_again(func, values, span)? {
-            return Ok(made);
-        }
         if let Ast::Attribute(of, name) = &exprs[func].kind
             && !matches!(&exprs[*of].kind, Ast::Name(class) if self.names.contains_key(class))
             && let Some(method) = self.method_of(values[0], name)
         {
             return self.send(method, values[0], values[1..].to_vec(), span);
+        }
+        if let Some(made) = self.looked_up(func, values, source)? {
+            return Ok(made);
         }
         let params = values.iter().map(|one| (Mode::Read, self.of(*one))).collect();
         let given = self.binder(func).map(|_| FuncType { params, result: Type::Unknown });
@@ -370,6 +370,25 @@ impl FnCx<'_, '_> {
             return self.send(calls, held, values.to_vec(), span);
         }
         self.no_key_function(held, exprs[func].span)
+    }
+
+    fn looked_up(
+        &mut self,
+        func: ast::ExprId,
+        values: &[ExprId],
+        source: &mut Source,
+    ) -> Checked<Option<ExprId>> {
+        if let Some(made) = self.gathered_again(func, values, self.exprs[func].span)? {
+            return Ok(Some(made));
+        }
+        let ast::Expr { kind: Ast::Attribute(of, name), span } = &self.exprs[func] else { return Ok(None) };
+        let ([key], "get") = (values, &**name) else { return Ok(None) };
+        if !self.is_table(*of) {
+            return Ok(None);
+        }
+        let held = self.expr(*of)?;
+        let held = self.early(held, source);
+        self.sent_one(held, methods::KNOWN_VALUE, *key, *span)
     }
 
     fn lambda_applied(

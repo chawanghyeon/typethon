@@ -95,12 +95,7 @@ impl FnCx<'_, '_> {
             return Ok(whole);
         }
         let Some(class) = of.class() else {
-            let name = match &of {
-                Type::None => "NoneType".to_owned(),
-                Type::Tuple(_) => "tuple".to_owned(),
-                Type::Func(_) => "function".to_owned(),
-                other => other.to_string(),
-            };
+            let name = plain_name(&of);
             return Ok(self.text_literal(&name, span));
         };
         if self.scope.in_program() && !self.world.input.is_program && self.is_error(&of)? {
@@ -114,6 +109,13 @@ impl FnCx<'_, '_> {
         let func = self.world.derived(Derive::Name, &self.world.own_type(class));
         self.world.reach(class, NAMES, Vec::new(), None);
         Ok(self.add(ExprKind::Virtual(func, vec![made]), Type::Str, span))
+    }
+
+    pub(crate) fn static_name(&self, of: &Type) -> String {
+        let Some(class) = of.class() else { return plain_name(of) };
+        let decl = &self.world.class_decls[self.world.infos[large(class.0)].decl];
+        let name = decl.decl.own_name();
+        if decl.in_program() { format!("__main__.{name}") } else { name.to_string() }
     }
 
     fn type_among(&mut self, first: ast::ExprId, second: ast::ExprId, span: Span) -> Checked<Option<ExprId>> {
@@ -249,5 +251,14 @@ impl FnCx<'_, '_> {
         let func = self.world.derived(Derive::Number, &self.world.own_type(class));
         self.world.reach(class, NUMBERS, Vec::new(), None);
         Ok(self.add(ExprKind::Virtual(func, vec![made]), Type::Int, span))
+    }
+}
+
+fn plain_name(of: &Type) -> String {
+    match of {
+        Type::None => "NoneType".to_owned(),
+        Type::Tuple(_) => "tuple".to_owned(),
+        Type::Func(_) => "function".to_owned(),
+        other => other.to_string(),
     }
 }

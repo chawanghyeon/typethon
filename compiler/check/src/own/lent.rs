@@ -406,6 +406,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn is_new(&self, made: ExprId) -> bool {
         match &self.tree[made].kind {
+            ExprKind::Local(local) if self.gone == Some(*local) => true,
             ExprKind::Local(_) | ExprKind::Global(_) | ExprKind::Field(..) | ExprKind::Member(_) => false,
             ExprKind::Call(func, _) | ExprKind::Virtual(func, _) => !self.world.func(*func).lends,
             ExprKind::Set(_, _, value) | ExprKind::Block(_, value) => {

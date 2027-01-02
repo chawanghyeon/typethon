@@ -28,5 +28,6 @@ pub(crate) mod shells;
 pub(crate) mod signatures;
 mod steps;
 pub(crate) mod supers;
+mod tables;
 pub(crate) mod values;
 mod variants;

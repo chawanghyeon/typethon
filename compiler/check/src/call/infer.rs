@@ -15,6 +15,7 @@ pub(crate) struct Maker<'d> {
     pub(crate) decl: &'d ast::Function,
     pub(crate) skipped: usize,
     pub(crate) of: Option<usize>,
+    pub(crate) may_open: bool,
     pub(crate) known: Vec<(Name, Type)>,
 }
 
@@ -63,7 +64,7 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn inferred(
         &mut self,
-        Maker { unit, decl, skipped, of, known }: Maker,
+        Maker { unit, decl, skipped, of, may_open, known }: Maker,
         vars: &[Name],
         call: &ast::Call,
         span: Span,
@@ -102,7 +103,7 @@ impl FnCx<'_, '_> {
         self.bind_items(decl, &mut binding, span)?;
         let mut args = Vec::new();
         for (name, found) in vars.iter().zip(binding.found) {
-            let Some(found) = found else {
+            let Some(found) = found.or_else(|| may_open.then_some(Type::Unknown)) else {
                 self.holds_no_items((unit, decl), (skipped, call), &made)?;
                 let shown = self.callee_shown(unit, &decl.name, call);
                 let text = format!("nothing here tells what `{name}` of `{shown}` is");
@@ -111,7 +112,7 @@ impl FnCx<'_, '_> {
             };
             args.push(found);
         }
-        if args.iter().any(Type::is_unknown) { Err(Failed) } else { Ok((args, made)) }
+        if !may_open && args.iter().any(Type::is_unknown) { Err(Failed) } else { Ok((args, made)) }
     }
 
     fn holds_no_items(
@@ -169,6 +170,16 @@ impl FnCx<'_, '_> {
         }
     }
 
+    fn left_open(&mut self, id: AstId, given: Type) -> Type {
+        let Ast::Lambda(lambda) = &self.exprs[id].kind else { return given };
+        let is_empty = lambda.answer().is_some_and(|made| self.is_empty_display(made));
+        let info = given.class().map(|class| &self.world.infos[large(class.0)]);
+        match info.filter(|_| is_empty).map(|info| (info.decl, info.args.len())) {
+            Some((decl, count)) => self.world.class_type(decl, vec![Type::Unknown; count]),
+            None => given,
+        }
+    }
+
     fn bind_function(
         &mut self,
         (binding, more): (&mut Binding, &[(Name, Type)]),
@@ -189,7 +200,7 @@ impl FnCx<'_, '_> {
         };
         let span = self.exprs[id].span;
         let func = match self.shown_type(&aim, span)? {
-            Some(func) => func,
+            Some(func) => FuncType { result: self.left_open(id, func.result), ..func },
             None => {
                 let front = aim.front.iter().map(|(value, _)| *value).collect::<Vec<_>>();
                 let mut args = front;

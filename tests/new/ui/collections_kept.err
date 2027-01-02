@@ -1,0 +1,24 @@
+error[readonly-parameter]: cannot change read-only parameter `table`
+ --> collections_kept.py:5:12
+  |
+5 |     return table["a"]
+  |            ^^^^^^^^^^
+  = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[borrow-conflict]: cannot change `q` while looping over it
+  --> collections_kept.py:11:9
+   |
+11 |         q.append(x)
+   |         ^^^^^^^^^^^
+   = help: make the changes after the loop, loop over a copy, or give a new value a name of its own
+
+error[moved-value]: `left` is used after it was moved
+  --> collections_kept.py:18:5
+   |
+17 |     chain = ChainMap(left, {"b": 2})
+   |                      ---- moved here
+18 |     left["a"] = 2
+   |     ^^^^
+   = help: keep a copy: `left.copy()` (unsafe fix)
+
+3 errors

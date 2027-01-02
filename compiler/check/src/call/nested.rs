@@ -7,6 +7,7 @@ use crate::call::args::Sent;
 use crate::context::FnCx;
 use crate::stmt::generators::GENEXPR;
 use crate::{Checked, Failed};
+use declare::class::classes::ClassInfo;
 use declare::func::funcs::{Func, Key, State};
 use declare::func::nested::Nested;
 use declare::read::flow::{each_expr, each_stmt};
@@ -212,9 +213,14 @@ impl<'a> FnCx<'_, 'a> {
             return self.unsupported("this kind of function inside a function", nested.span);
         }
         let captures = self.captures(nested)?;
+        let is_lambda = nested.decl.name.starts_with('<');
+        let wanted = given
+            .map(|given| given.result.clone())
+            .filter(|of| is_lambda && self.holds_known(of) && self.makes_object(nested.decl));
         let given: Vec<(Mode, Type)> = given.map_or(Vec::new(), |given| given.params.clone());
         let mut kinds: Vec<Type> = captures.iter().map(|(_, kind, _)| kind.clone()).collect();
         kinds.extend(given.iter().map(|(_, kind)| kind.clone()));
+        kinds.extend(wanted.clone());
         let key = Key::Nested { owner: nested.owner, at: nested.span.start, kinds };
         if let Some(id) = self.world.made.get(&key) {
             return Ok(*id);
@@ -224,12 +230,13 @@ impl<'a> FnCx<'_, 'a> {
         let mut func = Func::written(scope, nested.decl, nested.span);
         func.around = self.nested.iter().filter(|known| known.owner <= nested.owner).cloned().collect();
         func.captured = captures.len();
+        func.result = wanted;
         let id = self.world.push(key, func);
         let mut params: Vec<ParamType> = Vec::new();
         for (name, kind, mode) in captures {
             params.push(ParamType { name, kind, mode, passing: ast::Passing::Position, default: None });
         }
-        if nested.decl.name.starts_with('<') {
+        if is_lambda {
             params.extend(self.lambda_params(nested, &given)?);
         } else {
             declare::func::signatures::collect(self.world, id);
@@ -240,6 +247,22 @@ impl<'a> FnCx<'_, 'a> {
         }
         self.world.func_mut(id).params = Some(params);
         Ok(id)
+    }
+
+    fn makes_object(&self, decl: &ast::Function) -> bool {
+        decl.answer().is_some_and(|made| match &self.exprs[made].kind {
+            Ast::Call(call) => self.class_at(call.callee).is_some() || self.is_empty_display(made),
+            _ => self.is_empty_display(made),
+        })
+    }
+
+    fn holds_known(&self, of: &Type) -> bool {
+        let info = of.class().map(|class| &self.world.infos[large(class.0)]);
+        let is_held = |info: &ClassInfo| {
+            let is_told = info.args.iter().any(|arg| !arg.is_unknown());
+            is_told && !self.world.class_decls[info.decl].in_program() && info.calls.is_none()
+        };
+        info.is_some_and(is_held)
     }
 
     pub(super) fn made_by_expression(

@@ -175,12 +175,16 @@ impl FnCx<'_, '_> {
     }
 
     fn class_name(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {
+        if let Type::Raw(of) = self.of(value) {
+            let name = self.static_name(&of);
+            return Ok(self.text_literal(&name, span));
+        }
         let class = self.of(value).class().ok_or(Failed)?;
         let name = self.world.classes[class].name.clone();
         Ok(self.text_literal(&name, span))
     }
 
-    fn emptied(&mut self, known: Builtin, span: Span) -> Checked<ExprId> {
+    pub(super) fn emptied(&mut self, known: Builtin, span: Span) -> Checked<ExprId> {
         let empty = match known {
             Builtin::Int => Literal::Int(0),
             Builtin::Float => Literal::Float(0.0),

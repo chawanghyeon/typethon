@@ -26,6 +26,23 @@ pub struct ModuleValue {
 const BUILT: [&str; 11] =
     ["list", "dict", "set", "frozenset", "tuple", "int", "str", "float", "bool", "bytes", "bytearray"];
 
+pub const FORMS: [&str; 14] = [
+    "AsyncGenerator",
+    "AsyncIterator",
+    "Awaitable",
+    "Callable",
+    "Coroutine",
+    "Generator",
+    "Iterable",
+    "Iterator",
+    "Mapping",
+    "MutableMapping",
+    "MutableSequence",
+    "MutableSet",
+    "Sequence",
+    "Set",
+];
+
 #[derive(Debug, Clone)]
 pub enum Bound {
     Function(usize),
@@ -331,8 +348,8 @@ impl<'a> Reader<'a, '_> {
 
     fn is_form(&self, name: &str) -> bool {
         matches!(self.found.bound(name), Some(Bound::From(from, what))
-            if (&**from == "typing" || &**from == "collections.abc")
-                && what.starts_with(|letter: char| letter.is_uppercase()))
+            if FORMS.contains(&&**what)
+                || &**from == "typing" && what.starts_with(|letter: char| letter.is_uppercase()))
     }
 
     fn is_text(&self, id: ExprId) -> bool {

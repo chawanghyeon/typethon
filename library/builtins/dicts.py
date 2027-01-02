@@ -23,10 +23,15 @@ class dict[K, V]:
     @inner
     def __copy__(self) -> dict[K, V]:
         made: dict[K, V] = dict()
-        for at in range(self.used):
-            if raw_at(self.hashes, at) != -1:
-                made.add(raw_copy(raw_at(self.keys_at, at)), raw_at(self.hashes, at), raw_copy(raw_at(self.values_at, at)))
+        made.refill(self)
         return made
+
+    @inner
+    def refill(self: inout[Self], other: Self) -> None:
+        for at in range(other.used):
+            if raw_at(other.hashes, at) != -1:
+                key = raw_copy(raw_at(other.keys_at, at))
+                self.add(key, raw_at(other.hashes, at), raw_copy(raw_at(other.values_at, at)))
 
     def __len__(self) -> int:
         return self.size
@@ -170,6 +175,17 @@ class dict[K, V]:
             raise KeyError(key)
         return raw_at(self.values_at, at)
 
+    @inner
+    def known_value(self, key: K) -> borrow[V]:
+        return raw_at(self.values_at, self.place_of(key))
+
+    @inner
+    def place_of(self, key: K) -> int:
+        at = self.find(key, raw_hash(key))
+        if at < 0:
+            raise KeyError(key)
+        return at
+
     def __setitem__(self: inout[Self], key: own[K], value: own[V]) -> None:
         hashed = raw_hash(key)
         at = self.find(key, hashed)
@@ -306,7 +322,7 @@ class dict[K, V]:
     def own___ior__(self: inout[Self], other: own[dict[K, V]]) -> None:
         self.own_update(other)
 
-    def __eq__(self, other: dict[K, V]) -> bool:
+    def __eq__(self, other: Self) -> bool:
         if self.size != other.size:
             return False
         for at in range(self.used):

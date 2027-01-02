@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -111,20 +112,37 @@ impl Home {
         Ok(found)
     }
 
+    fn offered(&self) -> io::Result<Vec<(String, PathBuf)>> {
+        let mut found = Vec::new();
+        let mut folders = vec![(String::new(), self.folder.clone())];
+        while let Some((front, folder)) = folders.pop() {
+            for entry in fs::read_dir(folder)? {
+                let path = entry?.path();
+                let Some(stem) = path.file_stem().and_then(OsStr::to_str) else { continue };
+                let name = format!("{front}{stem}");
+                if path.is_dir() {
+                    folders.extend((name != "builtins").then(|| (format!("{name}."), path)));
+                } else if !is_other(&path) {
+                    found.push((name, path));
+                }
+            }
+        }
+        found.sort();
+        Ok(found)
+    }
+
     pub(crate) fn home_of(&self, name: &str) -> Option<Name> {
-        let files = fs::read_dir(&self.folder).ok()?.filter_map(|entry| Some(entry.ok()?.path()));
-        let mut files: Vec<PathBuf> = files.filter(|path| path.is_file() && !is_other(path)).collect();
-        files.sort();
-        if files.iter().any(|path| path.file_stem().is_some_and(|stem| stem == name)) {
+        let files = self.offered().ok()?;
+        if files.iter().any(|(known, _)| known == name) {
             return Some(name.into());
         }
         let quoted = format!("\"{name}\"");
-        let offers = |path: &PathBuf| {
+        let offers = |(_, path): &(String, PathBuf)| {
             let text = fs::read_to_string(path).unwrap_or_default();
             let listed = text.split_once("__all__ = [").and_then(|(_, rest)| rest.split_once(']'));
             listed.is_some_and(|(names, _)| names.contains(&quoted))
         };
-        files.into_iter().find(offers)?.file_stem()?.to_str().map(Into::into)
+        files.into_iter().find(offers).map(|(known, _)| known.as_str().into())
     }
 
     pub(crate) fn sources(&self, path: &str, text: &str) -> Sources {

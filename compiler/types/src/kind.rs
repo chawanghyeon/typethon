@@ -366,10 +366,6 @@ impl Classes {
         !is_open && self.kept_by(of).iter().all(holds)
     }
 
-    pub fn has_counted(&self, of: &Type) -> bool {
-        self.reaches(vec![of.clone()], |one| matches!(one, Type::Class(id, _) if self[*id].counts.is_some()))
-    }
-
     pub fn reaches(&self, mut waiting: Vec<Type>, is_wanted: impl Fn(&Type) -> bool) -> bool {
         let mut seen = Vec::new();
         while let Some(one) = waiting.pop() {

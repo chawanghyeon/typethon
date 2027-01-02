@@ -1,0 +1,21 @@
+1333 222111 667 1999 1333
+1000 1000 1999
+deque([1111111, 2, 3, 4, 5, 6, 7]) 1111111 4 7 1111111
+deque(['d', 'e', 'a', 'b', 'c'])
+deque(['e', 'a', 'b', 'c', 'd'])
+deque(['c', 'd', 'e', 'a', 'b'])
+deque(['e', 'a', 'b', 'c', 'd'])
+deque(['e', 'a', 'b', 'c', 'd']) ['d', 'c', 'b', 'a', 'e']
+deque(['y', 'x', 'd', 'c', 'b', 'a', 'e', 'p', 'q']) 9
+deque(['front', 'head', 'y', 'x', 'd', 'mid', 'c', 'b', 'a', 'e', 'p', 'near end', 'q', 'tail'])
+deque(['head', 'x', 'two', 'c', 'b', 'a', 'e', 'p', 'near end', 'last']) 2 1 False False
+True False
+deque([]) 0 False
+deque([-6, 0, 0], maxlen=3) 3 3
+deque([0, 10, 11], maxlen=3)
+deque already at its maximum size
+0 11 deque([10], maxlen=3)
+Step(n=3, note='step') Step(n=2, note='step') 4
+Step(n=-1, note='first') Step(n=4, note='step')
+[3, 9, 99] deque([[0, 0], [1, 1], [2, 4]])
+deque([[2, 4], [1, 1], [0, 0]])

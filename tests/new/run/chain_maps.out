@@ -1,0 +1,6 @@
+ChainMap({'a': 1}, {'b': 2}, {'b': 3, 'c': 4}) 2 3 ['b', 'c', 'a'] True False None 9
+7 [('a', 1), ('b', 2), ('c', 7)] {'b': 2, 'c': 7, 'a': 1} {'a': 1, 'c': 7} ['b', 'c', 'a'] 10
+50 1
+ChainMap({'x': 1})
+"Key not found in the first mapping: 'y'"
+defaultdict(<class 'int'>, {'a': 3, 'b': 1})

@@ -1,4 +1,4 @@
-use resolve::{Bound, File, Resolved, resolve};
+use resolve::{Bound, FORMS, File, Resolved, resolve};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large, small};
@@ -197,7 +197,7 @@ impl<'a> World<'a> {
     }
 
     pub fn member(&self, unit: usize, name: &str) -> Option<(usize, Bound)> {
-        let is_seen = self.units[unit].found.exported.contains(name);
+        let is_seen = self.units[unit].found.exported.contains(name) && !FORMS.contains(&name);
         is_seen.then(|| self.bound(unit, name)).flatten()
     }
 

@@ -151,6 +151,7 @@ difference is listed; no other expected output changes. The output of CPython is
 | `string` | `Formatter` is refused |
 | `functools` | `cache` and `lru_cache` decorate a typed function of the top level; an argument given by position and the same one given by name are one key; `lru_cache` keeps only results that never change, and `cache` lends one that can; `typed=`, `cached_property` and `singledispatch` are missing; a `partial` of a builtin or a class binds by position only |
 | `operator` | `itemgetter` and `attrgetter` take up to six names or positions, and stand where the type of the function is known, as in `key=` |
+| `collections` | a `Counter`, `OrderedDict` or `defaultdict` does not stand where a `dict` is expected, as Rust keeps `BTreeMap` apart from `HashMap`, and `dict(x)` makes one; reading a missing key of a `defaultdict` changes it, so a parameter that is read by key is `inout`; a `defaultdict` prints the class of its values as its factory; `ChainMap` takes up to three tables and owns them, and `new_child` and `parents` take over the old one; `namedtuple`, `UserDict`, `UserList` and `UserString` are refused with what to write |
 | all | where versions of CPython differ, as `textwrap` with a width of one letter and `quantiles` of one point, a library does what the newest does |
 
 ### Stage 3

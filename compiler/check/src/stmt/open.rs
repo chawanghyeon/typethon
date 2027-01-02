@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Code, Fix, large};
 use types::syntax::{self as ast, Name};
-use types::{ExprId, ExprKind, LocalId, Type};
+use types::{ClassId, ExprId, ExprKind, LocalId, Type};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
@@ -217,12 +217,21 @@ impl FnCx<'_, '_> {
             let step = self.steps_over(*id, self.exprs[*id].span).and_then(|step| step.only());
             binding.found = vec![step.ok().map(|item| self.world.unlent(&self.of(item)))];
         }
-        let found = binding.found.into_iter().collect();
+        let found = self.closer_args(class, binding.found);
         self.learn_args(made, decl, found)
     }
 
+    fn closer_args(&self, class: ClassId, found: Vec<Option<Type>>) -> Option<Vec<Type>> {
+        let own = &self.world.infos[large(class.0)].args;
+        let found: Vec<Type> =
+            found.into_iter().zip(own).map(|(one, own)| one.unwrap_or(own.clone())).collect();
+        let is_closer =
+            found != *own && found.iter().zip(own).all(|(one, own)| self.world.is_closer(one, own));
+        is_closer.then_some(found)
+    }
+
     fn learn_args(&mut self, made: ExprId, decl: usize, found: Option<Vec<Type>>) -> bool {
-        let Some(args) = found.filter(|args| !args.iter().any(Type::is_unknown)) else {
+        let Some(args) = found.filter(|args| !args.iter().all(Type::is_unknown)) else {
             return false;
         };
         let kind = self.world.class_type(decl, args.clone());

@@ -1,0 +1,6 @@
+1 5 -1 Shelf(items=[Item(name='a', n=1), Item(name='b', n=5)])
+Room(shelves={'x': Shelf(items=[Item(name='a!', n=30), Item(name='b', n=5)]), 'y': Shelf(items=[Item(name='z!', n=13)])})
+Item(name='larger', n=1) Item(name='right', n=0)
+Room(shelves={'a': Shelf(items=[Item(name='pen', n=7)])})
+2 deque([Item(name='q', n=2)])
+12

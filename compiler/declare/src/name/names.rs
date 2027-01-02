@@ -362,7 +362,7 @@ names! {
     TAKES = "takes",
     TELLS = "tells",
     THAWED = "thawed",
-    UPDATE_TABLE = "update_table",
+    KNOWN_VALUE = "known_value",
     VALUE_AT = "value_at",
     WHOLE = "whole",
     WHOLE_NUMBER = "whole_number",

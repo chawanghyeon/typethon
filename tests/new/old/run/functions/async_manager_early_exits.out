@@ -1,0 +1,54 @@
+commit late ['late']
+end late
+after late
+0
+commit early ['early']
+end early
+after early
+1
+rollback swallowed cannot commit swallowed
+end swallowed
+after swallowed
+1
+rollback bad refused
+end bad
+caught refused
+open y
+passed x
+passed y
+close y
+last one
+commit y-inner ['opened']
+end y-inner
+after y-inner
+passed y
+both end
+Yy
+open yy
+passed x
+passed y
+failed z last
+no letter
+close yy
+last one
+commit yy-inner ['opened']
+end yy-inner
+after yy-inner
+passed yy
+both end
+none
+body a
+passed a
+passed skip
+failed bad inside
+passed stop
+commit a []
+end a
+after a
+commit skip []
+end skip
+after skip
+commit stop []
+end stop
+after stop
+['a', 'stop']

@@ -66,6 +66,7 @@ run/classes/exit_keeps_exception.py
 run/classes/exit_packed.py
 run/classes/exit_packed_arguments_read.py
 run/classes/exit_swallows_in_every_flow.py
+run/classes/exit_swallows_in_managers.py
 run/classes/factory_with_comprehension.py
 run/classes/fields_unpacked_from_json.py
 run/classes/flag_by_its_name.py
@@ -79,6 +80,7 @@ run/classes/generator_method_that_takes_a_list.py
 run/classes/generator_method_with_defaults_of_each_subclass.py
 run/classes/generic_base_of_optional.py
 run/classes/generic_bound_base.py
+run/classes/generic_checked_with_libraries.py
 run/classes/generic_class_features.py
 run/classes/generic_class_makers.py
 run/classes/generic_classes.py
@@ -109,6 +111,7 @@ run/classes/item_methods.py
 run/classes/item_read_once.py
 run/classes/item_set_inside_its_with.py
 run/classes/items_of_a_record_field.py
+run/classes/items_without_repr.py
 run/classes/iter_method.py
 run/classes/iter_returns_field.py
 run/classes/iter_unannotated_field.py
@@ -212,6 +215,7 @@ run/classes/typed_dict_update_order.py
 run/classes/typed_key_removed_in_loop.py
 run/classes/union_subclasses.py
 run/classes/union_that_holds_itself.py
+run/classes/update_defaultdict.py
 run/classes/update_inherited.py
 run/classes/update_operators.py
 run/classes/update_or_add.py
@@ -233,7 +237,9 @@ run/collections/clear_nested.py
 run/collections/comprehensions.py
 run/collections/consume_any_iterable.py
 run/collections/copies_from_new_dicts.py
+run/collections/counter_filled_by_update.py
 run/collections/deep_copy_of_sets.py
+run/collections/defaultdict_nested_keys.py
 run/collections/deleted_slice_ends_from_last.py
 run/collections/dict_comprehension.py
 run/collections/dict_ends_from_first.py
@@ -242,6 +248,7 @@ run/collections/dict_get.py
 run/collections/dict_get_lends.py
 run/collections/dict_key_view_order.py
 run/collections/dict_key_views.py
+run/collections/dict_of_a_made_mapping.py
 run/collections/dict_pops.py
 run/collections/dict_removals.py
 run/collections/dict_setdefault.py
@@ -282,6 +289,8 @@ run/collections/index_given_inside_its_subscript.py
 run/collections/insort_key_first.py
 run/collections/int_enum_set_order.py
 run/collections/item_added_to_the_last_one.py
+run/collections/item_types_of_defaultdicts.py
+run/collections/item_types_of_later_uses.py
 run/collections/items_beside_a_method.py
 run/collections/items_of_a_made_list.py
 run/collections/items_with_one_name.py
@@ -290,6 +299,7 @@ run/collections/keep_part_of_list.py
 run/collections/key_default.py
 run/collections/key_searched_in_view.py
 run/collections/keys_of_any_table.py
+run/collections/library_pop_default.py
 run/collections/list_as_queue.py
 run/collections/list_concat.py
 run/collections/list_emptied_again_in_a_loop.py
@@ -299,7 +309,9 @@ run/collections/list_of_fresh_copy.py
 run/collections/list_of_generator_objects.py
 run/collections/list_slices.py
 run/collections/list_tools.py
+run/collections/longest_key_of_a_field.py
 run/collections/lookup_key_calls.py
+run/collections/loop_over_returned_defaultdict.py
 run/collections/map_filter.py
 run/collections/map_filter_leaves.py
 run/collections/membership.py
@@ -311,17 +323,20 @@ run/collections/nested_target_in_dict.py
 run/collections/nested_tuples.py
 run/collections/next_of_map.py
 run/collections/numbered_by_len.py
+run/collections/objects_read_by_builtins.py
 run/collections/open_table_read_first.py
 run/collections/optional_keys.py
 run/collections/partial_types.py
 run/collections/pop_index_messages.py
 run/collections/popitem_drains.py
+run/collections/popitem_of_empty_tables.py
 run/collections/reductions.py
 run/collections/repeat_empty.py
 run/collections/repeat_in_place.py
 run/collections/repeat_none_and_text.py
 run/collections/reversed_any.py
 run/collections/reversed_consumers.py
+run/collections/reversed_dicts.py
 run/collections/sequence_compare.py
 run/collections/set_building.py
 run/collections/set_filled_by_update.py
@@ -343,6 +358,7 @@ run/collections/sort_key_reads_other_fields.py
 run/collections/sort_keys.py
 run/collections/sort_reverse_expression.py
 run/collections/sort_stable_keys.py
+run/collections/sorted_items_copied.py
 run/collections/sorted_of_made_objects.py
 run/collections/sorted_views_copied.py
 run/collections/sorted_views_of_loop_names.py
@@ -394,6 +410,7 @@ run/constants/float_texts.py
 run/constants/global_rebound.py
 run/constants/module_value_key.py
 run/constants/module_values.py
+run/constants/module_values_augmented.py
 run/constants/module_values_chain.py
 run/constants/module_values_everywhere.py
 run/constants/program_without_main.py
@@ -416,6 +433,7 @@ run/control/edge_paths.py
 run/control/endless_constants.py
 run/control/endless_loop_return.py
 run/control/expression_statements.py
+run/control/finally_left_inside.py
 run/control/for_generator_expression.py
 run/control/guard_calls_main_with_result.py
 run/control/guard_calls_more.py
@@ -457,6 +475,11 @@ run/control/variable_after_a_loop_that_runs.py
 run/control/walrus.py
 run/control/while_until_none.py
 run/control/with_class_exits.py
+run/control/with_contextmanager.py
+run/control/with_contextmanager_outcomes.py
+run/control/with_inside_finally.py
+run/control/with_lent_objects.py
+run/control/with_manager_that_never_yields.py
 run/control/with_owned_values.py
 run/control/with_variable.py
 run/control/zip_closes_its_sources.py
@@ -542,13 +565,16 @@ run/functions/any_all_stop_generators.py
 run/functions/any_keywords_from_dict.py
 run/functions/any_value.py
 run/functions/argument_order.py
+run/functions/async_augmented_once.py
 run/functions/async_basics.py
 run/functions/async_cancel_counts.py
 run/functions/async_cancel_while_running.py
 run/functions/async_cancellation.py
 run/functions/async_cancelled_text.py
 run/functions/async_comprehension_names.py
+run/functions/async_comprehension_reads_before.py
 run/functions/async_comprehensions.py
+run/functions/async_context_managers.py
 run/functions/async_docstrings.py
 run/functions/async_for_source_replaced.py
 run/functions/async_gather_cancelled_late.py
@@ -558,9 +584,16 @@ run/functions/async_gather_waits_only.py
 run/functions/async_gathered_then_awaited.py
 run/functions/async_generator_yields_while_closed.py
 run/functions/async_generators.py
+run/functions/async_global_in_manager.py
 run/functions/async_handled_exception.py
 run/functions/async_iterator_classes.py
 run/functions/async_locks.py
+run/functions/async_manager_argument_order.py
+run/functions/async_manager_definition_after_yield.py
+run/functions/async_manager_early_exits.py
+run/functions/async_manager_inner_function_by_keyword.py
+run/functions/async_manager_own_names.py
+run/functions/async_manager_with_definition.py
 run/functions/async_never_as_value.py
 run/functions/async_no_return.py
 run/functions/async_programs.py
@@ -638,6 +671,7 @@ run/functions/iter_sentinel_stops.py
 run/functions/iterables_passed_on.py
 run/functions/iterator_keeps_value.py
 run/functions/iterator_of_own_class.py
+run/functions/key_of_a_method.py
 run/functions/keyword_arguments.py
 run/functions/lambda_to_generic_class.py
 run/functions/lambdas_without_parameters.py
@@ -704,11 +738,18 @@ run/functions/walrus_in_generator_value.py
 run/functions/yield_from_added_to_module_value.py
 run/functions/yield_from_closed.py
 run/modules/all_in_program.py
+run/modules/any_iterable_to_library.py
 run/modules/changed_globals.py
 run/modules/groupby_key_as_read.py
 run/modules/itertools_checked_at_the_call.py
+run/modules/library_beside_same_names.py
 run/modules/library_bisect_any_items.py
+run/modules/library_chainmap_child.py
+run/modules/library_chainmap_setdefault.py
 run/modules/library_copy.py
+run/modules/library_counter.py
+run/modules/library_deque_remove_compares_once.py
+run/modules/library_deque_ring.py
 run/modules/library_functools_operator.py
 run/modules/library_heapq_any_items.py
 run/modules/library_heapq_bisect.py
@@ -795,6 +836,7 @@ run/optionals/member_taken_out_after_a_test.py
 run/optionals/mixed_branches_shown.py
 run/optionals/named_expression_wrapped.py
 run/optionals/narrow_bool_ops.py
+run/optionals/narrowed_by_unpacking.py
 run/optionals/narrowed_field_augmented.py
 run/optionals/nested_target_tested.py
 run/optionals/next_default_that_may_be_none.py
@@ -845,6 +887,7 @@ run/optionals/walrus_right_of_comparison.py
 run/ownership/append_of_a_shown_object.py
 run/ownership/arguments_change_receiver.py
 run/ownership/augmented_await_apart.py
+run/ownership/augmented_key_rebound.py
 run/ownership/augmented_nonlocal.py
 run/ownership/augmented_reads_container.py
 run/ownership/borrow_from_loop_variable.py
@@ -877,6 +920,7 @@ run/ownership/field_of_an_optional_handed_over.py
 run/ownership/field_taken_as_a_made_value_goes_in.py
 run/ownership/fresh_list_loops.py
 run/ownership/generic_written_contracts.py
+run/ownership/global_tuple_of_new_values.py
 run/ownership/immutable_borrowed_in_call.py
 run/ownership/immutable_copies.py
 run/ownership/inferred_modes.py
@@ -888,6 +932,7 @@ run/ownership/joined_slices_that_are_only_read.py
 run/ownership/keys_changing_their_object.py
 run/ownership/learned_optional.py
 run/ownership/lending_after_store.py
+run/ownership/lending_changed_by_caller.py
 run/ownership/lending_coroutines.py
 run/ownership/lending_dict_looped.py
 run/ownership/lending_functions.py
@@ -938,7 +983,9 @@ run/ownership/return_inout_param_lent.py
 run/ownership/returned_view_methods.py
 run/ownership/returned_views.py
 run/ownership/returned_views_async.py
+run/ownership/returned_whole.py
 run/ownership/sorted_lends_across_waits.py
+run/ownership/sorted_lends_items.py
 run/ownership/spread_copied_items.py
 run/ownership/stored_in_init_then_read.py
 run/ownership/stored_key_once.py

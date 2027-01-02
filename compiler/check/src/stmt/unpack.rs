@@ -250,10 +250,11 @@ impl FnCx<'_, '_> {
 
     fn added_items(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
         let of = self.of(right);
-        let is_tuple = matches!(of, Type::Tuple(_)) || self.world.many_of(&of).is_some();
+        let is_other = self.world.args_as(&of, classes::LIST).is_none();
+        let is_other = is_other && !self.is_package(&of) && !self.world.is_any(&of) && !of.is_unknown();
         let (left, decl) = (self.of(left), self.world.library_class(classes::LIST));
         let is_list = left.class().is_some_and(|class| Some(self.world.infos[large(class.0)].decl) == decl);
-        if !is_tuple || !is_list {
+        if !is_other || !is_list {
             return Ok(right);
         }
         let source = self.object_source(right, span)?;
@@ -313,6 +314,7 @@ impl FnCx<'_, '_> {
         by: ast::ExprId,
         span: Span,
     ) -> Checked<Vec<StmtKind>> {
+        self.told_by_read(held, at)?;
         self.changes_from(held, span)?;
         let mut out = Vec::new();
         let held = self.key_kept(held, &mut out);

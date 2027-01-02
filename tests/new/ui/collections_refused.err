@@ -1,0 +1,21 @@
+error[unresolved-import]: typethon has no `collections.UserDict`: keep a `dict` in a field, or extend `MutableMapping[K, V]` of `collections.abc`; typethon has no `collections.namedtuple`: write `class Point(NamedTuple): ...` of `typing`, whose fields have types
+ --> collections_refused.py:1:1
+  |
+1 | from collections import Counter, UserDict, defaultdict, namedtuple
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[readonly-parameter]: cannot change read-only parameter `ways`
+  --> collections_refused.py:11:5
+   |
+11 |     ways[1][1] += ways[0][1]
+   |     ^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[invalid-argument-type]: argument 1 of `size` must be dict[str, int], got Counter[str]
+  --> collections_refused.py:16:16
+   |
+16 |     print(size(c))
+   |                ^
+   = help: pass a `dict` of its items: `dict(c)` (unsafe fix)
+
+3 errors

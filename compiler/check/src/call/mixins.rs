@@ -1,9 +1,9 @@
-use types::syntax::diagnostics::{Code, Span};
+use types::syntax::diagnostics::Span;
 use types::syntax::{self as ast, ExprKind as Ast};
 use types::{ExprId, Type};
 
+use crate::Checked;
 use crate::context::FnCx;
-use crate::{Checked, Failed};
 use declare::name::names::{classes, methods};
 
 impl FnCx<'_, '_> {
@@ -15,7 +15,9 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<Option<ExprId>> {
         match (name, &call.args[..]) {
-            ("update", [items]) if call.keywords.is_empty() => self.poured(made, *items, span),
+            ("update" | "subtract", [items]) if call.keywords.is_empty() => {
+                self.poured((made, name), *items, span)
+            }
             ("pop" | "get", [key, other]) if call.keywords.is_empty() => {
                 let word = self.by_default(made, name, *other)?;
                 let Some(word) = word else { return Ok(None) };
@@ -64,36 +66,13 @@ impl FnCx<'_, '_> {
         self.part_of(made, methods::AS_TABLE, Vec::new(), span).map(Some)
     }
 
-    fn object_named(&mut self, items: ast::ExprId) -> Option<Type> {
-        let is_name = matches!(self.exprs[items].kind, Ast::Name(_) | Ast::Attribute(..));
+    pub(super) fn object_named(&mut self, items: ast::ExprId) -> Option<Type> {
+        let is_name = match &self.exprs[items].kind {
+            Ast::Name(_) | Ast::Attribute(..) => true,
+            Ast::Call(call) => self.class_at(call.callee).is_some(),
+            _ => false,
+        };
         let made = if is_name { self.expr(items).ok()? } else { return None };
         Some(self.of(made))
-    }
-
-    fn poured(&mut self, made: ExprId, items: ast::ExprId, span: Span) -> Checked<Option<ExprId>> {
-        if self.method_of(made, methods::UPDATE_TABLE).is_none() {
-            return Ok(None);
-        }
-        let given = self.expr(items)?;
-        let (of, own) = (self.of(given), self.of(made));
-        let name = match () {
-            () if self.world.args_as(&of, classes::DICT).is_some() => "update_table",
-            () if of.class() == own.class() => "update_same",
-            () => "update_rows",
-        };
-        let func = self.method_of(made, name).ok_or(Failed)?;
-        let wanted = self
-            .world
-            .func(func)
-            .params
-            .as_ref()
-            .and_then(|all| all.get(1))
-            .map(|one| one.kind.clone())
-            .ok_or(Failed)?;
-        let Some(given) = self.fitted(given, &wanted) else {
-            let text = format!("argument 1 of `update` must be {wanted}, got {of}");
-            return self.fail(Code::InvalidArgumentType, self.exprs[items].span, text);
-        };
-        self.send(func, made, vec![given], span).map(Some)
     }
 }

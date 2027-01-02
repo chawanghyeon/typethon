@@ -17,8 +17,17 @@ impl FnCx<'_, '_> {
         call: &ast::Call,
         is_only: bool,
     ) -> Option<usize> {
+        let name = &self.world.units[unit].found.functions[at].0.name;
+        self.variant_named((unit, name), call, is_only)
+    }
+
+    pub(super) fn variant_named(
+        &self,
+        (unit, name): (usize, &str),
+        call: &ast::Call,
+        is_only: bool,
+    ) -> Option<usize> {
         let found = &self.world.units[unit].found;
-        let name = &found.functions[at].0.name;
         let is_star = |arg: &ast::ExprId| matches!(self.exprs[*arg].kind, Ast::Star(_));
         let is_plain = call.keywords.is_empty() && !call.args.iter().any(is_star);
         let only = is_only.then(|| format!("{name}__only"));

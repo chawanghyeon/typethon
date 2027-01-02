@@ -1,0 +1,30 @@
+fine
+enter a
+start a
+stop a
+exit a True
+enter b
+start b
+close b
+stop b
+exit b True
+enter c
+start c
+stop c
+exit c True
+closed
+enter a
+start a
+stop a
+exit a True
+enter b
+start b
+close b
+stop b
+exit b True
+enter c
+start c
+stop c
+exit c True
+closed
+caught bad

@@ -1,7 +1,7 @@
 use resolve::Bound;
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
-use types::{ClassId, ExprId, ExprKind, FuncId, Type};
+use types::{ClassId, ExprId, ExprKind, FuncId, Mode, Type};
 
 use crate::call::args::Sent;
 use crate::call::infer::Maker;
@@ -110,6 +110,9 @@ impl FnCx<'_, '_> {
             return Ok(made);
         }
         let decl = self.world.units[unit].classes + at;
+        if let Some(made) = self.made_by_maker(decl, call, wanted, span)? {
+            return Ok(made);
+        }
         match self.picks_by_number(decl, call) {
             Some(func) => self.function(func, call, wanted, span),
             None => self.construct_as(decl, call, wanted, span),
@@ -217,7 +220,7 @@ impl FnCx<'_, '_> {
     ) -> Checked<(Vec<Type>, Vec<Option<ExprId>>)> {
         let vars = self.world.vars_of(unit, decl);
         self.wanted = wanted.cloned();
-        let maker = Maker { unit, decl, skipped: 0, of: None, known: Vec::new() };
+        let maker = Maker { unit, decl, skipped: 0, of: None, may_open: false, known: Vec::new() };
         let (mut args, made) = self.inferred(maker, &vars, call, span)?;
         self.lend_items((unit, decl), &mut args, &made);
         Ok((args, made))
@@ -238,15 +241,26 @@ impl FnCx<'_, '_> {
         let mut made = Vec::new();
         let mut args = Vec::new();
         if !vars.is_empty() {
-            let known = wanted.iter().flat_map(|wanted| wanted.members()).filter_map(Type::class);
+            let hint = self.hints.get(&span.start).cloned();
+            let known = wanted
+                .or(hint.as_ref())
+                .into_iter()
+                .flat_map(|wanted| wanted.members())
+                .filter_map(Type::class);
             let known = known.map(|id| &self.world.infos[types::syntax::diagnostics::large(id.0)]);
             let known: Vec<Vec<Type>> =
                 known.filter(|info| info.decl == decl).map(|info| info.args.clone()).collect();
             if let [only] = known.as_slice() {
                 args.clone_from(only);
             }
-            if args.is_empty() {
+            if args.is_empty() || args.iter().any(|arg| arg.is_unknown() || self.is_open_type(arg)) {
+                let known = args;
                 (args, made) = self.args_of_class(decl, call, span)?;
+                for (arg, known) in args.iter_mut().zip(known) {
+                    if self.world.is_closer(&known, arg) {
+                        *arg = known;
+                    }
+                }
             }
         }
         let class = self.world.class(decl, args);
@@ -317,7 +331,7 @@ impl FnCx<'_, '_> {
         let is_static = has(&self.world.units[scope.unit].module.exprs, &decl.decorators, "staticmethod");
         let skipped = usize::from(!is_static);
         let (args, made) = self.inferred(
-            Maker { unit: scope.unit, decl, skipped, of: None, known: scope.vars.clone() },
+            Maker { unit: scope.unit, decl, skipped, of: None, may_open: false, known: scope.vars.clone() },
             &vars,
             call,
             span,
@@ -416,6 +430,9 @@ impl FnCx<'_, '_> {
         let func = self.handed(func, Some(own), &args)?;
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
         let result = self.result_of(func, span)?;
+        if params.first().is_some_and(|first| first.mode == Mode::Change) {
+            self.changes_from(own, span)?;
+        }
         let given: Vec<ExprId> = std::iter::once(own).chain(args).collect();
         let is_virtual = self.is_virtual(func, own, span);
         let mut made = Vec::new();

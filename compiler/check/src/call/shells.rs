@@ -255,7 +255,9 @@ impl<'a> FnCx<'_, 'a> {
                 let text = self.world.text(shown.unit, inside);
                 let _ = writeln!(reached.lines, "if {name:?} not in globals(): {name} = {text}");
             }
-            Some(Bound::From(module, part)) if !self.world.modules.contains_key(&module) => {
+            Some(Bound::From(module, part))
+                if resolve::FORMS.contains(&&*part) || !self.world.modules.contains_key(&module) =>
+            {
                 let _ = writeln!(reached.lines, "from {module} import {part} as {name}");
             }
             Some(Bound::Module(module)) => {

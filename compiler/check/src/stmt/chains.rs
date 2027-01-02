@@ -161,7 +161,11 @@ impl FnCx<'_, '_> {
         self.copies_no_file((unit, func), args, span)?;
         let is_shared = args.iter().any(|of| {
             let is_one = of.class().is_some_and(|class| self.world.classes[class].counts.is_some());
-            !is_one && self.world.classes.has_counted(of)
+            let holds = |one: &Type| {
+                let class = one.class().map(|class| &self.world.classes[class]);
+                class.is_some_and(|class| class.counts.is_some() && !class.is_function)
+            };
+            !is_one && self.world.classes.reaches(vec![of.clone()], holds)
         });
         let exprs = &self.world.units[unit].module.exprs;
         if !in_program(unit)

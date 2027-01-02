@@ -1,0 +1,5 @@
+localhost 8080 debug 3
+[('host', 'localhost'), ('mode', 'debug'), ('port', '8080')] fast
+ChainMap({'host': 'example.org', 'mode': 'last'}, {'mode': 'debug'}, {'mode': 'fast', 'port': '8080'}, {'host': 'localhost', 'port': '80', 'mode': 'slow'}) last example.org
+{'port': '1'} {'host': 'example.org', 'mode': 'last'} 5
+6

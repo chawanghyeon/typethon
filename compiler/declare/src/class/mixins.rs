@@ -30,7 +30,9 @@ impl World<'_> {
         };
         let info = &self.infos[large(first.0)];
         let (rules, data) = (info.rules.clone(), info.data);
-        self.classes.0[large(id.0)].base = Some(first);
+        let is_apart = self.is_apart_from(self.infos[large(id.0)].decl);
+        self.infos[large(id.0)].apart = is_apart.then_some(first);
+        self.classes.0[large(id.0)].base = (!is_apart).then_some(first);
         self.classes.0[large(id.0)].fields = self.classes[first].fields.clone();
         let info = &mut self.infos[large(id.0)];
         (info.rules, info.data) = (rules, data);

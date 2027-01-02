@@ -22,6 +22,7 @@ pub struct ClassInfo {
     pub rules: Vec<Rule>,
     pub calls: Option<FuncId>,
     pub members: Option<Arc<Members>>,
+    pub apart: Option<ClassId>,
 }
 
 fn shown_class(name: &Name, args: &[Type], (is_counted, is_iterator): (bool, bool)) -> Name {
@@ -59,7 +60,7 @@ impl<'a> World<'a> {
     pub(crate) fn open_classes(&mut self) {
         let mut open = Vec::new();
         for (at, class) in self.class_decls.iter().enumerate() {
-            let bases = if self.is_keyed(at) { &[][..] } else { &class.decl.bases };
+            let bases = if self.is_keyed(at) || self.is_apart_from(at) { &[][..] } else { &class.decl.bases };
             for base in bases {
                 open.extend(self.class_decl(class.unit, *base));
             }
@@ -69,6 +70,11 @@ impl<'a> World<'a> {
         for at in open {
             self.class_decls[at].is_open = true;
         }
+    }
+
+    pub(super) fn is_apart_from(&self, decl: usize) -> bool {
+        let class = &self.class_decls[decl];
+        !class.in_program() && has(&self.units[class.unit].module.exprs, &class.decl.decorators, "apart")
     }
 
     pub(super) fn is_error_class(&self, decl: usize) -> bool {
@@ -159,6 +165,7 @@ impl<'a> World<'a> {
             rules: Vec::new(),
             calls: None,
             members: None,
+            apart: None,
         });
         self.shape_alone(id, decl);
         self.note_members(id, decl);
@@ -176,7 +183,8 @@ impl<'a> World<'a> {
 
     pub(super) fn scope_of(&self, id: ClassId, home: usize) -> Scope {
         let own = Some(self.own_type(id));
-        for class in self.classes.lines_above(id) {
+        let apart = self.infos[large(id.0)].apart.map(|apart| self.classes.lines_above(apart));
+        for class in self.classes.lines_above(id).into_iter().chain(apart.unwrap_or_default()) {
             let info = &self.infos[large(class.0)];
             if info.decl == home {
                 let vars = self.class_vars(home).into_iter().zip(info.args.iter().cloned()).collect();

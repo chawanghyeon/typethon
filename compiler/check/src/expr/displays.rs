@@ -6,7 +6,7 @@ use crate::call::given::{given_by, given_by_parts};
 use crate::context::FnCx;
 use crate::stmt::sources::{Around, Gives, Source, wrapped};
 use crate::{Checked, Failed};
-use declare::name::names::{classes, display, methods};
+use declare::name::names::{display, methods};
 use declare::read::given::names_in;
 
 pub(crate) struct Step {
@@ -288,43 +288,6 @@ impl FnCx<'_, '_> {
         let made: Vec<ast::ExprId> = std::iter::once(*made).chain(*value).collect();
         let step = self.inside(over, &made, &held)?;
         self.filled(*how, vec![step], held, span)
-    }
-
-    pub(crate) fn collected(
-        &mut self,
-        how: Many,
-        items: ast::ExprId,
-        wanted: Option<&Type>,
-        span: Span,
-    ) -> Checked<ExprId> {
-        if how == Many::Dict
-            && let Some(table) = self.table_of_any(items, span)
-        {
-            return Ok(table);
-        }
-        if how == Many::Dict
-            && let Some(table) = self.table_of_mapping(items, span)?
-        {
-            return Ok(table);
-        }
-        if wanted.is_some() && self.is_empty_display(items) {
-            return self.listed(how, &[], wanted, span);
-        }
-        if how == Many::Dict && self.is_table(items) {
-            return self.listed(how, &[vec![items]], wanted, span);
-        }
-        let step = self.steps_over(items, span)?;
-        self.gathered(how, step, wanted, span)
-    }
-
-    pub(crate) fn is_table(&mut self, items: ast::ExprId) -> bool {
-        if matches!(self.exprs[items].kind, Ast::Many { .. }) || self.known_call(items).is_some() {
-            return matches!(self.exprs[items].kind, Ast::Many { how: Many::Dict, .. });
-        }
-        let errors = self.world.errors.len();
-        let of = self.expr(items).map(|made| self.of(made));
-        self.world.errors.truncate(errors);
-        of.is_ok_and(|of| self.world.args_as(&of, classes::DICT).is_some())
     }
 
     pub(crate) fn gathered(

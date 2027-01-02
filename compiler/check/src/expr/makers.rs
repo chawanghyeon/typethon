@@ -9,6 +9,7 @@ use crate::{Checked, Failed};
 use declare::func::funcs::has;
 use declare::func::infer::Binding;
 use declare::name::names::classes;
+use declare::world::in_program;
 
 type Told = (Vec<Type>, Vec<Option<ExprId>>);
 
@@ -19,7 +20,14 @@ impl FnCx<'_, '_> {
         let unit = class.unit;
         if let Some((_, init, _)) = class.method("__init__") {
             return self.inferred(
-                Maker { unit, decl: init, skipped: 1, of: None, known: Vec::new() },
+                Maker {
+                    unit,
+                    decl: init,
+                    skipped: 1,
+                    of: None,
+                    may_open: !in_program(unit),
+                    known: Vec::new(),
+                },
                 &vars,
                 call,
                 span,
@@ -27,7 +35,7 @@ impl FnCx<'_, '_> {
         }
         if let Some(like) = self.world.made_like(decl) {
             return self.inferred(
-                Maker { unit, decl: &like, skipped: 0, of: Some(decl), known: Vec::new() },
+                Maker { unit, decl: &like, skipped: 0, of: Some(decl), may_open: false, known: Vec::new() },
                 &vars,
                 call,
                 span,
@@ -76,7 +84,7 @@ impl FnCx<'_, '_> {
         let vars = self.world.vars_of(unit, method);
         self.wanted = wanted.cloned();
         let (args, made) = self.inferred(
-            Maker { unit, decl: method, skipped, of: None, known: Vec::new() },
+            Maker { unit, decl: method, skipped, of: None, may_open: false, known: Vec::new() },
             &vars,
             call,
             span,

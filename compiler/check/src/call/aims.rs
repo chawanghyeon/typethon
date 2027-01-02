@@ -1,5 +1,5 @@
 use resolve::Bound;
-use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ClassId, FuncType, Mode, ParamType, Type};
 
@@ -71,7 +71,9 @@ impl<'a> FnCx<'_, 'a> {
                 }
                 Target::Function(self.world.plain(unit, at)?)
             }
-            Some((unit, Bound::Class(at))) => Target::Class(self.world.units[unit].classes + at),
+            Some((unit, Bound::Class(at))) => {
+                self.class_aimed(self.world.units[unit].classes + at, given.map(|given| &given.result))
+            }
             Some(_) => return Ok(None),
             None => match builtin(name) {
                 Some(known) => Target::Builtin(known, name.clone()),
@@ -79,6 +81,15 @@ impl<'a> FnCx<'_, 'a> {
             },
         };
         Ok(Some(Aim { target, front: Vec::new() }))
+    }
+
+    fn class_aimed(&self, decl: usize, wanted: Option<&Type>) -> Target {
+        let known = wanted.iter().flat_map(|wanted| wanted.members()).filter_map(Type::class);
+        let is_filled = |id: &ClassId| {
+            let info = &self.world.infos[large(id.0)];
+            info.decl == decl && !info.args.is_empty()
+        };
+        { known }.find(is_filled).map_or(Target::Class(decl), Target::Filled)
     }
 
     fn aim_method(&mut self, of: ast::ExprId, name: &Name, span: Span) -> Checked<Option<Aim>> {
@@ -118,7 +129,12 @@ impl<'a> FnCx<'_, 'a> {
         if matches!(kind, Type::Str | Type::Int | Type::Float) {
             return Ok(Some(Aim { target, front: vec![(made, Mode::Read)] }));
         }
-        let Some(func) = kind.class().and_then(|class| self.world.method(class, name)) else {
+        let counted = Name::from(format!("{name}__1"));
+        let known = [name, &counted].into_iter().find_map(|name| {
+            let func = kind.class().and_then(|class| self.world.method(class, name))?;
+            Some((Target::Method(name.clone()), func))
+        });
+        let Some((target, func)) = known else {
             return Ok(None);
         };
         let exprs = &self.world.units[self.world.func(func).scope.unit].module.exprs;
@@ -216,7 +232,7 @@ impl<'a> FnCx<'_, 'a> {
             let fix = Fix::help("a `Callable[...]` passes each argument by position");
             return self.fail_with(Code::LentFunction, span, text, fix);
         }
-        if self.fits_func(&own, &got, wanted) {
+        if self.fits_func(&own, &got, wanted) || self.is_open_type(&wanted.result) {
             return Ok(());
         }
         if self.world.func(func).is_broken {

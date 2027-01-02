@@ -1,0 +1,60 @@
+in d
+out d d
+after direct
+ok 0
+in m!
+out m! m!
+after made
+ok 1
+in svc
+out svc svc
+after method
+ok 2
+in one
+in t
+out t t
+out one None
+after direct
+after two
+ok 3
+in one
+in t
+out t one
+out one one
+after direct
+after two
+ok 4
+in g
+out g g
+finally
+ok 5
+in n!
+out n! n! 1
+after made
+ok 6
+in g
+out g other
+finally
+out 7 other
+in two
+out two two many
+[1, 2, 3]
+in invalid
+out invalid None
+in invalid
+out invalid invalid literal for int() with base 10: 'x'
+3 None
+in invalid
+out invalid None
+in invalid
+out invalid invalid literal for int() with base 10: 'x'
+in invalid
+out invalid None
+1003
+calm in
+calm c
+calm out
+still here
+calm in
+calm 'k'
+key 'k'

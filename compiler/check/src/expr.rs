@@ -2,6 +2,7 @@ pub(crate) mod any;
 pub(crate) mod backwards;
 pub(crate) mod byte_values;
 pub(crate) mod chained;
+mod collected;
 pub(crate) mod columns;
 pub(crate) mod constants;
 pub(crate) mod data;

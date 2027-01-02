@@ -1,4 +1,4 @@
-use resolve::Bound;
+use resolve::{Bound, FORMS};
 use types::syntax::diagnostics::{Code, Edit, Fix, Span, large, small};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, StmtKind as Written};
 use types::{ClassId, Copied, Type};
@@ -11,7 +11,7 @@ const DEEPCOPY: &str = "deepcopy";
 
 const FUTURE: &str = "from __future__ ";
 
-pub(super) const HOMES: [(&str, &[&str]); 5] = [
+pub(super) const HOMES: [(&str, &[&str]); 4] = [
     ("dataclasses", &["asdict", "astuple", "dataclass", "field", "fields", "is_dataclass", "replace"]),
     ("typethon", &["borrow", "inout", "own"]),
     ("abc", &["ABC", "abstractmethod"]),
@@ -38,10 +38,6 @@ pub(super) const HOMES: [(&str, &[&str]); 5] = [
             "Union",
             "override",
         ],
-    ),
-    (
-        "collections.abc",
-        &["AsyncGenerator", "AsyncIterator", "Awaitable", "Callable", "Generator", "Iterable", "Iterator"],
     ),
 ];
 
@@ -133,7 +129,11 @@ impl World<'_> {
         let named = |(home, names): &(&str, &[&str])| -> Vec<Edit> {
             names.iter().filter(is_missing).filter_map(|name| line(home, name)).collect()
         };
-        HOMES.iter().flat_map(named).collect()
+        let mut found: Vec<Edit> = HOMES.iter().flat_map(named).collect();
+        for name in FORMS.iter().filter(is_missing) {
+            found.extend((self.input.home_of)(name).and_then(|home| line(&home, name)));
+        }
+        found
     }
 
     pub(crate) fn absent_name(&mut self, id: ast::ExprId) -> bool {

@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Edit, Fix, Span};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
 use types::syntax::{self as ast, Literal, Name, Passing};
 use types::{ExprId, ExprKind, FuncId, Mode, ParamType, Type};
 
@@ -303,6 +303,11 @@ impl FnCx<'_, '_> {
             let is_kind = |(_, value): (_, &Literal)| literal_type(value) == *wanted;
             let is_whole = !members.has_written() && members.known().all(is_kind);
             return is_whole.then(|| made("pass its value", format!("{written}.value"))).flatten();
+        }
+        let apart = got.class().and_then(|class| self.world.infos[large(class.0)].apart);
+        if let Some(wide) = apart.filter(|apart| wanted.class() == Some(*apart)) {
+            let wide = &self.world.class_decls[self.world.infos[large(wide.0)].decl].decl.name;
+            return made(&format!("pass a `{wide}` of its items"), format!("{wide}({written})"));
         }
         let forms = [("list", "tuple"), ("set", "frozenset"), ("bytearray", "bytes")];
         forms.into_iter().find_map(|(from, into)| {

@@ -1,0 +1,2 @@
+1 6
+deque([deque([1, 2])]) True True 0

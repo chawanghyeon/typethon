@@ -1,0 +1,13 @@
+['dee', 'cid', 'bob', 'ann'] ['dee', 'cid']
+['ann', 'eve', 'cid', 'bob'] [1, 9, 5, -1] 14
+ann 1
+eve 9
+cid 5
+bob -1
+ann 1
+eve 9
+cid 5
+bob -1
+[] {'ann': 1, 'eve': 9, 'cid': 5, 'bob': -1}
+[11, 10, 9]
+['a', 'b']

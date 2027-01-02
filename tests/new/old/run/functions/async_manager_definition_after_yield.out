@@ -1,0 +1,48 @@
+start one
+looked at one0
+left one1
+ending
+*one9
+one2 !one9
+end one of one
+start skip
+left skip1
+ending
+*skip9
+skip2 !skip9
+end skip of skip
+start three
+left three1
+ending
+*three9
+three2 !three9
+end three of three
+25
+start one
+looked at one0
+left one1
+ending
+*one9
+one2 !one9
+end one of one
+start skip
+left skip1
+ending
+*skip9
+skip2 !skip9
+end skip of skip
+start three
+looked at three0
+left three1
+ending
+*three9
+three2 !three9
+end three of three
+start four
+looked at four0
+left four1
+ending
+*four9
+four2 !four9
+end four of four
+-1

@@ -1,0 +1,4 @@
+('a', 1)
+Counter 'popitem(): dictionary is empty'
+defaultdict 'popitem(): dictionary is empty'
+OrderedDict 'dictionary is empty'

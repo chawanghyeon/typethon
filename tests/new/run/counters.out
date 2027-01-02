@@ -1,0 +1,12 @@
+Counter({'a': 5, 'b': 2, 'r': 2, 'c': 1, 'd': 1}) 5 0 [('a', 5), ('b', 2)] 11 5
+Counter({'a': 9, 'b': 8, 'r': 2, 'c': 1, 'd': 1, 'q': 1, 'z': -2}) ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'c', 'd', 'q', 'r', 'r']
+Counter({'a': 4, 'c': 4, 'b': 1}) Counter({'a': 2, 'b': 1}) Counter({'c': 4, 'a': 3, 'b': 1}) Counter({'a': 1}) Counter({'a': 3, 'b': 1}) Counter() False False
+Counter({'c': 4, 'b': 1}) True None 4 {'b': 1, 'c': 4}
+a 9
+b 8
+r 2
+c 1
+d 1
+q 1
+z -2
+Counter({'x': 2, 'y': 1}) x [('x', 2), ('y', 1)]
