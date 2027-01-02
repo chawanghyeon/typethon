@@ -261,7 +261,19 @@ impl FnCx<'_, '_> {
             ('c', Type::Int) => self.library(functions::PERCENT_LETTER, vec![value], span),
             ('o' | 'x' | 'X', Type::Float) => self.wrong_format(&wrong(kind, &of), span),
             (_, Type::Int | Type::Bool | Type::Float) if kind != 'c' => Ok(value),
-            _ => self.wrong_format(&wrong(kind, &of), span),
+            _ => self.percent_object(value, kind, span),
+        }
+    }
+
+    fn percent_object(&mut self, value: ExprId, kind: char, span: Span) -> Checked<ExprId> {
+        let name = match kind {
+            'd' => "int",
+            'e' | 'E' | 'f' | 'F' | 'g' | 'G' => "float",
+            _ => "",
+        };
+        match self.asked_object(name, value, span)? {
+            Some(number) => Ok(number),
+            None => self.wrong_format(&wrong(kind, &self.of(value)), span),
         }
     }
 }

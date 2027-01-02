@@ -1,0 +1,4 @@
+[  Infinity] [ -Infinity] [     NaN] [ +Infinity] [-Infinity%] [Infinity]
+[00Infinity] [-0Infinity] [000NaN] [-   Infinity] [**Infinity**] [-Infinity  ]
+[Infinity%] [-Infinity%] [ NaN] [+Infinity] [   -NaN12]
+[-000.0] [-00012.5] [00012]

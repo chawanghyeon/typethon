@@ -1,10 +1,10 @@
 use types::syntax::diagnostics::{Code, Fix, Span};
-use types::syntax::{self as ast, Binary, ExprKind as Ast, Literal, Many};
+use types::syntax::{self as ast, ExprKind as Ast, Literal, Many};
 use types::{ExprId, ExprKind, FuncType, Mode, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::expr::displays::Step;
-use crate::stmt::sources::{Around, Source, wrapped, wrapped_until};
+use crate::stmt::sources::{Around, Source, wrapped_until};
 use crate::{Checked, Failed};
 use declare::class::data::word;
 use declare::name::names::{classes, functions, methods};
@@ -204,46 +204,6 @@ impl FnCx<'_, '_> {
         let mut body = vec![StmtKind::Set(local, found)];
         let inner = vec![StmtKind::If(test, hit, Vec::new())];
         body.extend(wrapped_until(step.around, inner, Some(done), span));
-        Ok(self.blocked(body, read, span))
-    }
-
-    fn needs_start(&self, of: &Type) -> bool {
-        self.scope.in_program() && *of == Type::Float
-    }
-
-    fn no_start(&mut self, of: &Type, call: &ast::Call, span: Span) -> Checked<ExprId> {
-        let text =
-            format!("a {of} sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items");
-        let edits = self.given_last(call, span, "0.0");
-        let fix = Fix::unsafe_one("give the start: `0.0`", edits);
-        self.fail_with(Code::InvalidArgumentType, span, text, fix)
-    }
-
-    fn sum(&mut self, items: ast::ExprId, call: &ast::Call, span: Span) -> Checked<ExprId> {
-        let step = self.steps_over(items, span)?;
-        let item = step.only()?;
-        let item = self.counts(item);
-        let of = self.of(item);
-        self.must_add(&of, items, span)?;
-        let start = match call.args.get(1).copied().or(word(call, "start")) {
-            Some(start) => self.expr(start)?,
-            None if self.needs_start(&of) => return self.no_start(&of, call, span),
-            None => self.literal_int(0, span),
-        };
-        let start = self.widened(start, &of);
-        let start = match &of {
-            Type::Union(all) if all.iter().all(Type::is_number) => self.fitted(start, &of).ok_or(Failed)?,
-            _ => start,
-        };
-        let (total, read) = self.kept(start);
-        let more = self.combined(Binary::Add, read, item, span)?;
-        if self.of(more) != self.of(start) {
-            let text =
-                format!("`sum` starts with {}, but adding {of} gives {}", self.of(start), self.of(more));
-            return self.fail(Code::InvalidArgumentType, span, text);
-        }
-        let mut body = vec![StmtKind::Set(total, start)];
-        body.extend(wrapped(step.around, vec![StmtKind::Set(total, more)], span));
         Ok(self.blocked(body, read, span))
     }
 

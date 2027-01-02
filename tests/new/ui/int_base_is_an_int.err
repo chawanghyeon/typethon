@@ -1,0 +1,13 @@
+error[invalid-argument-type]: the base of `int` is an int, not str
+ --> int_base_is_an_int.py:3:11
+  |
+3 |     print(int("12", "8"))
+  |           ^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: `int` with a base takes a str or bytes, not int
+ --> int_base_is_an_int.py:4:11
+  |
+4 |     print(int(12, 8))
+  |           ^^^^^^^^^^
+
+2 errors

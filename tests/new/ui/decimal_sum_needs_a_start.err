@@ -1,0 +1,14 @@
+error[invalid-argument-type]: a Decimal sum needs a start, like `sum(xs, Decimal(0))`; CPython gives the int 0 for no items
+ --> decimal_sum_needs_a_start.py:5:12
+  |
+5 |     return sum(prices)
+  |            ^^^^^^^^^^^
+  = help: give the start: `Decimal(0)` (unsafe fix)
+
+error[unsupported-operator]: unsupported operand types Decimal and float
+ --> decimal_sum_needs_a_start.py:9:12
+  |
+9 |     return price * 0.5
+  |            ^^^^^^^^^^^
+
+2 errors

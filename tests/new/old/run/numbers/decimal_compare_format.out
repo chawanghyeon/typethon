@@ -1,0 +1,14 @@
+True False True False False
+True True True True True
+True False True True
+[Decimal('-1'), Decimal('2.25'), Decimal('3.5'), Decimal('10')] -1 10 14.75
+[Decimal('10'), Decimal('3.5'), Decimal('2.25'), Decimal('-1')]
+1 1
+1234567.891 1234567.89 1,234,567.89     1,234,567.9 1.234567891e+6 1.235e+6 +1234568 123456789.1%
+0 2 2 -0.00
+00012 12.5    |   12.5   | 1000
+Decimal('1234567.891') NaN -Infinity
+one two and a half True
+2
+5.2
+(Decimal('1.5'), 2) [Decimal('0.10')] {'k': Decimal('3')}

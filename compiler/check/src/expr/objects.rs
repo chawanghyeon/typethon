@@ -196,6 +196,9 @@ impl FnCx<'_, '_> {
         if let Some(made) = self.alike(op, left, right, span)? {
             return Ok(made);
         }
+        if let Some(made) = self.compared_by_either(op, left, right, span)? {
+            return Ok(made);
+        }
         let Some(sides) = self.sides_alike(op, left, right) else {
             return self.incomparable(op, (left, right), span);
         };
@@ -208,6 +211,36 @@ impl FnCx<'_, '_> {
             Some(made) => Ok(made),
             None => self.incomparable(op, (left, right), span),
         }
+    }
+
+    fn compared_by_either(
+        &mut self,
+        op: Compare,
+        left: ExprId,
+        right: ExprId,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        if self.of(left) == self.of(right) {
+            return Ok(None);
+        }
+        let (name, turned) =
+            if matches!(op, Compare::Eq | Compare::NotEq) { ("__eq__", "__eq__") } else { order(op) };
+        let made = match self.sent_wide(left, name, right, span)? {
+            Some(made) => Some(made),
+            None => self.sent_wide(right, turned, left, span)?,
+        };
+        Ok(made.map(|made| if op == Compare::NotEq { self.not(made, span) } else { made }))
+    }
+
+    fn sent_wide(&mut self, own: ExprId, name: &str, other: ExprId, span: Span) -> Checked<Option<ExprId>> {
+        let Some(func) = self.method_of(own, name) else { return Ok(None) };
+        let params = self.world.func(func).params.as_ref();
+        let of = self.of(other);
+        let takes = params.and_then(|params| params.get(1)).is_some_and(|param| {
+            matches!(param.kind, Type::Union(_))
+                && of.members().iter().all(|one| param.kind.members().contains(one))
+        });
+        if takes { self.sent_one(own, name, other, span) } else { Ok(None) }
     }
 
     fn sides_alike(&mut self, op: Compare, left: ExprId, right: ExprId) -> Option<(ExprId, ExprId)> {

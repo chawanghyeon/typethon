@@ -168,7 +168,13 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn divided(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {
+        if let Some(made) = self.sent_one(left, "__divmod__", right, span)? {
+            return Ok(made);
+        }
         let (starts, [left, right]) = self.both_lent(left, right);
+        if let Some(made) = self.sent_one(right, "__rdivmod__", left, span)? {
+            return Ok(self.blocked(starts, made, span));
+        }
         let whole = self.combined(Binary::FloorDiv, left, right, span)?;
         let rest = self.combined(Binary::Mod, left, right, span)?;
         let of = Type::Tuple([self.of(whole), self.of(rest)].into());

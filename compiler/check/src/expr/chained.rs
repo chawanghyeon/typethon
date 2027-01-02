@@ -97,7 +97,9 @@ impl FnCx<'_, '_> {
             "anext" => "__anext__",
             _ => return Ok(None),
         };
-        match self.method_of(value, asked) {
+        let counted = self.method_of(value, &format!("{name}__0"));
+        let counted = counted.filter(|func| !self.world.func(*func).scope.in_program());
+        match counted.or_else(|| self.method_of(value, asked)) {
             Some(func) => self.send(func, value, Vec::new(), span).map(Some),
             None => Ok(None),
         }

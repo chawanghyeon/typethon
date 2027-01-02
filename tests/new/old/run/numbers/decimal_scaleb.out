@@ -1,0 +1,11 @@
+123.45 123.45 12345 1.2345 1.2345E+9 1.2345E-28 1.2345E+999992 1.2345E-999988 overflow invalid invalid
+-0 -0 -0E+2 -0.00 -0E+7 -0E-30 -0E+999990 -0E-999990 -0E+999999 invalid invalid
+0.00 0.00 0 0.0000 0E+5 0E-32 0E+999988 0E-999992 0E+999999 invalid invalid
+1E+5 1E+5 1E+7 1E+3 1E+12 1E-25 1E+999995 1E-999985 overflow invalid invalid
+Infinity Infinity Infinity Infinity Infinity Infinity Infinity Infinity Infinity invalid invalid
+-Infinity -Infinity -Infinity -Infinity -Infinity -Infinity -Infinity -Infinity -Infinity invalid invalid
+NaN12 NaN12 NaN12 NaN12 NaN12 NaN12 NaN12 NaN12 NaN12 NaN12 NaN12
+sNaN invalid invalid invalid invalid invalid invalid invalid invalid invalid invalid
+999999999999999999999999999999 1.000000000000000000000000000E+30 1.000000000000000000000000000E+32 1.000000000000000000000000000E+28 1.000000000000000000000000000E+37 1.000000000000000000000000000 overflow 1.000000000000000000000000000E-999960 overflow invalid invalid
+19.99 7.5E+7
+1.23E+3

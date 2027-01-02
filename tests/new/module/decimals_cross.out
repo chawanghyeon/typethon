@@ -1,0 +1,13 @@
+Decimal('13.750')
+Decimal('5E+2')
+Decimal('NaN')
+Decimal('-Infinity')
+Decimal('1.358024679135802467913580247E+29')
+Decimal('3.30')
+'decimal'
+'other'
+'other'
+(Decimal('-5.0'), {'half': Decimal('2.5')})
+DivisionByZero [<class 'decimal.DivisionByZero'>] True
+caught True
+Line(name='a', price=Decimal('0.10')) 0.10

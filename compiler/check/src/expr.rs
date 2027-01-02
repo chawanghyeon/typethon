@@ -37,6 +37,7 @@ pub(crate) mod shown;
 pub(crate) mod sides;
 pub(crate) mod spread_copies;
 pub(crate) mod spreads;
+pub(crate) mod sums;
 pub(crate) mod templates;
 pub(crate) mod texts;
 pub(crate) mod trimmed;

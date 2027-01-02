@@ -177,6 +177,7 @@ run/classes/protocols.py
 run/classes/receiver_names_its_class.py
 run/classes/record_replace_of_call.py
 run/classes/recursive_optional.py
+run/classes/replace_keeps_values_that_never_change.py
 run/classes/replace_method.py
 run/classes/replace_of_an_item.py
 run/classes/replace_of_call.py
@@ -360,6 +361,7 @@ run/collections/reversed_any.py
 run/collections/reversed_consumers.py
 run/collections/reversed_dicts.py
 run/collections/reversed_pairs_of_any.py
+run/collections/rows_that_are_keys_or_values.py
 run/collections/sequence_compare.py
 run/collections/set_building.py
 run/collections/set_filled_by_update.py
@@ -538,6 +540,7 @@ run/datetimes/timedelta_int_beside_float.py
 run/datetimes/timedelta_sums.py
 run/datetimes/times_of_uneven_zones.py
 run/datetimes/timestamp_range.py
+run/datetimes/truth_of_zero.py
 run/datetimes/tzinfo_of_two_kinds.py
 run/datetimes/tzinfo_or_another.py
 run/datetimes/tzinfo_reads.py
@@ -838,6 +841,7 @@ run/functions/yield_from_added_to_module_value.py
 run/functions/yield_from_closed.py
 run/models/any_or_another.py
 run/models/any_rows_unpacked_in_a_loop.py
+run/models/decimal_without_an_argument.py
 run/models/json_dumps_unions.py
 run/models/json_layout_picked.py
 run/models/json_separators.py
@@ -851,6 +855,7 @@ run/modules/classes_after_empty_ranges.py
 run/modules/closed_file_queries.py
 run/modules/copy_keeps_times.py
 run/modules/copyfileobj_length.py
+run/modules/create_decimal_is_strict.py
 run/modules/csv_field_limit.py
 run/modules/csv_files.py
 run/modules/csv_line_num.py
@@ -887,6 +892,7 @@ run/modules/library_chainmap_child.py
 run/modules/library_chainmap_setdefault.py
 run/modules/library_copy.py
 run/modules/library_counter.py
+run/modules/library_decimal_context.py
 run/modules/library_deque_remove_compares_once.py
 run/modules/library_deque_ring.py
 run/modules/library_functools_operator.py
@@ -981,6 +987,17 @@ run/numbers/bit_ops.py
 run/numbers/bool_builtin.py
 run/numbers/bytes_to_number.py
 run/numbers/chained_compare.py
+run/numbers/decimal_arithmetic.py
+run/numbers/decimal_compare_format.py
+run/numbers/decimal_errors.py
+run/numbers/decimal_exponents_at_the_ends.py
+run/numbers/decimal_format_specials.py
+run/numbers/decimal_large_powers.py
+run/numbers/decimal_nan_payload.py
+run/numbers/decimal_ownership.py
+run/numbers/decimal_round_of_infinity.py
+run/numbers/decimal_rounding.py
+run/numbers/decimal_scaleb.py
 run/numbers/division_rounding.py
 run/numbers/enumerate_start_near_limit.py
 run/numbers/float_fixed_sweep.py

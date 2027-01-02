@@ -1,0 +1,15 @@
+import decimal
+from decimal import Decimal
+import decimals_cross
+def t(f, *a):
+    try: print(repr(f(*a)))
+    except Exception as e: print(type(e).__name__, e, isinstance(e, ZeroDivisionError))
+t(decimals_cross.taxed, Decimal("12.50")); t(decimals_cross.taxed, Decimal("1E+3"), Decimal("-0.5"))
+t(decimals_cross.taxed, Decimal("NaN")); t(decimals_cross.taxed, Decimal("-Infinity"))
+t(decimals_cross.taxed, Decimal("123456789012345678901234567890.5"))
+t(decimals_cross.total, [decimals_cross.Line("a", Decimal("1.1")), decimals_cross.Line("b", Decimal("2.20"))])
+t(decimals_cross.kind, Decimal(1)); t(decimals_cross.kind, 1); t(decimals_cross.kind, None)
+t(decimals_cross.parts, Decimal("5.0")); t(decimals_cross.over, Decimal(1))
+try: decimals_cross.over(Decimal(1))
+except decimal.DivisionByZero as e: print("caught", type(e) is decimal.DivisionByZero)
+line = decimals_cross.Line("a", Decimal("0.10")); print(line, line.price)

@@ -1,0 +1,6 @@
+2.5 2
+-0.5 0
+Infinity OverflowError cannot convert Infinity to integer
+-Infinity OverflowError cannot convert Infinity to integer
+NaN ValueError cannot convert NaN to integer
+-NaN12 ValueError cannot convert NaN to integer

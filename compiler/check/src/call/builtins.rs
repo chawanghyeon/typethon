@@ -119,10 +119,20 @@ impl FnCx<'_, '_> {
     }
 
     fn int_by_base(&mut self, text: ExprId, base: ExprId, span: Span) -> Checked<ExprId> {
-        match self.method_of(text, methods::WHOLE_NUMBER) {
-            Some(func) => self.send(func, text, vec![base], span),
-            None => self.library(functions::STR_TO_INT, vec![text, base], span),
+        let (base, of) = (self.plain(base)?, self.of(base));
+        let Some(base) = self.fitted(base, &Type::Int) else {
+            let told = format!("the base of `int` is an int, not {of}");
+            return self.fail(Code::InvalidArgumentType, span, told);
+        };
+        if let Some(func) = self.method_of(text, methods::WHOLE_NUMBER) {
+            return self.send(func, text, vec![base], span);
         }
+        let (text, of) = (self.plain(text)?, self.of(text));
+        let Some(text) = self.fitted(text, &Type::Str) else {
+            let told = format!("`int` with a base takes a str or bytes, not {of}");
+            return self.fail(Code::InvalidArgumentType, span, told);
+        };
+        self.library(functions::STR_TO_INT, vec![text, base], span)
     }
 
     pub(crate) fn miscounted<T>(&mut self, name: &str, count: usize, span: Span) -> Checked<T> {
@@ -290,6 +300,9 @@ impl FnCx<'_, '_> {
     fn rounded(&mut self, value: ExprId, digits: ExprId, span: Span) -> Checked<ExprId> {
         if self.tree[digits].of != Type::Int {
             return self.refused("round", digits, span);
+        }
+        if let Some(made) = self.sent_one(value, "__round__", digits, span)? {
+            return Ok(made);
         }
         self.by_type("round_to", &[value, digits], span)
     }
