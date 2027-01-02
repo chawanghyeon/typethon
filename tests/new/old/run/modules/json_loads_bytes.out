@@ -1,0 +1,7 @@
+{'a': [1, 2.5, 'é'], 'b': None} é
+{'x': 1, 'y': 2}
+[1] [True]
+{'a': [1, 2.5, 'é'], 'b': None}
+None
+Expecting value: line 1 column 4 (char 3)
+not utf-8

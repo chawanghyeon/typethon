@@ -147,6 +147,15 @@ class tuple[T]:
             at += by
         return tuple_of(made)
 
+    @inner
+    def equals_like[Q](self, other: tuple[Q, ...]) -> bool:
+        if self.size != other.size:
+            return False
+        for at in range(self.size):
+            if raw_at(self.items, at) != raw_at(other.items, at):
+                return False
+        return True
+
     def __eq__(self, other: tuple[T, ...]) -> bool:
         if self.size != other.size:
             return False

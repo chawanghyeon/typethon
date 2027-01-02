@@ -410,7 +410,9 @@ impl<'a> World<'a> {
     pub fn is_raw(&self, id: FuncId) -> bool {
         let func = self.func(id);
         let exprs = &self.units[func.scope.unit].module.exprs;
-        matches!(func.body, [ast::Stmt { kind: StmtKind::Expr(only), .. }]
+        let is_open = func.home.is_some_and(|home| self.is_protocol(home));
+        !is_open
+            && matches!(func.body, [ast::Stmt { kind: StmtKind::Expr(only), .. }]
             if !func.scope.in_program() && matches!(exprs[*only].kind, ExprKind::Ellipsis))
     }
 

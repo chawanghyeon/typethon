@@ -6,7 +6,8 @@ use crate::class::unset::{each_inside, part_of, stores};
 use crate::func::funcs::has;
 use crate::world::{PROGRAM, World};
 
-const KNOWN: [&str; 14] = [
+const KNOWN: [&str; 15] = [
+    "__fspath__",
     "__init__",
     "__setitem__",
     "__call__",
@@ -35,7 +36,6 @@ fn advice(name: &str) -> String {
         "missing" => "use `collections.defaultdict`, or test `key in d` before the read",
         "index" => "write `__int__`, and call `int(x)` where a number is needed",
         "await" => "write an `async def` method, and await its call",
-        "fspath" => "write a method that gives the path as a `str`, and pass its call",
         "new" => "set the fields in `__init__`, or write a `@classmethod` that builds the object",
         "class_getitem" => "derive the class from `Generic[T]`",
         "init_subclass" => "write a function, and call it once for each subclass",

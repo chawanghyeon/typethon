@@ -45,7 +45,7 @@ impl FnCx<'_, '_> {
             return Vec::new();
         };
         let decl = self.world.infos[large(class.0)].decl;
-        let name = self.world.class_decls[decl].decl.own_name();
+        let name = self.world.python_name(decl);
         let told =
             if is_name { self.text_literal(&name, span) } else { self.literal_int(i64::from(class.0), span) };
         vec![StmtKind::Return(Some(told))]
@@ -116,7 +116,7 @@ impl FnCx<'_, '_> {
         Ok(answered(differs, answer, span))
     }
 
-    fn part(&mut self, of: ExprId, at: usize, kind: &Type, span: Span) -> ExprId {
+    pub(super) fn part(&mut self, of: ExprId, at: usize, kind: &Type, span: Span) -> ExprId {
         self.add(ExprKind::Field(of, at), kind.clone(), span)
     }
 

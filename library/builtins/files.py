@@ -1,4 +1,4 @@
-from typing import Self
+from typing import Protocol, Self
 
 from typethon import inout, own
 
@@ -50,6 +50,17 @@ def stderr_write(data: str) -> None: ...
 def stdout_by_line(is_on: bool) -> None: ...
 
 
+class PathLike[T = str](Protocol):
+    def __fspath__(self) -> T: ...
+
+
+AnyPath = str | PathLike[str]
+
+
+def fspath(path: AnyPath) -> str:
+    return path if isinstance(path, str) else path.__fspath__()
+
+
 class UnsupportedOperation(OSError, ValueError):
     pass
 
@@ -74,7 +85,8 @@ def file_opened(file: str | int, how: str) -> int:
 
 
 class OpenFile:
-    def __init__(self, file: str | int, how: str, buffering: int, closes: bool) -> None:
+    def __init__(self, given: int | AnyPath, how: str, buffering: int, closes: bool) -> None:
+        file = given if isinstance(given, (int, str)) else given.__fspath__()
         self.file: int = file_opened(file, how)
         self.name: str = f"{file}"
         self.shown: str = f"{file!r}"
@@ -724,7 +736,7 @@ def line_end(text: str, start: int, newline: str) -> int:
 
 
 def open(
-    file: str | int,
+    file: int | AnyPath,
     mode: str = "r",
     buffering: int = -1,
     encoding: str | None = None,
@@ -762,7 +774,7 @@ def input(prompt: str = "", /) -> str:
     return line.removesuffix("\n")
 
 
-def open_bytes(file: str | int, mode: str, buffering: int = -1, closefd: bool = True) -> BinaryIO:
+def open__bytes(file: int | AnyPath, mode: str, buffering: int = -1, closefd: bool = True) -> BinaryIO:
     if buffering == 1:
         return BinaryIO(OpenFile(file, mode, -1, closefd), mode)
     return BinaryIO(OpenFile(file, mode, buffering, closefd), mode)

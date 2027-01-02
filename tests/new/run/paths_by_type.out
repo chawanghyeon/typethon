@@ -1,0 +1,5 @@
+PosixPath
+b path b x q a/b none
+True a PurePosixPath('b')
+(PosixPath('a'),)
+       a/b| a/b A/B

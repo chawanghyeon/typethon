@@ -55,6 +55,10 @@ pub struct Resolved<'a> {
 }
 
 impl Resolved<'_> {
+    pub fn aliases(&self) -> impl Iterator<Item = &Name> {
+        self.named.iter().filter(|(_, bound)| matches!(bound, Bound::Alias(_))).map(|(name, _)| name)
+    }
+
     pub fn bound(&self, name: &str) -> Option<&Bound> {
         self.named.get(name)
     }

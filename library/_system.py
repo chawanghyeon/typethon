@@ -35,21 +35,22 @@ def folder_list(path: str, wrong: Raw[int]) -> str: ...
 def folder_here(wrong: Raw[int]) -> str: ...
 
 
-def checked(path: str, name: str) -> str:
-    if "\0" in path:
+def checked(path: AnyPath, name: str) -> str:
+    text = fspath(path)
+    if "\0" in text:
         raise ValueError(f"{name}: embedded null character in path")
-    return path
+    return text
 
 
-def done(found: int, path: str | None = None) -> int:
+def done(found: int, path: AnyPath | None = None) -> int:
     if found < 0:
-        raise os_error(-found, os_error_text(-found), path)
+        raise os_error(-found, os_error_text(-found), None if path is None else fspath(path))
     return found
 
 
-def done_to(found: int, path: str, other: str) -> None:
+def done_to(found: int, path: AnyPath, other: AnyPath) -> None:
     if found < 0:
-        raise os_error_of_two(-found, path, other)
+        raise os_error_of_two(-found, fspath(path), fspath(other))
 
 
 def small(number: int) -> int:
@@ -70,14 +71,15 @@ def stat_parts(path: str, follow: bool) -> list[int]:
     return parts if found >= 0 else [found]
 
 
-def is_kind(path: str, kind: int, follow: bool) -> bool:
-    if "\0" in path:
+def is_kind(path: AnyPath, kind: int, follow: bool) -> bool:
+    text = fspath(path)
+    if "\0" in text:
         return False
-    parts = stat_parts(path, follow)
+    parts = stat_parts(text, follow)
     return len(parts) > 1 and (kind == 0 or parts[0] & 0o170000 == kind)
 
 
-def target(path: str) -> str:
+def target(path: AnyPath) -> str:
     wrong: Raw[int] = raw_new(1)
     found = path_target(checked(path, "readlink"), wrong)
     code = raw_at(wrong, 0)
@@ -95,7 +97,7 @@ def here() -> str:
     return found
 
 
-def list_folder(path: str, name: str) -> list[str]:
+def list_folder(path: AnyPath, name: str) -> list[str]:
     wrong: Raw[int] = raw_new(1)
     found = folder_list(checked(path, name), wrong)
     code = raw_at(wrong, 0)

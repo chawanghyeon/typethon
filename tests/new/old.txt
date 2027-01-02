@@ -15,6 +15,7 @@ run/classes/class_field_default_names_field.py
 run/classes/class_in_function.py
 run/classes/class_shown.py
 run/classes/class_tuple_constants.py
+run/classes/class_values_unmarked.py
 run/classes/classes.py
 run/classes/classmethod_parameter_bound_again.py
 run/classes/classmethod_subclasses.py
@@ -555,6 +556,7 @@ run/exceptions/generators.py
 run/exceptions/handler_name_assigned.py
 run/exceptions/index_missing.py
 run/exceptions/iterator_closed_before_handler.py
+run/exceptions/key_error_of_path.py
 run/exceptions/last_failure_as_cause.py
 run/exceptions/long_cause_chain.py
 run/exceptions/message_chosen_in_init.py
@@ -788,6 +790,7 @@ run/functions/timeout_kept_in_a_name.py
 run/functions/tuple_into_outer_variables.py
 run/functions/typed_key_removed_in_async_generator.py
 run/functions/typed_keys_exchanged_across_yield.py
+run/functions/variadic_union_with_path.py
 run/functions/views_as_iterables.py
 run/functions/walrus_in_generator_value.py
 run/functions/yield_from_added_to_module_value.py
@@ -810,6 +813,7 @@ run/modules/imported_members.py
 run/modules/itertools_checked_at_the_call.py
 run/modules/json_byte_order_mark.py
 run/modules/json_decoder.py
+run/modules/json_loads_bytes.py
 run/modules/json_long_floats.py
 run/modules/json_names_imported.py
 run/modules/json_of_unions.py
@@ -829,6 +833,7 @@ run/modules/library_lru_cache.py
 run/modules/library_partial_variables.py
 run/modules/library_product_of_call.py
 run/modules/library_product_repeat_once.py
+run/modules/library_renamed_imports.py
 run/modules/library_statistics_string_textwrap.py
 run/modules/library_string_template.py
 run/modules/library_string_template_names.py
@@ -840,7 +845,9 @@ run/modules/os_environ.py
 run/modules/os_environ_constants.py
 run/modules/os_files.py
 run/modules/os_path.py
+run/modules/os_pathlike.py
 run/modules/path_shown.py
+run/modules/pathlib_names.py
 run/modules/print_texts_between_writes.py
 run/modules/python_header.py
 run/modules/quoted_annotations.py
@@ -904,6 +911,7 @@ run/optionals/assert_narrows.py
 run/optionals/bool_identity.py
 run/optionals/borrowed_choice.py
 run/optionals/branch_reads_below_a_tested_name.py
+run/optionals/branches_that_hold_none.py
 run/optionals/default_assigned.py
 run/optionals/displays_before_or.py
 run/optionals/exchanged_names_keep_what_is_known.py
@@ -921,6 +929,7 @@ run/optionals/in_works_out_the_container.py
 run/optionals/inout_union_after_none_test.py
 run/optionals/is_true_false.py
 run/optionals/isinstance_of_optional.py
+run/optionals/isinstance_union_items.py
 run/optionals/item_truth.py
 run/optionals/known_after_for_else.py
 run/optionals/known_none.py
@@ -932,6 +941,7 @@ run/optionals/member_taken_out_after_a_test.py
 run/optionals/mixed_branches_shown.py
 run/optionals/named_expression_wrapped.py
 run/optionals/narrow_bool_ops.py
+run/optionals/narrowed_after_try.py
 run/optionals/narrowed_by_unpacking.py
 run/optionals/narrowed_field_augmented.py
 run/optionals/nested_target_tested.py
@@ -969,6 +979,7 @@ run/optionals/tuples_with_none.py
 run/optionals/type_in_kinds.py
 run/optionals/type_is_member.py
 run/optionals/union_after_a_default_for_none.py
+run/optionals/union_containers_equal_across_types.py
 run/optionals/union_from_variable.py
 run/optionals/union_member_passed.py
 run/optionals/union_members_equal_across_types.py
@@ -1124,6 +1135,7 @@ run/strings/bytes_owned.py
 run/strings/capwords.py
 run/strings/encode_with_surrogate_handlers.py
 run/strings/files_binary.py
+run/strings/files_errors.py
 run/strings/files_lone_returns.py
 run/strings/files_negative_sizes.py
 run/strings/files_positions.py
@@ -1142,6 +1154,7 @@ run/strings/int_digit_limit.py
 run/strings/int_long_invalid.py
 run/strings/join_generator.py
 run/strings/none_arguments_in_order.py
+run/strings/path_joined_with_a_choice.py
 run/strings/percent_character.py
 run/strings/percent_keys_and_no_fields.py
 run/strings/percent_mapping.py

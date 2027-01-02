@@ -149,7 +149,8 @@ impl FnCx<'_, '_> {
             return Ok(done);
         }
         if let Some(class) = kind.class()
-            && let Some(at) = self.counted_method(class, name, call)
+            && let Some(at) =
+                self.method_of_bytes(class, name, call)?.or_else(|| self.counted_method(class, name, call))
         {
             let (func, made_args) = self.method_for(class, at, call, span)?;
             let exprs = &self.world.units[self.world.func(func).scope.unit].module.exprs;

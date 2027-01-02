@@ -59,71 +59,75 @@ devnull = "/dev/null"
 def home_of(name: str) -> str: ...
 
 
-def exists(path: str) -> bool:
+def exists(path: AnyPath) -> bool:
     return is_kind(path, 0, True)
 
 
-def lexists(path: str) -> bool:
+def lexists(path: AnyPath) -> bool:
     return is_kind(path, 0, False)
 
 
-def isfile(path: str) -> bool:
+def isfile(path: AnyPath) -> bool:
     return is_kind(path, FILE, True)
 
 
-def isdir(s: str) -> bool:
+def isdir(s: AnyPath) -> bool:
     return is_kind(s, FOLDER, True)
 
 
-def islink(path: str) -> bool:
+def islink(path: AnyPath) -> bool:
     return is_kind(path, LINK, False)
 
 
-def ismount(path: str) -> bool:
-    known = stat_parts(path, False)
+def ismount(path: AnyPath) -> bool:
+    text = fspath(path)
+    known = stat_parts(text, False)
     if len(known) == 1 or known[0] & 0o170000 == LINK:
         return False
-    above = stat_parts(f"{path}/..", False)
+    above = stat_parts(f"{text}/..", False)
     return len(above) > 1 and (known[2] != above[2] or known[1] == above[1])
 
 
-def part_of(path: str, at: int) -> int:
+def part_of(path: AnyPath, at: int) -> int:
     parts = stat_parts(checked(path, "stat"), True)
     done(parts[0], path)
     return parts[at]
 
 
-def getsize(filename: str) -> int:
+def getsize(filename: AnyPath) -> int:
     return part_of(filename, 6)
 
 
-def getatime(filename: str) -> float:
+def getatime(filename: AnyPath) -> float:
     return part_of(filename, 7) + 1e-9 * part_of(filename, 8)
 
 
-def getmtime(filename: str) -> float:
+def getmtime(filename: AnyPath) -> float:
     return part_of(filename, 9) + 1e-9 * part_of(filename, 10)
 
 
-def getctime(filename: str) -> float:
+def getctime(filename: AnyPath) -> float:
     return part_of(filename, 11) + 1e-9 * part_of(filename, 12)
 
 
-def samefile(f1: str, f2: str) -> bool:
+def samefile(f1: AnyPath, f2: AnyPath) -> bool:
     return part_of(f1, 1) == part_of(f2, 1) and part_of(f1, 2) == part_of(f2, 2)
 
 
-def isabs(s: str) -> bool:
-    return s.startswith("/")
+def isabs(s: AnyPath) -> bool:
+    text = fspath(s)
+    return text.startswith("/")
 
 
-def normcase(s: str) -> str:
-    return s
+def normcase(s: AnyPath) -> str:
+    text = fspath(s)
+    return text
 
 
-def join(a: str, *p: str) -> str:
-    path = a
-    for part in p:
+def join(a: AnyPath, *p: AnyPath) -> str:
+    path = fspath(a)
+    for one in p:
+        part = fspath(one)
         if part.startswith("/"):
             path = part
         elif not path or path.endswith("/"):
@@ -133,41 +137,46 @@ def join(a: str, *p: str) -> str:
     return path
 
 
-def split(p: str) -> tuple[str, str]:
-    at = p.rfind("/") + 1
-    head = p[:at]
+def split(p: AnyPath) -> tuple[str, str]:
+    text = fspath(p)
+    at = text.rfind("/") + 1
+    head = text[:at]
     bare = head.rstrip("/")
-    return bare if bare else head, p[at:]
+    return bare if bare else head, text[at:]
 
 
-def basename(p: str) -> str:
-    return p[p.rfind("/") + 1 :]
+def basename(p: AnyPath) -> str:
+    text = fspath(p)
+    return text[text.rfind("/") + 1 :]
 
 
-def dirname(p: str) -> str:
+def dirname(p: AnyPath) -> str:
     return split(p)[0]
 
 
-def splitdrive(p: str) -> tuple[str, str]:
-    return "", p
+def splitdrive(p: AnyPath) -> tuple[str, str]:
+    text = fspath(p)
+    return "", text
 
 
-def splitext(p: str) -> tuple[str, str]:
-    start = p.rfind("/") + 1
-    dot = p.rfind(".")
-    if dot < start or not p[start:dot].strip("."):
-        return p, ""
-    return p[:dot], p[dot:]
+def splitext(p: AnyPath) -> tuple[str, str]:
+    text = fspath(p)
+    start = text.rfind("/") + 1
+    dot = text.rfind(".")
+    if dot < start or not text[start:dot].strip("."):
+        return text, ""
+    return text[:dot], text[dot:]
 
 
-def normpath(path: str) -> str:
-    if not path:
+def normpath(path: AnyPath) -> str:
+    text = fspath(path)
+    if not text:
         return "."
     lead = ""
-    if path.startswith("/"):
-        lead = "//" if path.startswith("//") and not path.startswith("///") else "/"
+    if text.startswith("/"):
+        lead = "//" if text.startswith("//") and not text.startswith("///") else "/"
     kept: list[str] = []
-    for part in path.split("/"):
+    for part in text.split("/"):
         if part in ("", "."):
             continue
         if part != ".." or (not lead and not kept) or (kept and kept[-1] == ".."):
@@ -178,12 +187,13 @@ def normpath(path: str) -> str:
     return whole if whole else "."
 
 
-def abspath(path: str) -> str:
-    return normpath(path if path.startswith("/") else f"{here()}/{path}")
+def abspath(path: AnyPath) -> str:
+    text = fspath(path)
+    return normpath(text if text.startswith("/") else f"{here()}/{text}")
 
 
-def relpath(path: str, start: str = curdir) -> str:
-    if not path:
+def relpath(path: AnyPath, start: AnyPath = curdir) -> str:
+    if not fspath(path):
         raise ValueError("no path specified")
     base = [part for part in abspath(start).split("/") if part]
     parts = [part for part in abspath(path).split("/") if part]
@@ -220,15 +230,16 @@ def commonprefix(m: Sequence[str]) -> str:
     return low[:same]
 
 
-def expanduser(path: str) -> str:
-    if not path.startswith("~"):
-        return path
-    stop = path.find("/")
-    stop = len(path) if stop < 0 else stop
-    home = environ.get("HOME", "") if stop == 1 and "HOME" in environ else home_of(path[1:stop])
+def expanduser(path: AnyPath) -> str:
+    text = fspath(path)
+    if not text.startswith("~"):
+        return text
+    stop = text.find("/")
+    stop = len(text) if stop < 0 else stop
+    home = environ.get("HOME", "") if stop == 1 and "HOME" in environ else home_of(text[1:stop])
     if not home:
-        return path
-    return (home.rstrip("/") + path[stop:]) or "/"
+        return text
+    return (home.rstrip("/") + text[stop:]) or "/"
 
 
 def variable_end(path: str, at: int) -> int:
@@ -240,19 +251,20 @@ def variable_end(path: str, at: int) -> int:
     return end if end > at else 0
 
 
-def expandvars(path: str) -> str:
+def expandvars(path: AnyPath) -> str:
+    text = fspath(path)
     parts: list[str] = []
     at = 0
-    while at < len(path):
-        end = variable_end(path, at + 1) if path[at] == "$" else 0
+    while at < len(text):
+        end = variable_end(text, at + 1) if text[at] == "$" else 0
         if end == 0:
-            stop = path.find("$", at + 1)
-            stop = len(path) if stop < 0 else stop
-            parts.append(path[at:stop])
+            stop = text.find("$", at + 1)
+            stop = len(text) if stop < 0 else stop
+            parts.append(text[at:stop])
             at = stop
             continue
-        name = path[at + 1 : end].strip("{}")
-        parts.append(environ[name] if name in environ else path[at:end])
+        name = text[at + 1 : end].strip("{}")
+        parts.append(environ[name] if name in environ else text[at:end])
         at = end
     return "".join(parts)
 
@@ -284,6 +296,7 @@ def walked(base: str, rest: str, links: inout[dict[str, str]], strict: bool) -> 
     return at
 
 
-def realpath(filename: str, *, strict: bool = False) -> str:
+def realpath(filename: AnyPath, *, strict: bool = False) -> str:
     links: dict[str, str] = {}
-    return walked("/" if filename.startswith("/") else here(), checked(filename, "lstat"), links, strict)
+    text = checked(filename, "lstat")
+    return walked("/" if text.startswith("/") else here(), text, links, strict)

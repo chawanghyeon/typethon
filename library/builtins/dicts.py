@@ -104,6 +104,31 @@ class dict[K, V]:
             slot = (slot + 1) & (self.slots - 1)
 
     @inner
+    def find_like[Q](self, key: Q, hash: int) -> int:
+        if self.size == 0:
+            return -1
+        slot = spread(hash) & (self.slots - 1)
+        while True:
+            at = raw_half(self.index, slot)
+            if at == -1:
+                return -1
+            if at >= 0 and raw_at(self.hashes, at) == hash and raw_at(self.keys_at, at) == key:
+                return at
+            slot = (slot + 1) & (self.slots - 1)
+
+    @inner
+    def equals_like[Q, W](self, other: dict[Q, W]) -> bool:
+        if self.size != other.size:
+            return False
+        for at in range(other.used):
+            if raw_at(other.hashes, at) != -1:
+                key = raw_at(other.keys_at, at)
+                also = self.find_like(key, raw_hash(key))
+                if also < 0 or raw_at(self.values_at, also) != raw_at(other.values_at, at):
+                    return False
+        return True
+
+    @inner
     def rebuild(self: inout[Self]) -> None:
         slots = 8
         while slots * 2 < (self.size + 1) * 4:

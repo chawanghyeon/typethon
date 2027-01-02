@@ -148,11 +148,12 @@ impl Reader<'_> {
     fn vars(&mut self, params: Option<&py::TypeParams>) -> Vec<TypeVar> {
         let mut found = Vec::new();
         for param in params.iter().flat_map(|p| p.type_params.iter()) {
-            let bound = match param {
-                py::TypeParam::TypeVar(var) => var.bound.as_ref().map(|b| self.expr(b)),
-                _ => None,
+            let (bound, default) = match param {
+                py::TypeParam::TypeVar(var) => (var.bound.as_ref(), var.default.as_ref()),
+                _ => (None, None),
             };
-            found.push(TypeVar { name: self.name(param.name().as_str()), bound });
+            let [bound, default] = [bound, default].map(|one| one.map(|one| self.expr(one)));
+            found.push(TypeVar { name: self.name(param.name().as_str()), bound, default });
         }
         found
     }

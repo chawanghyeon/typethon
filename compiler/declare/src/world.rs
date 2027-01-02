@@ -174,7 +174,8 @@ impl<'a> World<'a> {
         let unit = self.units.len() - 1;
         let found = &self.units[unit].found;
         let functions = found.functions.iter().map(|(decl, _)| &decl.name);
-        for name in functions.chain(found.classes.iter().map(|(decl, _)| &decl.name)) {
+        let classes = found.classes.iter().map(|(decl, _)| &decl.name);
+        for name in functions.chain(classes).chain(found.aliases()) {
             if let Some(bound) = found.bound(name) {
                 self.library.insert(name.clone(), (unit, bound.clone()));
             }

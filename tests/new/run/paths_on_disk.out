@@ -1,0 +1,12 @@
+2 b'\x00\x01' x = 1
+y = 2
+
+['a', 'three.txt'] [PosixPath('/tmp/typethon_paths_on_disk/three.txt')] [PosixPath('/tmp/typethon_paths_on_disk/a/b/two.py'), PosixPath('/tmp/typethon_paths_on_disk/a/one.py')]
+b'\x00'
+['a', 'a/b', 'a/b/two.py', 'a/one.py', 'three.txt']
+None /tmp/typethon_paths_on_disk/a/one.py
+/tmp/typethon_paths_on_disk/four.txt True True True 2
+True four.txt four.txt True
+[Errno 2] No such file or directory: '/tmp/typethon_paths_on_disk/link'
+False True True True
+True 0

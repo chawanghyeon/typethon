@@ -257,8 +257,19 @@ pub fn boxed(own: &Type) -> Type {
     }
 }
 
+fn with_defaults(world: &mut World, decl: usize, mut args: Vec<Type>) -> Checked<Vec<Type>> {
+    let class = &world.class_decls[decl];
+    let scope = Scope { unit: class.unit, vars: Vec::new(), own: None };
+    let left: Option<Vec<ExprId>> = class.decl.vars.iter().skip(args.len()).map(|var| var.default).collect();
+    for default in left.unwrap_or_default() {
+        args.push(annotated(world, &scope, default)?);
+    }
+    Ok(args)
+}
+
 fn class(world: &mut World, unit: usize, (decl, args): (usize, Vec<Type>), span: Span) -> Checked<Type> {
     let wanted = world.class_vars(decl).len();
+    let args = with_defaults(world, decl, args)?;
     if args.len() == wanted {
         world.endless_class(decl, span)?;
         return Ok(world.class_type(decl, args));

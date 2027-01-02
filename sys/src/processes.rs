@@ -34,6 +34,7 @@ unsafe extern "C" {
     fn getlogin() -> *const c_char;
     fn getpwuid(user: u32) -> *const *const c_char;
     fn getpwnam(name: *const c_char) -> *const *const c_char;
+    fn getgrgid(group: u32) -> *const *const c_char;
     fn _exit(status: c_int) -> !;
     fn open(path: *const c_char, flags: c_int, ...) -> c_int;
     fn dup2(from: c_int, to: c_int) -> c_int;
@@ -134,6 +135,14 @@ unsafe extern "C" fn tt_process_abort(_state: &mut State) -> bool {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_process_login(state: &mut State) -> Str {
     shown(state, unsafe { getlogin() })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_owner_name(state: &mut State, number: i64, is_group: bool) -> Str {
+    let id = u32::try_from(number).unwrap_or(u32::MAX);
+    let entry = unsafe { if is_group { getgrgid(id) } else { getpwuid(id) } };
+    let name = if entry.is_null() { std::ptr::null() } else { unsafe { entry.read() } };
+    shown(state, name)
 }
 
 #[unsafe(no_mangle)]

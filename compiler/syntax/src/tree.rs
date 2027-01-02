@@ -193,6 +193,7 @@ impl Function {
 pub struct TypeVar {
     pub name: Name,
     pub bound: Option<ExprId>,
+    pub default: Option<ExprId>,
 }
 
 #[derive(Debug, Clone)]

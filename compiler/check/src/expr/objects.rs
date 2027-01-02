@@ -191,15 +191,11 @@ impl FnCx<'_, '_> {
             (left, right) = (self.as_bytes(left, right)?, self.as_bytes(right, left)?);
         }
         let (a, b) = (self.of(left), self.of(right));
-        if let (Type::Tuple(all), Type::Tuple(others)) = (&a, &b)
-            && matches!(op, Compare::Eq | Compare::NotEq)
-            && a != b
-            && all.len() == others.len()
-        {
-            return self.parts_equal(op, (left, all), (right, others), span);
-        }
         if let Some((op, left, right)) = self.evened(op, left, right, span) {
             return self.objects_compared(op, left, right, span);
+        }
+        if let Some(made) = self.alike(op, left, right, span)? {
+            return Ok(made);
         }
         let Some(sides) = self.sides_alike(op, left, right) else {
             return self.incomparable(op, (&a, &b), span);

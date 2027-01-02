@@ -103,7 +103,7 @@ impl FnCx<'_, '_> {
         }
         if self.exact_class(made).is_some() {
             let decl = self.world.infos[large(class.0)].decl;
-            let name = self.world.class_decls[decl].decl.own_name();
+            let name = self.world.python_name(decl);
             return Ok(self.text_literal(&name, span));
         }
         let func = self.world.derived(Derive::Name, &self.world.own_type(class));
@@ -113,9 +113,9 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn static_name(&self, of: &Type) -> String {
         let Some(class) = of.class() else { return plain_name(of) };
-        let decl = &self.world.class_decls[self.world.infos[large(class.0)].decl];
-        let name = decl.decl.own_name();
-        if decl.in_program() { format!("__main__.{name}") } else { name.to_string() }
+        let decl = self.world.infos[large(class.0)].decl;
+        let name = self.world.python_name(decl);
+        if self.world.class_decls[decl].in_program() { format!("__main__.{name}") } else { name.to_string() }
     }
 
     fn type_among(&mut self, first: ast::ExprId, second: ast::ExprId, span: Span) -> Checked<Option<ExprId>> {

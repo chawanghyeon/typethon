@@ -5,9 +5,11 @@ from typing import NamedTuple, NoReturn, Self
 
 from _environ import environ
 from _system import FILE, FOLDER, LINK, checked, done, done_to, fdopen, here, is_kind, list_folder, small, stat_parts, target
+from _walk import Walk
 from typethon import Raw, borrow, inout, own
 
 __all__ = [
+    "PathLike",
     "DirEntry",
     "EX_CONFIG",
     "EX_DATAERR",
@@ -153,8 +155,6 @@ EX_CONFIG = 78
 O_RDONLY = 0
 O_WRONLY = 1
 O_RDWR = 2
-
-Row = tuple[str, list[str], list[str]]
 
 if sys.platform == "darwin":
     O_NONBLOCK = 4
@@ -367,27 +367,23 @@ def getenv__2[D](key: str, default: own[D]) -> str | D:
     return environ.get(key, default)
 
 
-def fspath(path: str) -> str:
-    return path
-
-
 def getcwd() -> str:
     return here()
 
 
-def chdir(path: str) -> None:
+def chdir(path: AnyPath) -> None:
     done(folder_enter(checked(path, "chdir")), path)
 
 
-def listdir(path: str | None = None) -> list[str]:
+def listdir(path: AnyPath | None = None) -> list[str]:
     return [found[1:] for found in list_folder("." if path is None else path, "listdir")]
 
 
-def mkdir(path: str, mode: int = 0o777) -> None:
+def mkdir(path: AnyPath, mode: int = 0o777) -> None:
     done(folder_make(checked(path, "mkdir"), small(mode)), path)
 
 
-def makedirs(name: str, mode: int = 0o777, exist_ok: bool = False) -> None:
+def makedirs(name: AnyPath, mode: int = 0o777, exist_ok: bool = False) -> None:
     head, tail = path.split(name)
     if not tail:
         head, tail = path.split(head)
@@ -405,11 +401,11 @@ def makedirs(name: str, mode: int = 0o777, exist_ok: bool = False) -> None:
             raise
 
 
-def rmdir(path: str) -> None:
+def rmdir(path: AnyPath) -> None:
     done(folder_remove(checked(path, "rmdir")), path)
 
 
-def removedirs(name: str) -> None:
+def removedirs(name: AnyPath) -> None:
     rmdir(name)
     head, tail = path.split(name)
     if not tail:
@@ -422,51 +418,51 @@ def removedirs(name: str) -> None:
         head, tail = path.split(head)
 
 
-def remove(path: str) -> None:
+def remove(path: AnyPath) -> None:
     done(path_remove(checked(path, "remove")), path)
 
 
-def unlink(path: str) -> None:
+def unlink(path: AnyPath) -> None:
     done(path_remove(checked(path, "unlink")), path)
 
 
-def rename(src: str, dst: str) -> None:
+def rename(src: AnyPath, dst: AnyPath) -> None:
     done_to(path_rename(checked(src, "rename"), checked(dst, "rename")), src, dst)
 
 
-def replace(src: str, dst: str) -> None:
+def replace(src: AnyPath, dst: AnyPath) -> None:
     done_to(path_rename(checked(src, "replace"), checked(dst, "replace")), src, dst)
 
 
-def link(src: str, dst: str) -> None:
+def link(src: AnyPath, dst: AnyPath) -> None:
     done_to(path_link(checked(src, "link"), checked(dst, "link"), False), src, dst)
 
 
-def symlink(src: str, dst: str, target_is_directory: bool = False) -> None:
+def symlink(src: AnyPath, dst: AnyPath, target_is_directory: bool = False) -> None:
     done_to(path_link(checked(src, "symlink"), checked(dst, "symlink"), True), src, dst)
 
 
-def readlink(path: str) -> str:
+def readlink(path: AnyPath) -> str:
     return target(path)
 
 
-def chmod(path: str, mode: int) -> None:
+def chmod(path: AnyPath, mode: int) -> None:
     done(path_mode(checked(path, "chmod"), small(mode)), path)
 
 
-def chown(path: str, uid: int, gid: int) -> None:
+def chown(path: AnyPath, uid: int, gid: int) -> None:
     done(path_owner(checked(path, "chown"), uid, gid), path)
 
 
-def truncate(path: str, length: int) -> None:
+def truncate(path: AnyPath, length: int) -> None:
     done(path_cut(checked(path, "truncate"), length), path)
 
 
-def access(path: str, mode: int) -> bool:
+def access(path: AnyPath, mode: int) -> bool:
     return path_allows(checked(path, "access"), small(mode))
 
 
-def utime(path: str, times: tuple[float, float] | None = None, *, ns: tuple[int, int] | None = None) -> None:
+def utime(path: AnyPath, times: tuple[float, float] | None = None, *, ns: tuple[int, int] | None = None) -> None:
     if times is not None and ns is not None:
         raise ValueError("utime: you may specify either 'times' or 'ns' but not both")
     given = [0, 0, 0, 0]
@@ -488,7 +484,7 @@ def split_seconds(seconds: float) -> tuple[int, int]:
     return (whole + 1, rest - 1000000000) if rest >= 1000000000 else (whole, rest)
 
 
-def open(path: str, flags: int, mode: int = 0o777) -> int:
+def open(path: AnyPath, flags: int, mode: int = 0o777) -> int:
     return done(file_make(checked(path, "open"), small(flags), small(mode)), path)
 
 
@@ -605,13 +601,13 @@ class stat_result:
         self.st_blksize = parts[16]
 
 
-def stat(path: str, *, follow_symlinks: bool = True) -> stat_result:
+def stat(path: AnyPath, *, follow_symlinks: bool = True) -> stat_result:
     parts = stat_parts(checked(path, "stat"), follow_symlinks)
     done(parts[0], path)
     return stat_result(parts)
 
 
-def lstat(path: str) -> stat_result:
+def lstat(path: AnyPath) -> stat_result:
     parts = stat_parts(checked(path, "lstat"), False)
     done(parts[0], path)
     return stat_result(parts)
@@ -675,86 +671,21 @@ class ScandirIterator:
         self.__left.clear()
 
 
-def scandir(path: str | None = None) -> ScandirIterator:
-    home = "." if path is None else path
+def scandir(path: AnyPath | None = None) -> ScandirIterator:
+    home = "." if path is None else fspath(path)
     found = list_folder(home, "scandir")
     found.reverse()
     lead = home if home.endswith("/") or not home else f"{home}/"
     return ScandirIterator([DirEntry(one[1:], lead + one[1:], one[0]) for one in found])
 
 
-def go_below(left: inout[list[tuple[str, bool]]], base: str, folders: list[str], followlinks: bool) -> None:
-    for name in reversed(folders):
-        inner = path.join(base, name)
-        if followlinks or not path.islink(inner):
-            left.append((inner, False))
-
-
-class Walk:
-    def __init__(
-        self, top: str, topdown: bool, onerror: Callable[[OSError], None] | None, followlinks: bool
-    ) -> None:
-        self.left: list[tuple[str, bool]] = [(top, False)]
-        self.kept: list[Row] = []
-        self.row: Row = ("", [], [])
-        self.topdown: bool = topdown
-        self.onerror: Callable[[OSError], None] | None = onerror
-        self.followlinks: bool = followlinks
-
-    def read(self: inout[Self], base: str) -> bool:
-        folders: list[str] = []
-        others: list[str] = []
-        try:
-            found = list_folder(base, "scandir")
-        except OSError as e:
-            tell = self.onerror
-            if tell is not None:
-                tell(e)
-            return False
-        for one in found:
-            name = one[1:]
-            is_folder = one[0] == "d" or (one[0] in "l?" and path.isdir(path.join(base, name)))
-            (folders if is_folder else others).append(name)
-        self.row = (base, folders, others)
-        return True
-
-    def next_spot(self: inout[Self], at: int) -> int:
-        if self.topdown:
-            go_below(self.left, self.row[0], self.row[1], self.followlinks)
-        while self.left:
-            base, is_read = self.left.pop()
-            if is_read:
-                self.row = self.kept.pop()
-                return 0
-            if self.read(base):
-                if self.topdown:
-                    return 0
-                self.left.append((base, True))
-                go_below(self.left, base, self.row[1], self.followlinks)
-                row, self.row = self.row, ("", [], [])
-                self.kept.append(row)
-        return -1
-
-    def at_spot(self, at: int) -> borrow[Row]:
-        return self.row
-
-    def __iter__(self) -> Self:
-        return self
-
-    def __next__(self: inout[Self]) -> borrow[Row]:
-        if self.next_spot(0) < 0:
-            raise StopIteration
-        return self.row
-
-
 def walk(
-    top: str,
+    top: AnyPath,
     topdown: bool = True,
     onerror: Callable[[OSError], None] | None = None,
     followlinks: bool = False,
 ) -> Walk:
-    checked(top, "scandir")
-    return Walk(top, topdown, onerror, followlinks)
+    return Walk(checked(top, "scandir"), topdown, onerror, followlinks, False)
 
 
 def words_of(given: Sequence[str], subject: str) -> str:
@@ -784,12 +715,17 @@ def become(file: str, words: str, pairs: str, has_pairs: bool) -> NoReturn:
     raise os_error(-found, os_error_text(-found))
 
 
-def execv(path: str, argv: Sequence[str]) -> NoReturn:
-    become(path if "/" in path else f"./{path}", words_of(argv, "execv() arg 2"), "", False)
+def here_or(path: AnyPath) -> str:
+    text = fspath(path)
+    return text if "/" in text else f"./{text}"
 
 
-def execve(path: str, argv: Sequence[str], env: dict[str, str]) -> NoReturn:
-    become(path if "/" in path else f"./{path}", words_of(argv, "execve: argv"), pairs_of(env), True)
+def execv(path: AnyPath, argv: Sequence[str]) -> NoReturn:
+    become(here_or(path), words_of(argv, "execv() arg 2"), "", False)
+
+
+def execve(path: AnyPath, argv: Sequence[str], env: dict[str, str]) -> NoReturn:
+    become(here_or(path), words_of(argv, "execve: argv"), pairs_of(env), True)
 
 
 def execvp(file: str, args: Sequence[str]) -> NoReturn:

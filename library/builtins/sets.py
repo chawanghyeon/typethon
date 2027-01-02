@@ -118,6 +118,33 @@ class set[T]:
             first = next_slot(first, more) & mask
 
     @inner
+    def has_like[Q](self, item: Q, hash: int) -> bool:
+        mask = self.slots - 1
+        first = hash & mask
+        more = hash
+        while True:
+            at = first
+            last = first + 9 if first + 9 <= mask else first
+            while at <= last:
+                mark = raw_text_byte(self.marks, at)
+                if mark == EMPTY:
+                    return False
+                if mark == LIVE and self.hash_at(at) == hash and raw_at(self.items, at) == item:
+                    return True
+                at += 1
+            more = raw_unsigned_div(more, 32)
+            first = next_slot(first, more) & mask
+
+    @inner
+    def equals_like[Q](self, other: set[Q]) -> bool:
+        if self.size != other.size:
+            return False
+        for item in other:
+            if not self.has_like(item, raw_hash(item)):
+                return False
+        return True
+
+    @inner
     def empty_slot(self, hash: int) -> int:
         mask = self.slots - 1
         first = hash & mask

@@ -22,7 +22,10 @@ impl World<'_> {
     pub fn is_protocol(&self, decl: usize) -> bool {
         let class = &self.class_decls[decl];
         let exprs = &self.units[class.unit].module.exprs;
-        class.in_program() && has(exprs, &class.decl.bases, "Protocol")
+        class.decl.bases.iter().any(|base| match &exprs[*base].kind {
+            ExprKind::Subscript(head, _) => has(exprs, &[*head], "Protocol"),
+            _ => has(exprs, &[*base], "Protocol"),
+        })
     }
 
     pub fn overrider(&self, id: ClassId, name: &str) -> Option<ClassId> {
@@ -215,7 +218,8 @@ impl World<'_> {
     }
 
     fn has_members(&self, class: ClassId, protocol: ClassId) -> bool {
-        self.class_decls[self.infos[large(class.0)].decl].in_program()
+        let is_ours = |id: ClassId| self.class_decls[self.infos[large(id.0)].decl].in_program();
+        (is_ours(class) || !is_ours(protocol))
             && !(self.members(protocol).is_empty() && self.classes[protocol].fields.is_empty())
             && self.lacks(class, protocol).is_none()
     }

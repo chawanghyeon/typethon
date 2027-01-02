@@ -1,12 +1,12 @@
 use types::syntax::Compare;
-use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::diagnostics::{Code, Fix, Span, small};
 use types::{ClassId, ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::expr::derive::answered;
 use crate::{Checked, Failed};
 use declare::func::funcs::{Derive, EQUALS};
-use declare::name::names::functions;
+use declare::name::names::{functions, methods};
 
 impl FnCx<'_, '_> {
     pub(super) fn unequal(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {
@@ -36,6 +36,53 @@ impl FnCx<'_, '_> {
         }
         let func = self.world.derived(Derive::Equal, &of);
         Ok(Some(self.add(ExprKind::Call(func, vec![left, right]), Type::Bool, span)))
+    }
+
+    pub(super) fn alike(
+        &mut self,
+        op: Compare,
+        left: ExprId,
+        right: ExprId,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        let (a, b) = (self.of(left), self.of(right));
+        if a == b || !matches!(op, Compare::Eq | Compare::NotEq) {
+            return Ok(None);
+        }
+        if let (Type::Tuple(all), Type::Tuple(others)) = (&a, &b)
+            && all.len() == others.len()
+        {
+            return self.parts_equal(op, (left, all), (right, others), span).map(Some);
+        }
+        if self.world.is_row_of(&a, &b) {
+            return self.row_equal(op, left, right, span).map(Some);
+        }
+        if self.world.is_row_of(&b, &a) {
+            return self.row_equal(op, right, left, span).map(Some);
+        }
+        let args = self.world.alike_args(&a, &b).map(<[Type]>::to_vec);
+        let (Some(args), Some(class)) = (args, a.class()) else { return Ok(None) };
+        let at = self.world.find_method(class, methods::EQUALS_LIKE).ok_or(Failed)?;
+        let func = self.world.method_at(class, at, args)?;
+        let same = self.send(func, left, vec![right], span)?;
+        Ok(Some(if op == Compare::NotEq { self.not(same, span) } else { same }))
+    }
+
+    fn row_equal(&mut self, op: Compare, row: ExprId, of: ExprId, span: Span) -> Checked<ExprId> {
+        let sides = self.world.sides_of(&self.of(row)).ok_or(Failed)?;
+        let (starts, [row, of]) = self.both_lent(row, of);
+        let [size, item] = ["__len__", "__getitem__"].map(|name| self.method_of(of, name));
+        let (size, wanted) = (size.ok_or(Failed)?, self.literal_int(small(sides.len()).into(), span));
+        let size = self.send(size, of, Vec::new(), span)?;
+        let mut whole = self.add(ExprKind::Compare(Compare::Eq, size, wanted), Type::Bool, span);
+        for (at, side) in sides.iter().enumerate() {
+            let place = self.literal_int(small(at).into(), span);
+            let other = self.send(item.ok_or(Failed)?, of, vec![place], span)?;
+            let one = self.part(row, at, side, span);
+            whole = self.also_equal(whole, one, other)?;
+        }
+        let found = if op == Compare::NotEq { self.not(whole, span) } else { whole };
+        Ok(self.blocked(starts, found, span))
     }
 
     fn has_equal(&self, of: &Type) -> bool {

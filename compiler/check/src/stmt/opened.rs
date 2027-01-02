@@ -1,16 +1,22 @@
 use std::collections::BTreeSet;
 use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, StmtKind as Written};
-use types::{Constant, ExprId, Type};
+use types::{ClassId, Constant, ExprId, Type};
 
-use crate::Checked;
 use crate::context::FnCx;
+use crate::{Checked, Failed};
 use declare::class::data::word;
 use declare::name::names::{classes, functions};
 use declare::read::flow::each_stmt;
 use declare::read::given::stored_here;
+use declare::world::in_program;
+use resolve::Bound;
 
 const TEXT_ONLY: [&str; 3] = ["encoding", "errors", "newline"];
+
+const MODE: &str = "mode";
+
+const BYTES: &str = "__bytes";
 
 const UNKNOWN: &str = "the mode of `open` tells whether the file gives str or bytes, so it is written where the compiler can read it";
 
@@ -40,65 +46,76 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn function_or_open(
         &mut self,
-        func: (usize, usize),
+        (unit, at): (usize, usize),
         call: &ast::Call,
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<ExprId> {
-        match self.world.library_function(functions::OPEN.text()) == Some(func) {
-            true => self.opened_file(func, call, wanted, span),
-            false => self.function(func, call, wanted, span),
-        }
+        let decl = self.world.units[unit].found.functions[at].0;
+        let twin = match self.world.bound(unit, &format!("{}{BYTES}", decl.name)) {
+            Some((home, Bound::Function(twin))) if home == unit && !in_program(unit) => twin,
+            _ => return self.function((unit, at), call, wanted, span),
+        };
+        let gives_bytes = self.gives_bytes((unit, decl, 0), call)?;
+        self.function((unit, if gives_bytes { twin } else { at }), call, wanted, span)
     }
 
-    fn opened_file(
+    pub(crate) fn method_of_bytes(
         &mut self,
-        func: (usize, usize),
+        class: ClassId,
+        name: &Name,
         call: &ast::Call,
-        wanted: Option<&Type>,
-        span: Span,
-    ) -> Checked<ExprId> {
-        let Some(mode) = call.args.get(1).copied().or(word(call, "mode")) else {
-            return self.function(func, call, wanted, span);
+    ) -> Checked<Option<(usize, usize)>> {
+        let Some((home, at)) = self.world.find_method(class, name) else { return Ok(None) };
+        let twin = self.world.find_method(class, &format!("{name}{BYTES}"));
+        let of = &self.world.class_decls[home];
+        let (Some(twin), false, Written::Function(decl)) = (twin, of.in_program(), &of.decl.body[at].kind)
+        else {
+            return Ok(None);
+        };
+        let unit = of.unit;
+        Ok(self.gives_bytes((unit, decl, 1), call)?.then_some(twin))
+    }
+
+    fn gives_bytes(
+        &mut self,
+        (unit, decl, skipped): (usize, &ast::Function, usize),
+        call: &ast::Call,
+    ) -> Checked<bool> {
+        let params = &decl.params[skipped..];
+        let place = params.iter().position(|param| &*param.name == MODE).ok_or(Failed)?;
+        let Some(mode) = call.args.get(place).copied().or(word(call, MODE)) else {
+            let exprs = &self.world.units[unit].module.exprs;
+            let usual = params[place].default.map(|id| &exprs[id].kind);
+            return Ok(matches!(usual, Some(Ast::Literal(Literal::Str(mode))) if mode.contains('b')));
         };
         let at = self.exprs[mode].span;
         let Some(modes) = self.modes_of(mode)? else {
+            if !self.scope.in_program() {
+                return Ok(false);
+            }
             return self.fail_with(Code::InvalidArgumentType, at, UNKNOWN, Fix::help(SHOW));
         };
-        for one in &modes {
-            if let Some(why) = fault(one) {
-                return self.fail(
-                    Code::InvalidArgumentType,
-                    at,
-                    format!("`{one}` is no mode of `open`: {why}"),
-                );
-            }
+        if let Some((one, why)) = modes.iter().find_map(|one| Some((one, fault(one)?))) {
+            let text = format!("`{one}` is no mode of `open`: {why}");
+            return self.fail(Code::InvalidArgumentType, at, text);
         }
         let count = modes.iter().filter(|mode| mode.contains('b')).count();
-        if count == 0 {
-            return self.function(func, call, wanted, span);
-        }
-        if count < modes.len() {
+        if count > 0 && count < modes.len() {
             let text = "one of these modes opens a text file and another a binary one, which are two types";
-            return self.fail_with(
-                Code::InvalidArgumentType,
-                at,
-                text,
-                Fix::help("write one `open` for each of them"),
-            );
+            let fix = Fix::help("write one `open` for each of them");
+            return self.fail_with(Code::InvalidArgumentType, at, text, fix);
         }
-        let is_text_only =
-            |one: &ast::Keyword| one.name.as_ref().is_some_and(|name| TEXT_ONLY.contains(&&**name));
-        let given = call.args.get(3).copied();
-        let given = given.or(call.keywords.iter().find(|one| is_text_only(one)).map(|one| one.value));
-        if let Some(given) = given {
+        let is_text_only = |param: &ast::Param| TEXT_ONLY.contains(&&*param.name);
+        let given = call.args.iter().zip(params).find(|(_, param)| is_text_only(param)).map(|(arg, _)| *arg);
+        let given = given.or_else(|| TEXT_ONLY.iter().find_map(|name| word(call, name)));
+        if let Some(given) = given.filter(|_| count > 0) {
             let text =
                 "a binary file gives bytes as they are, so it takes no `encoding`, `errors` or `newline`";
             let help = Fix::help("leave it out, or open the file as text");
             return self.fail_with(Code::InvalidArguments, self.exprs[given].span, text, help);
         }
-        let func = self.world.library_function(functions::OPEN_BYTES.text()).unwrap_or(func);
-        self.function(func, call, wanted, span)
+        Ok(count > 0)
     }
 
     fn modes_of(&mut self, id: ast::ExprId) -> Checked<Option<BTreeSet<String>>> {

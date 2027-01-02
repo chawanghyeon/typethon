@@ -1,0 +1,28 @@
+a/b/c.tar.gz c.tar.gz c.tar .gz ['.tar', '.gz'] a/b ('a', 'b', 'c.tar.gz') False
+/usr/lib/libc.so libc.so libc .so ['.so'] /usr/lib ('/', 'usr', 'lib', 'libc.so') True
+x/y/z.txt z.txt z .txt ['.txt'] x/y ('x', 'y', 'z.txt') False
+.    [] . () False
+/    [] / ('/',) True
+//a/b b b  [] //a ('//', 'a', 'b') True
+name name name  [] . ('name',) False
+.hidden .hidden .hidden  [] . ('.hidden',) False
+a.b.c a.b.c a.b .c ['.b', '.c'] . ('a.b.c',) False
+/c/d d d  [] /c ('/', 'c', 'd') True
+.    [] . () False
+/tmp/x/report.final.md /tmp/x/report.final /tmp/x/other.bin /tmp/x/summary.txt
+/tmp/x/report.final.txt/x/y /tmp/x/report.final.txt/z/w.txt /abs
+rel/file.tar.md rel/file.tar rel/other.bin rel/summary.gz
+rel/file.tar.gz/x/y rel/file.tar.gz/z/w.txt /abs
+['/a/b', '/a', '/']
+['a', '.']
+b/c True False
+not relative
+PosixPath('/') has an empty name
+Invalid suffix 'txt'
+True True True True
+True 1
+2 1
+['a', 'b', 'c/d']
+True True False
+a/b and c
+a/b 3

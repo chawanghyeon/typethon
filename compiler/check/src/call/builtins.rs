@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name};
 use types::{ExprId, ExprKind, Type};
 
@@ -194,7 +194,7 @@ impl FnCx<'_, '_> {
             return Ok(self.text_literal(&name, span));
         }
         let class = self.of(value).class().ok_or(Failed)?;
-        let name = self.world.classes[class].name.clone();
+        let name = self.world.python_name(self.world.infos[large(class.0)].decl);
         Ok(self.text_literal(&name, span))
     }
 

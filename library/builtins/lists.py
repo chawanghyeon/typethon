@@ -290,6 +290,15 @@ class list[T]:
             raw_put(items.items, number, before)
         items.reverse()
 
+    @inner
+    def equals_like[Q](self, other: list[Q]) -> bool:
+        if self.size != other.size:
+            return False
+        for at in range(self.size):
+            if raw_at(self.items, at) != raw_at(other.items, at):
+                return False
+        return True
+
     def __eq__(self, other: list[T]) -> bool:
         if self.size != other.size:
             return False

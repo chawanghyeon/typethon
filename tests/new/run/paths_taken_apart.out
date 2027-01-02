@@ -1,0 +1,8 @@
+/a/b/c.tar.gz PosixPath('/a/b/c.tar.gz') c.tar.gz c.tar .gz ['.tar', '.gz'] /a/b ('/', 'a', 'b', 'c.tar.gz') /
+/a/b/c.tar.gz/x lead/y . . /c a/b
+[PosixPath('/a/b'), PosixPath('/a'), PosixPath('/')] /a/b 3 <PosixPath.parents>
+/a/b/c.tar.txt /a/b/q /a/b/r.gz True
+1 [PosixPath('a'), PosixPath('a/b'), PosixPath('a-b'), PosixPath('b')]
+True PurePosixPath('x/y')
+b/c.tar.gz True
+True True file:///a/b/c.tar.gz True
