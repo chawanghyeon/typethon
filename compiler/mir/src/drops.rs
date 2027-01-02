@@ -88,7 +88,7 @@ impl Drops<'_> {
 
     fn is_opened(&self, now: &[u8], at: usize) -> bool {
         let paths = &self.assigned.paths;
-        now[at] == HELD && paths.all[at].below.iter().any(|part| paths.state(now, *part) & HELD == 0)
+        now[at] & HELD == 0 || paths.all[at].below.iter().any(|part| paths.state(now, *part) & HELD == 0)
     }
 
     fn parts(&mut self, body: &mut Body, place: &Place, now: &[u8], out: &mut Vec<StepKind>) {
