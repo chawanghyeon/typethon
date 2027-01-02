@@ -24,6 +24,7 @@ mod parts;
 pub(crate) mod protocols;
 pub(crate) mod python;
 pub(crate) mod raised;
+mod rendered;
 pub(crate) mod sent;
 pub(crate) mod setters;
 pub(crate) mod shells;

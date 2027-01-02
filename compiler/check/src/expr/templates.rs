@@ -14,6 +14,20 @@ pub(crate) enum Part {
 
 pub(crate) type Kept = Vec<(LocalId, ExprId)>;
 
+pub(crate) enum Filling<'c> {
+    Row(&'c [ast::ExprId]),
+    One(ast::ExprId),
+}
+
+impl<'c> Filling<'c> {
+    pub(crate) fn of(exprs: &'c ast::Exprs, id: ast::ExprId) -> Self {
+        match &exprs[id].kind {
+            Ast::Tuple(all) => Self::Row(all),
+            _ => Self::One(id),
+        }
+    }
+}
+
 struct Given {
     values: Vec<ExprId>,
     words: Vec<(String, ExprId)>,
@@ -244,7 +258,7 @@ impl FnCx<'_, '_> {
         Ok(self.after_all(kept, whole, span))
     }
 
-    fn composed_text(&mut self, parts: Vec<Part>, span: Span) -> Checked<ExprId> {
+    pub(super) fn composed_text(&mut self, parts: Vec<Part>, span: Span) -> Checked<ExprId> {
         let (_, maker, start) = self.maker(span)?;
         let mut body = vec![start];
         for part in parts {

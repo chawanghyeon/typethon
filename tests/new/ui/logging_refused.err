@@ -1,0 +1,52 @@
+error[invalid-format]: %d format: a real number is required, not str
+ --> logging_refused.py:8:5
+  |
+8 |     log.info("%d items", text)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-format]: not enough arguments for format string
+ --> logging_refused.py:9:5
+  |
+9 |     log.info("%s and %s", n)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-format]: not all arguments converted during string formatting
+  --> logging_refused.py:10:5
+   |
+10 |     log.info("%s", n, text)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-call]: `log.exception` shows the exception of the `except` block it stands in, and it stands in none
+  --> logging_refused.py:11:5
+   |
+11 |     log.exception("outside")
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: call it in the `except` block, or pass the exception on, as `exc_info=e`
+
+error[invalid-call]: `log.error` shows the exception of the `except` block it stands in, and it stands in none
+  --> logging_refused.py:12:5
+   |
+12 |     log.error("outside", exc_info=True)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: call it in the `except` block, or pass the exception on, as `exc_info=e`
+
+error[invalid-call]: `traceback.format_exc` shows the exception of the `except` block it stands in, and it stands in none
+  --> logging_refused.py:13:11
+   |
+13 |     print(traceback.format_exc())
+   |           ^^^^^^^^^^^^^^^^^^^^^^
+   = help: call it in the `except` block, or hand the exception on and show that one
+
+error[unsupported-syntax]: typethon has no `logging.LoggerAdapter`: pass `extra={...}` to each call, or write a function that adds the text
+  --> logging_refused.py:14:5
+   |
+14 |     logging.LoggerAdapter(log, {})
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: typethon has no `traceback.extract_stack`: typethon keeps no stack of the running calls
+  --> logging_refused.py:15:5
+   |
+15 |     traceback.extract_stack()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+8 errors

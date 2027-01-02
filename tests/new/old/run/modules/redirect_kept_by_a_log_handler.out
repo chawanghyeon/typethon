@@ -1,0 +1,3 @@
+captured 'before\nin one\nafter\n'
+out three
+'before\nin one\nafter\nin two\n' 'held\n'

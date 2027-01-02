@@ -3,7 +3,7 @@ use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Shown};
 use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
-use crate::expr::templates::Kept;
+use crate::expr::templates::{Filling, Kept};
 use crate::{Checked, Failed};
 use declare::name::names::{classes, functions, methods};
 
@@ -215,16 +215,21 @@ impl<'w, 'a> FnCx<'w, 'a> {
         self.part_of(walk, methods::PUT, vec![text], span)
     }
 
-    fn percent_while_running(&mut self, text: ExprId, given: ast::ExprId, span: Span) -> Checked<ExprId> {
+    pub(crate) fn percented_while_running(
+        &mut self,
+        text: ExprId,
+        filling: &Filling,
+        span: Span,
+    ) -> Checked<(Kept, ExprId)> {
         let mut kept = Kept::new();
         let (local, read) = self.lent(text);
         kept.push((local, text));
         let mut values = Values::default();
         let (mut refusal, mut is_table) = (NOT_A_MAPPING, false);
-        if let Ast::Tuple(all) = &self.exprs[given].kind {
+        if let Filling::Row(all) = filling {
             values.fixed = self.all(all, |cx, id| cx.put_by(id, &mut values.kept))?;
-        } else {
-            let whole = self.put_by(given, &mut values.kept)?;
+        } else if let Filling::One(given) = filling {
+            let whole = self.put_by(*given, &mut values.kept)?;
             let of = self.of(whole);
             let is_list = self.world.args_as(&of, classes::LIST).is_some();
             if is_list || !self.values_of(whole, &mut values)? {
@@ -243,7 +248,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
         let args = vec![read, count, refusal, is_table];
         let walk = Walk { class: "Marks", args, key: "key", span };
         let whole = self.walked(walk, &values, &mut |cx, walk, value| cx.mark_put(walk, value, span))?;
-        Ok(self.after_all(kept, whole, span))
+        Ok((kept, whole))
     }
 
     fn mark_put(&mut self, walk: ExprId, value: ExprId, span: Span) -> Checked<ExprId> {
@@ -287,6 +292,7 @@ impl<'w, 'a> FnCx<'w, 'a> {
         if op != Binary::Mod || !self.is_text(left) {
             return Ok(None);
         }
-        self.percent_while_running(left, right, span).map(Some)
+        let (kept, whole) = self.percented_while_running(left, &Filling::of(self.exprs, right), span)?;
+        Ok(Some(self.after_all(kept, whole, span)))
     }
 }

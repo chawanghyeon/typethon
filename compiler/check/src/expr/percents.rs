@@ -6,7 +6,7 @@ use types::{ExprId, ExprKind, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
-use crate::expr::templates::{Kept, Part};
+use crate::expr::templates::{Filling, Kept, Part};
 use declare::name::names::functions;
 
 const UNREAD: &str = "not all arguments converted during string formatting";
@@ -110,9 +110,16 @@ fn wrong(kind: char, of: &Type) -> String {
 
 impl FnCx<'_, '_> {
     pub(super) fn percent(&mut self, text: &str, values: ast::ExprId, span: Span) -> Checked<ExprId> {
-        let mut kept = Kept::new();
-        let given = match &self.exprs[values].kind {
-            Ast::Tuple(all) => Given::Row(self.all(all, |cx, id| cx.put_by(id, &mut kept))?),
+        let (kept, whole) = self.percented(text, &Filling::of(self.exprs, values), span)?;
+        Ok(self.after_all(kept, whole, span))
+    }
+
+    fn percent_given(&mut self, filling: &Filling, kept: &mut Kept, span: Span) -> Checked<Given> {
+        let values = match filling {
+            Filling::Row(all) => return self.all(all, |cx, id| cx.put_by(id, kept)).map(Given::Row),
+            Filling::One(values) => *values,
+        };
+        Ok(match &self.exprs[values].kind {
             Ast::Dict(all) => {
                 let mut words = Vec::new();
                 for (key, value) in all {
@@ -121,12 +128,12 @@ impl FnCx<'_, '_> {
                             "`%(name)s` reads a dict held in a variable, or one written out with text keys";
                         return self.wrong_format(text, span);
                     };
-                    words.push((key, self.put_by(*value, &mut kept)?));
+                    words.push((key, self.put_by(*value, kept)?));
                 }
                 Given::Words(words)
             }
             _ => {
-                let read = self.put_by(values, &mut kept)?;
+                let read = self.put_by(values, kept)?;
                 let of = self.of(read);
                 if self.world.sides_of(&of).is_some() || self.world.many_of(&of).is_some() {
                     let text = "`%` formats the items of a tuple, not the tuple";
@@ -138,13 +145,18 @@ impl FnCx<'_, '_> {
                 let is_table = ["list", "dict"].iter().any(|name| !self.held_by(Some(&of), name).is_empty());
                 if is_table { Given::Table(read) } else { Given::Row(vec![read]) }
             }
-        };
+        })
+    }
+
+    pub(crate) fn percented(&mut self, text: &str, filling: &Filling, span: Span) -> Checked<(Kept, ExprId)> {
+        let mut kept = Kept::new();
+        let given = self.percent_given(filling, &mut kept, span)?;
         let mut values = Values { given, next: 0, span };
         let parts = self.percent_parts(text, &mut values)?;
         if matches!(&values.given, Given::Row(all) if values.next < all.len()) {
             return self.wrong_format(UNREAD, span);
         }
-        self.composed(kept, parts, span)
+        Ok((kept, self.composed_text(parts, span)?))
     }
 
     fn percent_parts(&mut self, text: &str, values: &mut Values) -> Checked<Vec<Part>> {

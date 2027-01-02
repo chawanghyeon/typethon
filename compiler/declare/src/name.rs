@@ -4,6 +4,7 @@ pub mod builtins;
 pub(crate) mod import_fixes;
 pub mod imports;
 pub mod loading;
+mod modules;
 pub mod names;
 pub mod near;
 pub(crate) mod offered;

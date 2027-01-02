@@ -4,7 +4,7 @@ use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix};
 use types::syntax::{self as ast, ExprKind, Literal, Name, Passing};
 use types::{Constant, FuncId, Mode, ParamType, Start, Type};
 
-use crate::func::funcs::{Func, Scope};
+use crate::func::funcs::{Func, Scope, has};
 use crate::func::withs::{LENDERS, is_exit};
 use crate::kind::kinds;
 use crate::read::evidence;
@@ -91,8 +91,13 @@ pub const TOLD: &str = "$told";
 
 pub const QUOTED: &str = "$quoted";
 
-fn changes_own(func: &Func, exprs: &ast::Exprs, decl: &ast::Function) -> bool {
-    &*decl.name == "__post_init__" || func.has(exprs, "setter")
+fn changes_own(world: &World, func: &Func, decl: &ast::Function) -> bool {
+    let exprs = &world.units[func.scope.unit].module.exprs;
+    let is_handle = |home: usize| {
+        let class = &world.class_decls[home];
+        !class.in_program() && has(exprs, &class.decl.decorators, "handle")
+    };
+    &*decl.name == "__post_init__" || func.has(exprs, "setter") && !func.home.is_some_and(is_handle)
 }
 
 pub fn answer(world: &mut World, scope: &Scope, decl: &ast::Function) -> (bool, Option<Type>) {
@@ -127,7 +132,7 @@ pub fn collect(world: &mut World, id: FuncId) {
     let makes = func.makes();
     let own = scope.own.clone().filter(|_| is_method);
     let takes_own = !(makes || func.has(exprs, "classmethod"));
-    let builds = changes_own(func, exprs, decl);
+    let builds = changes_own(world, func, decl);
     let is_leaving = is_method && is_exit(&decl.name);
     let (lends, result) = answer(world, &scope, decl);
     world.func_mut(id).lends = lends;

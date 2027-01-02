@@ -196,6 +196,9 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<ExprId> {
+        if let Some(done) = self.about_handler((unit, at), call, span)? {
+            return Ok(done);
+        }
         let is_only = self.only_waits.take_if(|at| *at == span).is_some();
         let is_unpacked = self.unpacks.take_if(|at| *at == span).is_some();
         let other = self.variant((unit, at), call, is_only);

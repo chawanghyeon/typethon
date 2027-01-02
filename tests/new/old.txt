@@ -149,6 +149,7 @@ run/classes/named_tuple_methods.py
 run/classes/named_tuple_patterns.py
 run/classes/named_tuple_with_methods.py
 run/classes/named_tuples.py
+run/classes/names_like_hidden_ones.py
 run/classes/nested_class_through_self.py
 run/classes/nested_classes.py
 run/classes/nested_enum_lookup.py
@@ -163,6 +164,7 @@ run/classes/polymorphism.py
 run/classes/polymorphism_structures.py
 run/classes/post_init_of_second_base.py
 run/classes/print_objects.py
+run/classes/print_without_format.py
 run/classes/property_augmented.py
 run/classes/property_gives_a_function.py
 run/classes/property_named_like_field.py
@@ -909,6 +911,7 @@ run/modules/glob_stars_below_no_folder.py
 run/modules/global_unpacked.py
 run/modules/groupby_key_as_read.py
 run/modules/guard_environ_changed.py
+run/modules/guard_logging_level_by_name.py
 run/modules/gzip_damaged.py
 run/modules/gzip_files.py
 run/modules/hash_copied.py
@@ -933,6 +936,7 @@ run/modules/json_names_imported.py
 run/modules/json_of_unions.py
 run/modules/library_beside_same_names.py
 run/modules/library_bisect_any_items.py
+run/modules/library_calls_no_method.py
 run/modules/library_chainmap_child.py
 run/modules/library_chainmap_setdefault.py
 run/modules/library_copy.py
@@ -949,6 +953,7 @@ run/modules/library_html_parser.py
 run/modules/library_ipaddress.py
 run/modules/library_ipaddress_networks.py
 run/modules/library_itertools_more.py
+run/modules/library_logging_files.py
 run/modules/library_lru_cache.py
 run/modules/library_partial_variables.py
 run/modules/library_product_of_call.py
@@ -968,12 +973,19 @@ run/modules/library_warnings_same_name.py
 run/modules/library_zipfile_errors.py
 run/modules/local_named_as_import.py
 run/modules/local_named_as_module.py
+run/modules/logging_argument_configures.py
+run/modules/logging_basic.py
+run/modules/logging_level_text.py
+run/modules/logging_logger_set.py
+run/modules/logging_module_logger_set.py
+run/modules/logging_record_template.py
 run/modules/makedirs_dot.py
 run/modules/module_alias_asyncio.py
 run/modules/module_constants.py
 run/modules/module_name_at_top_level.py
 run/modules/module_name_shadowed.py
 run/modules/module_names.py
+run/modules/names_beside_library_modules.py
 run/modules/none_arguments_of_libraries.py
 run/modules/open_chosen_modes.py
 run/modules/os_descriptors.py
@@ -1020,6 +1032,7 @@ run/modules/re_only_compiled.py
 run/modules/re_only_compiled_at_run_time.py
 run/modules/re_repeats.py
 run/modules/re_sub.py
+run/modules/redirect_kept_by_a_log_handler.py
 run/modules/redirect_read_anywhere.py
 run/modules/redirect_read_inside.py
 run/modules/redirect_stdout_waiting.py

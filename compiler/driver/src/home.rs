@@ -89,6 +89,9 @@ impl Home {
 
     pub(crate) fn text_of(&self, name: &str, is_program: bool) -> Option<(PathBuf, String)> {
         let path = self.folder.join(name.replace('.', "/")).with_extension("py");
+        if !path.parent().is_some_and(Path::is_dir) {
+            return None;
+        }
         let other = path.with_extension("module.py");
         let path = if !is_program && other.is_file() { other } else { path };
         fs::read_to_string(&path).ok().map(|text| (path, text))

@@ -1,0 +1,12 @@
+INFO:app:working on 2
+WARNING:app:careful: hot
+4
+ERROR:app:failed 1 of 3
+INFO:service.worker:from the worker
+False
+DEBUG:app:now shown
+True False
+CRITICAL:root:root message
+WARNING:root:through the root logger
+ERROR:app:level 40
+ERROR:service.worker:kept by the parent level

@@ -3,7 +3,15 @@ use types::syntax::diagnostics::large;
 use crate::name::names::functions;
 use crate::world::World;
 
-const CHAIN: [&str; 3] = ["__cause__", "__context__", "__suppress_context__"];
+const CHAIN: [&str; 7] = [
+    "__cause__",
+    "__context__",
+    "__suppress_context__",
+    "exc_info",
+    ".exception(",
+    "format_exc",
+    "print_exc",
+];
 
 impl World<'_> {
     pub fn reads_chains(&self) -> bool {

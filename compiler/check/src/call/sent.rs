@@ -4,6 +4,7 @@ use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ClassId, ExprId, FuncId, StmtKind, Type};
 
 use crate::call::args::Sent;
+use crate::call::rendered::Rendered;
 use crate::context::FnCx;
 use crate::fix::unknown::TEXTS;
 use crate::{Checked, Failed};
@@ -166,6 +167,10 @@ impl FnCx<'_, '_> {
                 return self.fail_with(Code::InvalidCall, span, format!("`{name}` is a property"), fix);
             }
             self.known_class(&kind, (class, name), func, span)?;
+            if self.is_rendered(func) {
+                let asked = self.world.method(class, &format!("{name}__asked"));
+                return self.rendered(&Rendered { func, own: Some(made), asked }, call, span);
+            }
             let sent = Sent { own: Some(made), call, made: made_args };
             return self.invoke(func, sent, span);
         }

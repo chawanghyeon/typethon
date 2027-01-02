@@ -7,6 +7,7 @@ mod given;
 mod imported;
 mod made;
 mod nested;
+mod own_names;
 mod packages;
 mod patterns;
 mod shared;

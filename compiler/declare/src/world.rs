@@ -203,32 +203,6 @@ impl<'a> World<'a> {
         own.or_else(|| self.modules.iter().find(offers).map(|(module, _)| module.clone()))
     }
 
-    pub fn module_at(&self, unit: usize, id: ast::ExprId) -> Option<usize> {
-        self.modules.get(&self.module_read(unit, id)?).copied()
-    }
-
-    fn module_read(&self, unit: usize, id: ast::ExprId) -> Option<Name> {
-        let bound = match &self.units[unit].module.exprs[id].kind {
-            ast::ExprKind::Name(name) => self.bound(unit, name),
-            ast::ExprKind::Attribute(of, name) => {
-                let home = self.module_read(unit, *of)?;
-                let inner = format!("{home}.{name}");
-                let starts = |known: &Name| {
-                    known.strip_prefix(&*inner).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-                };
-                if self.modules.keys().any(starts) {
-                    return Some(inner.into());
-                }
-                self.member(*self.modules.get(&home)?, name)
-            }
-            _ => None,
-        };
-        match bound?.1 {
-            Bound::Module(module) => Some(module),
-            _ => None,
-        }
-    }
-
     pub fn member(&self, unit: usize, name: &str) -> Option<(usize, Bound)> {
         let is_seen = self.units[unit].found.exported.contains(name) && !FORMS.contains(&name);
         is_seen.then(|| self.bound(unit, name)).flatten()
@@ -244,7 +218,9 @@ impl<'a> World<'a> {
                 Bound::From(module, what) => self.modules.get(module).map(|home| (*home, what)),
                 _ => None,
             };
-            let known = from.and_then(|(home, what)| self.member(home, what));
+            let known = from
+                .and_then(|(home, what)| self.member(home, what))
+                .or_else(|| self.module_from(bound).map(|inner| (unit, Bound::Module(inner))));
             let known = known.unwrap_or_else(|| (unit, bound.clone()));
             return Some(self.second_named(&known).unwrap_or(known));
         }

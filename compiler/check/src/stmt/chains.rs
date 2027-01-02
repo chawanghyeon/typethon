@@ -19,6 +19,7 @@ impl FnCx<'_, '_> {
                 Type::Bool => self.literal(&Literal::Bool(false), span)?,
                 Type::Int => self.literal(&Literal::Int(0), span)?,
                 Type::Union(_) => self.literal(&Literal::None, span)?,
+                Type::Str => self.text_literal("", span),
                 many if self.world.args_as(many, classes::LIST).is_none() => {
                     self.library(functions::NO_ORIGIN, Vec::new(), span)?
                 }

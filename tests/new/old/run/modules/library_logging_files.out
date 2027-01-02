@@ -1,0 +1,9 @@
+True 1
+one.log '[day] café 1\nappended\n'
+23 -   , True INFO
+turning.log 'message 6\n'
+turning.log.1 'message 5\n'
+turning.log.2 'message 4\n'
+False
+late.log 'made late\n'
+no folder 2

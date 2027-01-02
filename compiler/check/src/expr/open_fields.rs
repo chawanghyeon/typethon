@@ -6,10 +6,18 @@ use crate::context::FnCx;
 use crate::stmt::stores::Given;
 use crate::{Checked, Failed};
 use declare::name::names::methods;
+use declare::world::in_program;
+use resolve::Bound;
 
 const DICT: &str = "__dict__";
 const GETATTR: &str = "__getattr__";
 const SETATTR: &str = "__setattr__";
+
+struct Open {
+    read: FuncId,
+    has: FuncId,
+    own: Option<ExprId>,
+}
 
 impl<'a> FnCx<'_, 'a> {
     pub(crate) fn is_open(&mut self, own: ExprId) -> bool {
@@ -51,30 +59,61 @@ impl<'a> FnCx<'_, 'a> {
         let (Some(of), Some(name)) = (args.first(), args.get(1)) else {
             return Ok(None);
         };
-        let made = self.expr(*of)?;
+        let Some(open) = self.open_named(*of)? else {
+            return Ok(None);
+        };
+        let name = self.expected(*name, Some(&Type::Str))?;
+        let name = self.fitted(name, &Type::Str).ok_or(Failed)?;
+        if how == "hasattr" {
+            return self.asked_open(open.has, open.own, name, span).map(Some);
+        }
+        let Some(other) = args.get(2) else {
+            return self.asked_open(open.read, open.own, name, span).map(Some);
+        };
+        let (local, name_read) = self.lent(name);
+        let own = open.own.map(|made| (self.lent(made), made));
+        let own_read = own.map(|((_, read), _)| read);
+        let test = self.asked_open(open.has, own_read, name_read, span)?;
+        let found = self.asked_open(open.read, own_read, name_read, span)?;
+        let of = self.of(found);
+        let other = self.expected(*other, Some(&of))?;
+        let kind = if self.world.fits(&of, &self.of(other)) { of } else { Type::union([of, self.of(other)]) };
+        let found = self.fitted(found, &kind).ok_or(Failed)?;
+        let other = self.fitted(other, &kind).ok_or(Failed)?;
+        let (rest, rest_read) = self.kept(other);
+        let whole = self.add(ExprKind::Choice(test, found, rest_read), kind, span);
+        let mut first: Vec<StmtKind> =
+            own.map(|((own, _), made)| self.starts(own, made)).into_iter().collect();
+        first.extend([self.starts(local, name), StmtKind::Set(rest, other)]);
+        Ok(Some(self.blocked(first, whole, span)))
+    }
+
+    fn open_named(&mut self, of: ast::ExprId) -> Checked<Option<Open>> {
+        if let Some(home) = self.module_written(of) {
+            let named = |name: &str| match self.world.units[home].found.bound(name) {
+                Some(Bound::Function(at)) if !in_program(home) => Some(*at),
+                _ => None,
+            };
+            let (Some(read), Some(has)) = (named(GETATTR), named(methods::CONTAINS)) else {
+                return Ok(None);
+            };
+            let [read, has] = [self.world.plain(home, read)?, self.world.plain(home, has)?];
+            return Ok(Some(Open { read, has, own: None }));
+        }
+        let made = self.expr(of)?;
         let Some(read) = self.open_method(made, GETATTR) else {
             return Ok(None);
         };
         let has = self.method_of(made, methods::CONTAINS).ok_or(Failed)?;
-        let name = self.expected(*name, Some(&Type::Str))?;
-        let name = self.fitted(name, &Type::Str).ok_or(Failed)?;
-        if how == "hasattr" {
-            return self.send(has, made, vec![name], span).map(Some);
+        Ok(Some(Open { read, has, own: Some(made) }))
+    }
+
+    fn asked_open(&mut self, func: FuncId, own: Option<ExprId>, name: ExprId, span: Span) -> Checked<ExprId> {
+        if let Some(own) = own {
+            return self.send(func, own, vec![name], span);
         }
-        let Some(other) = args.get(2) else {
-            return self.send(read, made, vec![name], span).map(Some);
-        };
-        let (local, name_read) = self.lent(name);
-        let (own, own_read) = self.lent(made);
-        let test = self.send(has, own_read, vec![name_read], span)?;
-        let found = self.send(read, own_read, vec![name_read], span)?;
-        let kind = self.of(found);
-        let other = self.expected(*other, Some(&kind))?;
-        let other = self.fitted(other, &kind).ok_or(Failed)?;
-        let (rest, rest_read) = self.kept(other);
-        let whole = self.add(ExprKind::Choice(test, found, rest_read), kind, span);
-        let first = vec![self.starts(own, made), self.starts(local, name), StmtKind::Set(rest, other)];
-        Ok(Some(self.blocked(first, whole, span)))
+        let result = self.result_of(func, span)?;
+        Ok(self.called((func, false), vec![name], result, span))
     }
 
     fn open_store(&mut self, own: ExprId, name: ExprId, given: &Given) -> Checked<Option<StmtKind>> {

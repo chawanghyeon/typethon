@@ -1,4 +1,5 @@
 use std::io;
+use std::path::Path;
 use std::sync::OnceLock;
 
 use check::Input;
@@ -63,10 +64,14 @@ struct Read {
 }
 
 fn key_of(home: &Home, sources: &Sources, kind: Kind) -> String {
+    let path = Path::new(sources.0.first().map_or("", |source| source.path.as_str()));
+    let names = own_names(path, kind == Kind::Program);
     let own = sources.0.iter().enumerate().filter(|(at, _)| !(1..=home.library.len()).contains(at));
     let own = own.flat_map(|(_, source)| [source.path.as_str(), source.text.as_str()]);
     let kind = if kind == Kind::Program { "program" } else { "module" };
-    key(&["passed", home.edition(), kind].into_iter().chain(own).collect::<Vec<_>>())
+    let first = ["passed", home.edition(), kind].into_iter().chain(names.iter().map(|(_, text)| &**text));
+    let all: Vec<&str> = first.chain(own).collect();
+    key(&all)
 }
 
 pub fn checked(home: &Home, path: &str, text: &str, kind: Kind) -> Result<Checked, Refused> {
@@ -98,6 +103,19 @@ pub(crate) fn stages(home: &Home, sources: &mut Sources, kind: Kind) -> Result<M
     analysed(home, sources, &read)
 }
 
+fn own_names(path: &Path, is_program: bool) -> Vec<(&'static str, Name)> {
+    let whole = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    if is_program {
+        let file = whole.display().to_string();
+        return vec![("__name__", "__main__".into()), ("__file__", file.into())];
+    }
+    let mut name = whole.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    for folder in whole.ancestors().skip(1).take_while(|folder| folder.join("__init__.py").is_file()) {
+        name = format!("{}.{name}", folder.file_name().unwrap_or_default().to_string_lossy());
+    }
+    vec![("__name__", name.into())]
+}
+
 fn read(home: &Home, sources: &mut Sources, kind: Kind) -> Result<Read, Vec<Diagnostic>> {
     let text = sources.0.first().map_or("", |source| source.text.as_str());
     let is_program = kind == Kind::Program;
@@ -109,6 +127,8 @@ fn read(home: &Home, sources: &mut Sources, kind: Kind) -> Result<Read, Vec<Diag
         module.packages_loaded(|name| check::is_package(name) && !has(name));
     }
     module.stand_around(&modules);
+    let path = Path::new(sources.0.first().map_or("", |source| source.path.as_str()));
+    module.told_names(&own_names(path, is_program));
     Ok(Read { kind, module, modules })
 }
 

@@ -136,6 +136,8 @@ struct Head {
     holders: i64,
     exit: i64,
     origin: *mut c_void,
+    origin_name: Str,
+    trace: Str,
 }
 
 #[repr(C)]
@@ -173,6 +175,10 @@ impl Boxed {
 
     pub(crate) fn origin(&self) -> *mut c_void {
         if self.data.is_null() { std::ptr::null_mut() } else { unsafe { (*self.data.cast::<Head>()).origin } }
+    }
+
+    pub(crate) fn trace(&mut self) -> Option<&mut Str> {
+        (!self.data.is_null()).then(|| unsafe { &mut (*self.data.cast::<Head>()).trace })
     }
 
     pub(crate) fn message(&self) -> &str {
@@ -238,6 +244,7 @@ pub(crate) struct State {
     pub(crate) raised: *mut Vec<usize>,
     pub(crate) ending: *mut Vec<*mut c_void>,
     pub(crate) is_terminal: bool,
+    pub(crate) keeps_traces: bool,
     pub(crate) passed: usize,
     pub(crate) places: [*const Place; KEPT],
     pub(crate) failed: bool,
@@ -307,6 +314,8 @@ unsafe extern "C" fn tt_raise(state: &mut State, error: &Boxed, is_new: i64) {
     state.error = error;
     if is_new != 0 {
         state.passed = 0;
+    } else if state.keeps_traces {
+        crate::traces::restore(state);
     }
 }
 
@@ -317,6 +326,9 @@ pub(crate) fn forget(state: &mut State) {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_take(state: &mut State, into: &mut Boxed) {
+    if state.keeps_traces {
+        crate::traces::keep(state);
+    }
     *into = std::mem::replace(&mut state.error, Boxed::NONE);
 }
 

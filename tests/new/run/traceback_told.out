@@ -1,0 +1,6 @@
+True
+['Traceback (most recent call last):', 'line 19, in outer', 'line 14, in deep', 'line 14, in deep', 'line 13, in deep', 'AppError: deep', '', 'The above exception was the direct cause of the following exception:', '', 'Traceback (most recent call last):', 'line 26, in main', 'line 21, in outer', 'ValueError: outer'] traceback_told.py
+True
+["KeyError: 'k'\n"]
+KeyError: 'k'
+

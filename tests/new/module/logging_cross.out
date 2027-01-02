@@ -1,0 +1,10 @@
+logging_cross WARNING -2 is negative ('logging_cross.py', 9, 'work') None kim
+2 -4
+logging_cross DEBUG working on 3 ('logging_cross.py', 7, 'work') None None
+6
+logging_cross ERROR cannot read 'x' ('logging_cross.py', 17, 'broken') ('ValueError', "invalid literal for int() with base 10: 'x'") None
+logging_cross ERROR again ('logging_cross.py', 18, 'broken') ('ValueError', "invalid literal for int() with base 10: 'x'") None
+7 0
+other ERROR 100% ('logging_cross.py', 25, 'asked') None None
+root INFO the root ['other'] ('logging_cross.py', 26, 'asked') None None
+('other', 40, False)

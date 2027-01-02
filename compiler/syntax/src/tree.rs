@@ -414,7 +414,10 @@ impl Module {
         for stmt in &self.body {
             if let StmtKind::Import(import) = &stmt.kind {
                 match &import.from {
-                    Some(from) => found.push(from.clone()),
+                    Some(from) => {
+                        found.push(from.clone());
+                        found.extend(import.names.iter().map(|one| format!("{from}.{}", one.name).into()));
+                    }
                     None => found.extend(import.names.iter().map(|one| one.name.clone())),
                 }
             }

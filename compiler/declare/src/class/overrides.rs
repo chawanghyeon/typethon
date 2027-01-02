@@ -23,11 +23,14 @@ fn one_result(mine: &Type, theirs: &Type) -> Option<Type> {
 }
 
 fn is_alike((mine, own, lends): &Contract, (theirs, other, lent): &Contract) -> bool {
-    let modes = |params: &[ParamType]| params.iter().map(|param| param.mode).collect::<Vec<Mode>>();
+    let modes = |params: &[ParamType]| params.iter().skip(1).map(|param| param.mode).collect::<Vec<Mode>>();
+    let first = |params: &[ParamType]| params.first().map(|param| param.mode);
+    let reads_less = first(mine) == first(theirs)
+        || (first(mine), first(theirs)) == (Some(Mode::Read), Some(Mode::Change));
     let is_unknown = |(params, result, _): (&[ParamType], &Type, bool)| {
         result.is_unknown() || params.iter().any(|param| param.kind.is_unknown())
     };
-    let is_same = takes(mine).eq(takes(theirs)) && modes(mine) == modes(theirs);
+    let is_same = takes(mine).eq(takes(theirs)) && modes(mine) == modes(theirs) && reads_less;
     let is_open = is_unknown((mine, own, *lends)) || is_unknown((theirs, other, *lent));
     is_open || is_same && lends == lent && (own == other || *own == Type::Never)
 }

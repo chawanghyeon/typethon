@@ -2,7 +2,7 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::io::{IsTerminal, Write};
 
 use crate::output::flush;
-use crate::state::{KEPT, State};
+use crate::state::State;
 
 const NO_READER: c_int = 13;
 const ROOM: usize = 256 * 1024;
@@ -79,20 +79,10 @@ unsafe extern "C" fn tt_start(state: &mut State, count: c_int, args: *const *con
 }
 
 fn traceback(state: &State) -> String {
-    let mut out = String::from("Traceback (most recent call last):\n");
-    let kept = state.passed.min(KEPT);
-    if state.passed > kept {
-        out.push_str(&format!("  [{} calls before these are left out]\n", state.passed - kept));
-    }
-    for place in state.places[..kept].iter().rev() {
-        let place = unsafe { &**place };
-        let (file, func) = (place.file.read(), place.func.read());
-        out.push_str(&format!("  File \"{file}\", line {}, in {func}\n", place.line));
-    }
+    let frames = crate::traces::frames(state.passed, &state.places);
     let (kind, message) = (state.error.name(), state.error.message());
     let between = if message.is_empty() { "" } else { ": " };
-    out.push_str(&format!("{kind}{between}{message}\n"));
-    out
+    format!("Traceback (most recent call last):\n{frames}{kind}{between}{message}\n")
 }
 
 #[unsafe(no_mangle)]

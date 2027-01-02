@@ -1,0 +1,20 @@
+import logging
+import os
+
+import logging_cross as m
+
+
+class Kept(logging.Handler):
+    def emit(self, record):
+        kind = record.exc_info and (record.exc_info[0].__name__, str(record.exc_info[1]))
+        place = os.path.basename(record.pathname), record.lineno, record.funcName
+        print(record.name, record.levelname, record.getMessage(), place, kind, getattr(record, "user", None))
+
+
+logging.getLogger().addHandler(Kept())
+logging.getLogger().setLevel(logging.INFO)
+print(m.work(1), m.work(-2))
+logging.getLogger("logging_cross").setLevel("DEBUG")
+print(m.work(3))
+print(m.broken("7"), m.broken("x"))
+print(m.asked("other"))

@@ -26,7 +26,7 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn text_of(&mut self, id: ast::ExprId) -> Checked<ExprId> {
+    pub(crate) fn text_of(&mut self, id: ast::ExprId) -> Checked<ExprId> {
         let made = self.expr_shown(id)?;
         self.shown_text(made, self.exprs[id].span)
     }

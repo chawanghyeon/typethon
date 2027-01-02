@@ -1,0 +1,17 @@
+INFO 19 main logging_told.py: start a 3
+WARNING 21 main logging_told.py: plain 100%
+ERROR 22 main logging_told.py: table 5
+ERROR 26 main logging_told.py: failed: invalid literal for int() with base 10: 'x'
+(the exception)
+ERROR 27 main logging_told.py: level 'q'
+DEBUG 29 main logging_told.py: shown  3.14
+7 40 __main__
+DEBUG 36 main logging_told.py: line number 0
+DEBUG 36 main logging_told.py: line number 1
+DEBUG 36 main logging_told.py: line number 2
+DEBUG 36 main logging_told.py: line number 3
+DEBUG 36 main logging_told.py: line number 4
+DEBUG 36 main logging_told.py: line number 5
+['a.log', 'a.log.1', 'a.log.2']
+<Logger shop.cart (DEBUG)> 10 10 True
+INFO Level 25

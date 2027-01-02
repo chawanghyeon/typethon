@@ -499,7 +499,7 @@ class bytes:
             wrong = utf8_wrong(self.held, good) if codec == 0 else 1
             at = good + (wrong if wrong > 0 else size - good)
             if errors == "strict":
-                raise UnicodeDecodeError(CODECS[codec], self, good, at, self.wrong_reason(codec, good, wrong))
+                raise UnicodeDecodeError(codec_name(codec), self, good, at, self.wrong_reason(codec, good, wrong))
             maker.add(undecoded(self.cut(good, at - good), errors))
         return maker.done()
 
@@ -548,7 +548,8 @@ class bytes:
         return str_to_float(text)
 
 
-CODECS = ("utf-8", "ascii", "latin-1")
+def codec_name(codec: int) -> str:
+    return "utf-8" if codec == 0 else "ascii" if codec == 1 else "latin-1"
 
 
 class UnicodeDecodeError(UnicodeError):
@@ -698,7 +699,7 @@ def str_encode(text: str, encoding: str = "utf-8", errors: str = "strict") -> by
         while end < len(letters) and letters[end] >= most:
             end += 1
         if errors in ("strict", "surrogateescape", "surrogatepass"):
-            raise UnicodeEncodeError(CODECS[codec], text, at, end, f"ordinal not in range({most})")
+            raise UnicodeEncodeError(codec_name(codec), text, at, end, f"ordinal not in range({most})")
         maker.add(unencoded(text[at:end], errors))
         at = end
     return bytes(maker.done())

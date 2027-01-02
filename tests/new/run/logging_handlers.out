@@ -1,0 +1,18 @@
+    INFO|one
+ WARNING|two [1, 2]
+    INFO|one
+ WARNING|two [1, 2]
+ERROR-THREE
+kept a secret INFO a secret
+kept last WARNING last
+    INFO|one
+ WARNING|two [1, 2]
+ERROR-THREE
+WARNING-LAST
+2 True <RootLogger root (WARNING)>
+0
+0
+a.b kim 여기 5%
+False
+Invalid format '%(x' for '%' style
+Unknown level: 'LOUD'

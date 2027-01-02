@@ -42,7 +42,7 @@ const REFUSED: [(&str, &str); 5] = [
     ),
 ];
 
-const LACKING: [(&str, &str); 13] = [
+const LACKING: [(&str, &str); 12] = [
     (
         "threading",
         "typethon runs one thread, as its borrow checker assumes; use `asyncio.create_task` for work that overlaps",
@@ -73,10 +73,6 @@ const LACKING: [(&str, &str); 13] = [
     (
         "pickle",
         "it writes any object of the program and reads back whatever type the file holds; write `json` (`import json`) or a model's `model_dump_json`",
-    ),
-    (
-        "traceback",
-        "typethon keeps no stack frames, so there is no traceback to format or print; write `f\"{type(e).__name__}: {e}\"` or read `e.__cause__`",
     ),
     (
         "optparse",
@@ -113,7 +109,9 @@ impl World<'_> {
         }
         let unit = self.modules.get(module)?;
         let all = self.units[*unit].found.exported.iter();
-        Some(all.filter(|name| self.lacking(module, name).is_none()).cloned().collect())
+        let inner = self.modules.keys().filter_map(|known| known.strip_prefix(module)?.strip_prefix('.'));
+        let told = all.filter(|name| self.lacking(module, name).is_none()).cloned();
+        Some(told.chain(inner.map(Name::from)).collect())
     }
 
     fn lacking(&self, module: &str, name: &Name) -> Option<&Name> {

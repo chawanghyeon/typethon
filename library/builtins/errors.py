@@ -95,6 +95,7 @@ class BaseException:
         self.__holders: int = 0
         self.__exit: int = 0
         self.__origin: Origin = no_origin()
+        self.__trace: str = ""
         self.__cause__: BaseException | None = None
         self.__context__: BaseException | None = None
         self.__suppress_context__: bool = False

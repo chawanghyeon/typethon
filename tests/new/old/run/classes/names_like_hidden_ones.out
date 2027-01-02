@@ -1,0 +1,6 @@
+3 ['aa'] [1, 2] 4
+JsonDecoder(pos=1, items=[]) True
+1 ['one & two'] ONE & TWO its own ONE & TWO
+deque([4]) Counter({'a': 2, 'b': 1}) 2 7 3 1
+level 30 x
+0 'one\n' 4
