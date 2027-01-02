@@ -166,12 +166,19 @@ impl FnCx<'_, '_> {
         }
     }
 
+    pub(crate) fn plain_class(&mut self, id: ast::ExprId) -> Option<ClassId> {
+        self.without_vars(self.class_at(id)?)
+    }
+
+    fn without_vars(&mut self, decl: usize) -> Option<ClassId> {
+        self.world.class_vars(decl).is_empty().then(|| self.world.class(decl, Vec::new()))
+    }
+
     pub(crate) fn class_called(&mut self, name: &Name) -> Option<ClassId> {
         if let Some(class) = self.own_class(name) {
             return Some(class);
         }
-        let decl = self.class_value(name).filter(|decl| self.world.class_vars(*decl).is_empty())?;
-        Some(self.world.class(decl, Vec::new()))
+        self.without_vars(self.class_value(name)?)
     }
 
     pub(crate) fn own_class(&self, name: &Name) -> Option<ClassId> {

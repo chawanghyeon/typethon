@@ -81,11 +81,12 @@ impl<'a> FnCx<'_, 'a> {
         name: &Name,
         span: Span,
     ) -> Checked<Option<ExprId>> {
-        let Ast::Name(class) = &self.exprs[of].kind else {
+        let (Ast::Name(class) | Ast::Attribute(_, class)) = &self.exprs[of].kind else {
             return Ok(None);
         };
-        let Some(id) = self.class_called(class) else {
-            let decl = self.class_value(class);
+        let own = self.exprs[of].name().and_then(|name| self.own_class(name));
+        let Some(id) = own.or_else(|| self.plain_class(of)) else {
+            let decl = self.class_at(of);
             return Ok(decl.and_then(|decl| self.constant_of(decl, name)));
         };
         if let Some(at) = self.world.members_of(id).and_then(|members| members.place(name)) {

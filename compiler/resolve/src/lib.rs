@@ -19,9 +19,12 @@ pub struct Folded<'a> {
     pub allowed: &'static str,
 }
 
+type Defines<'a> = Box<dyn Fn(&str, &str) -> bool + 'a>;
+
 pub struct File<'a> {
     pub module: &'a types::syntax::Module,
     pub sources: &'a Sources,
     pub is_program: bool,
+    pub defines: Defines<'a>,
     pub errors: Vec<Diagnostic>,
 }

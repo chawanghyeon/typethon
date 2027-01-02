@@ -190,7 +190,6 @@ impl FnCx<'_, '_> {
             (left, right) = (self.thawed(left)?, self.thawed(right)?);
             (left, right) = (self.as_bytes(left, right)?, self.as_bytes(right, left)?);
         }
-        let (a, b) = (self.of(left), self.of(right));
         if let Some((op, left, right)) = self.evened(op, left, right, span) {
             return self.objects_compared(op, left, right, span);
         }
@@ -198,7 +197,7 @@ impl FnCx<'_, '_> {
             return Ok(made);
         }
         let Some(sides) = self.sides_alike(op, left, right) else {
-            return self.incomparable(op, (&a, &b), span);
+            return self.incomparable(op, (left, right), span);
         };
         let found = match op {
             Compare::Eq => self.equal(sides.0, sides.1, span)?,
@@ -207,7 +206,7 @@ impl FnCx<'_, '_> {
         };
         match found {
             Some(made) => Ok(made),
-            None => self.incomparable(op, (&a, &b), span),
+            None => self.incomparable(op, (left, right), span),
         }
     }
 

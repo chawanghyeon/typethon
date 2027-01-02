@@ -1,0 +1,7 @@
+2024-05-01 00:00:00
+ValueError 'q' is a bad directive in format '%Y %q'
+another exception
+ValueError 'q' is a bad directive in format '%d %d %q'
+1900-01-01 00:00:00
+another exception
+another exception

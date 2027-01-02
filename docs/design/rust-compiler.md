@@ -164,6 +164,8 @@ difference is listed; no other expected output changes. The output of CPython is
 | `io` | `StringIO` and `BytesIO` extend `TextIO` and `BinaryIO`, so a function that takes a file takes them too; `IO[str]` and `IO[bytes]` are those two types; `getbuffer` is missing, as there is no `memoryview` |
 | `contextlib` | `redirect_stdout` takes a `StringIO` or a UTF-8 file, and what is printed stands in it at once; the buffer is read by its own name or the one after `as` inside the block; what `closing` is given is read by the name after `as` until the block ends; a module has no `redirect_stdout`, as its caller redirects it; `aclosing` and the base classes are missing |
 | `csv` | a reader or a writer works on what it was given and only borrows it, so it stays in the variable it is given to, and the file is not read while the writer is used again below; `DictReader` gives `dict[str, str]`, so a row with more values than names, or with fewer and no `restval`, raises `csv.Error` with what to write; reading with `QUOTE_NONNUMERIC` raises `ValueError`; `Sniffer`, `QUOTE_STRINGS` and `QUOTE_NOTNULL` are refused |
+| `datetime` | a `datetime` is no `date`: write `now.date()`, which `check --fix` does; `tzinfo` stands for `timezone \| ZoneInfo`, and a program does not extend it; `datetime`, `time` and `strptime` read and write what CPython 3.14 does; the local zone is that of the system |
+| `zoneinfo` | zones are read from `PYTHONTZPATH` or the system, not from the package `tzdata`; `ZoneInfo.from_file`, `no_cache`, `clear_cache` and `reset_tzpath` are missing |
 | all | where versions of CPython differ, as `textwrap` with a width of one letter and `quantiles` of one point, a library does what the newest does |
 
 ### Stage 3

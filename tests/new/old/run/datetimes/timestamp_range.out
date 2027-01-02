@@ -1,0 +1,16 @@
+1970-01-01 00:00:00+00:00
+2023-11-14 22:13:20.250000+00:00
+1969-12-31 23:59:59.500000+00:00
+ValueError
+ValueError
+ValueError
+OverflowError
+OverflowError
+OverflowError
+ValueError
+2023
+ValueError
+ValueError
+OverflowError
+OverflowError
+date value out of range

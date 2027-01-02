@@ -1,0 +1,17 @@
+1 ['a'] True False
+3 ['b', 'c', 'd'] True False
+True True True
+['READ', 'WRITE', 'RUN'] ['READ', 'WRITE', 'RUN']
+1
+gave up 'd' ['KeyError', 'KeyError', 'KeyError']
+over by 1
+20/3 20
+4/3 ['first 4'] 3
+6/3 ['first 6'] 3
+start one
+stop one ['IndexError']
+start two
+9
+stop two []
+['2024-03-30T09:30:00+00:00', '2024-03-31T01:30:00-03:00', '-1 day, 21:00:00', '0'] ['2024-03-30T09:30:00+01:00', '2024-03-31T01:30:00+01:00', '1:00:00', '0']
+True

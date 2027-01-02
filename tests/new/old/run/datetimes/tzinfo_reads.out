@@ -1,0 +1,18 @@
+2024-05-06 07:08:00+00:00 naive False
+2024-01-02 08:30:00 2024-01-01 00:00:00
+datetime.datetime(2024, 5, 6, 7, 8) False
+2024-05-06 07:08:00+00:00 UTC datetime.timezone.utc True
+2024-01-02 08:30:00+00:00 2024-01-01 00:00:00+00:00
+datetime.datetime(2024, 5, 6, 7, 8, tzinfo=datetime.timezone.utc) False
+2024-05-05 22:08:00+00:00 UTC+09:00 datetime.timezone(datetime.timedelta(seconds=32400)) True
+2024-01-02 08:30:00+09:00 2024-01-01 00:00:00+09:00
+datetime.datetime(2024, 5, 6, 7, 8, tzinfo=datetime.timezone(datetime.timedelta(seconds=32400))) False
+2024-05-06 05:08:00+00:00 Europe/Paris zoneinfo.ZoneInfo(key='Europe/Paris') True
+2024-01-02 08:30:00+01:00 2024-01-01 00:00:00+01:00
+datetime.datetime(2024, 5, 6, 7, 8, tzinfo=zoneinfo.ZoneInfo(key='Europe/Paris')) False
+True False
+UTC+09:00 True 01:02:00+09:00
+2024-01-02 09:00:00+09:00 2024-01-02 09:00:00
+False KST None +0900 KST True
+datetime.datetime(2024, 5, 6, 16, 8, tzinfo=datetime.timezone(datetime.timedelta(seconds=32400), 'KST')) True 2024-05-06T07:08:00+09:00
+KST datetime.timezone(datetime.timedelta(seconds=32400), 'KST') 2024-11-22 16:08:00+09:00

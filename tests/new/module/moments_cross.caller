@@ -1,0 +1,19 @@
+import sys, datetime as d, zoneinfo
+import moments_cross
+N = d.datetime(2024, 5, 6, 7, 8, 9, 10, tzinfo=zoneinfo.ZoneInfo("Asia/Seoul"))
+def t(f, *a):
+    try: print(repr(f(*a)))
+    except Exception as e: print(type(e).__name__, e)
+t(moments_cross.later, N); t(moments_cross.later, N.replace(tzinfo=None), d.timedelta(days=-3, microseconds=5))
+t(moments_cross.parts, N); t(moments_cross.parts, N.replace(tzinfo=d.UTC)); t(moments_cross.parts, N.replace(tzinfo=d.timezone(d.timedelta(hours=2), "X"), fold=1))
+t(moments_cross.spread, [N.date(), d.date(1, 1, 1)])
+t(moments_cross.kind, N); t(moments_cross.kind, N.date()); t(moments_cross.kind, "a")
+t(moments_cross.zoned, N, d.UTC); t(moments_cross.zoned, N, zoneinfo.ZoneInfo("Europe/Paris"))
+e = moments_cross.event("a", N); print(e.name, e.at, e.day)
+t(moments_cross.fixed, 0); t(moments_cross.fixed, 5); print(moments_cross.fixed(0) is d.UTC)
+t(moments_cross.place, "Asia/Tokyo"); t(moments_cross.place, "No/Where")
+for hours in (24, -24):
+    try:
+        moments_cross.fixed(hours)
+    except ValueError as e:
+        print(type(e).__name__)

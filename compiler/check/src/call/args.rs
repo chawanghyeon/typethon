@@ -1,11 +1,11 @@
-use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
-use types::syntax::{self as ast, Literal, Name, Passing};
+use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::{self as ast, Name, Passing};
 use types::{ExprId, ExprKind, FuncId, Mode, ParamType, Type};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
 use declare::func::funcs::Func;
-use declare::func::signatures::{as_float, literal_type};
+use declare::func::signatures::as_float;
 use declare::name::near::near;
 
 type Written = Vec<(usize, ast::ExprId)>;
@@ -310,35 +310,6 @@ impl FnCx<'_, '_> {
             return Ok(value);
         }
         self.not_taken(name, param, at, value)
-    }
-
-    fn passed_instead(&self, (got, wanted): (&Type, &Type), span: Span) -> Option<Fix> {
-        let written = self.world.input.sources.text(span);
-        let made = |told: &str, text: String| {
-            Some(Fix::unsafe_one(format!("{told}: `{text}`"), vec![Edit { span, text }]))
-        };
-        if *got == Type::Bool && wanted.members().contains(&Type::Int) {
-            return made("pass it as a number", format!("int({written})"));
-        }
-        let members = got.class().and_then(|class| self.world.members_of(class));
-        if let Some(members) = members {
-            let is_kind = |(_, value): (_, &Literal)| literal_type(value) == *wanted;
-            let is_whole = !members.has_written() && members.known().all(is_kind);
-            return is_whole.then(|| made("pass its value", format!("{written}.value"))).flatten();
-        }
-        let apart = got.class().and_then(|class| self.world.infos[large(class.0)].apart);
-        if let Some(wide) = apart.filter(|apart| wanted.class() == Some(*apart)) {
-            let wide = &self.world.class_decls[self.world.infos[large(wide.0)].decl].decl.name;
-            return made(&format!("pass a `{wide}` of its items"), format!("{wide}({written})"));
-        }
-        let forms = [("list", "tuple"), ("set", "frozenset"), ("bytearray", "bytes")];
-        forms.into_iter().find_map(|(from, into)| {
-            let held = self.world.args_as(got, from)?;
-            let is_it = self.world.args_as(wanted, into).is_some_and(|other| other == held);
-            is_it
-                .then(|| made(&format!("pass a `{into}` of its items"), format!("{into}({written})")))
-                .flatten()
-        })
     }
 
     fn not_taken(

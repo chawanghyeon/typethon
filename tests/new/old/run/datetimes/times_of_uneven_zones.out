@@ -1,0 +1,10 @@
+True False False False True True 01:00:00+00:00:00.000005 01:00:00+00:00:00.000005
+True False False False True True 02:00:00+01:00:00.000007 02:00:00+01:00:00.000007
+False True False True False True 01:00:00+00:00 01:00:00.000005+00:00:00.000005
+False True False True False True 01:00:00+00:00 01:00:00-00:00:00.000005
+True False False False True True 00:59:59-00:00:00.000005 00:59:59-00:00:00.000005
+False True True False True False 01:00:00.000005+00:00:00.000005 01:00:00.000006+00:00:00.000005
+False
+True
+2 1
+True

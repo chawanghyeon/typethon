@@ -58,7 +58,7 @@ impl FnCx<'_, '_> {
         {
             return self.above(name, call, span).map(Some);
         }
-        if let Some(class) = self.class_written(of) {
+        if let Some(class) = self.class_written(of).or_else(|| self.plain_class(of)) {
             return self.class_call(class, name, call, span).map(Some);
         }
         self.by_template(of, name, call, span)
@@ -271,7 +271,12 @@ impl FnCx<'_, '_> {
         self.unsupported(&text, span)
     }
 
-    fn counted_method(&self, class: ClassId, name: &Name, call: &ast::Call) -> Option<(usize, usize)> {
+    pub(super) fn counted_method(
+        &self,
+        class: ClassId,
+        name: &Name,
+        call: &ast::Call,
+    ) -> Option<(usize, usize)> {
         let (args, words) = (call.args.len(), call.keywords.iter().filter_map(|word| word.name.as_ref()));
         let told = words.flat_map(|word| [format!("{name}__{args}_{word}"), format!("{name}__{word}")]);
         let counted = |count: usize| format!("{name}__{count}");

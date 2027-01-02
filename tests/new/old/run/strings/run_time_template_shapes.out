@@ -1,0 +1,37 @@
+hello ann,    3
+bye ann 00003
+hello 1,    2
+a         |  1.50|2024-01-02
+Color.RED 1 <3> [1.5] None b'x'
+<2> Money ***ab****
+money <Color.RED: 'r'> 1
+a    b    |
+x  y    |
+ValueError Single '{' encountered in format string
+TypeError not all arguments converted during string formatting
+ValueError Single '}' encountered in format string
+TypeError not all arguments converted during string formatting
+ValueError Unknown format code 'd' for object of type 'str'
+TypeError not all arguments converted during string formatting
+IndexError Replacement index 1 out of range for positional args tuple
+TypeError not all arguments converted during string formatting
+KeyError 'a'
+TypeError not all arguments converted during string formatting
+ValueError Unknown conversion specifier z
+TypeError not all arguments converted during string formatting
+ValueError cannot switch from automatic field numbering to manual field specification
+TypeError not all arguments converted during string formatting
+ValueError unmatched '{' in format spec
+TypeError not all arguments converted during string formatting
+%d
+TypeError %d format: a real number is required, not str
+%
+ValueError incomplete format
+%z
+ValueError unsupported format character 'z' (0x7a) at index 1
+%(a)s
+TypeError format requires a mapping
+%s %s
+TypeError not enough arguments for format string
+none
+TypeError not all arguments converted during string formatting

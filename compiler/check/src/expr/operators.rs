@@ -146,10 +146,8 @@ impl FnCx<'_, '_> {
             return self.fail(Code::UnsupportedOperator, span, format!("unsupported operator for {a}"));
         }
         let text = format!("unsupported operand types {a} and {b}");
-        match self.counted(left, right) {
-            Some(fix) => self.fail_with(Code::UnsupportedOperator, span, text, fix),
-            None => self.fail(Code::UnsupportedOperator, span, text),
-        }
+        let fix = self.counted(left, right).or_else(|| self.sides_met(left, right));
+        self.fail_near(Code::UnsupportedOperator, span, text, fix)
     }
 
     fn counted(&self, left: ExprId, right: ExprId) -> Option<Fix> {

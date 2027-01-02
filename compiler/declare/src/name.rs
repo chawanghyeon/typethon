@@ -5,6 +5,7 @@ pub mod imports;
 pub mod loading;
 pub mod names;
 pub mod near;
+pub(crate) mod offered;
 pub mod reach;
 pub(crate) mod renamed;
 pub mod unused;

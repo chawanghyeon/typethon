@@ -1,9 +1,10 @@
-use types::syntax::diagnostics::{Code, Edit, Fix, Span};
-use types::syntax::{self as ast, ExprKind as Ast, Name};
+use types::syntax::diagnostics::{Code, Edit, Fix, Span, large};
+use types::syntax::{self as ast, ExprKind as Ast, Literal, Name};
 use types::{ExprId, Type};
 
 use crate::Checked;
 use crate::context::FnCx;
+use declare::func::signatures::literal_type;
 use declare::name::names::classes;
 
 impl FnCx<'_, '_> {
@@ -118,5 +119,56 @@ impl FnCx<'_, '_> {
     pub(crate) fn no_receiver<T>(&mut self, written: &str, span: Span) -> Checked<T> {
         let text = format!("`{written}` is not a static method");
         self.fail_with(Code::InvalidCall, span, text, Fix::help("call it on an instance"))
+    }
+
+    pub(crate) fn passed_instead(&mut self, (got, wanted): (&Type, &Type), span: Span) -> Option<Fix> {
+        let written = self.world.input.sources.text(span);
+        let made = |told: &str, text: String| {
+            Some(Fix::unsafe_one(format!("{told}: `{text}`"), vec![Edit { span, text }]))
+        };
+        if *got == Type::Bool && wanted.members().contains(&Type::Int) {
+            return made("pass it as a number", format!("int({written})"));
+        }
+        let members = got.class().and_then(|class| self.world.members_of(class));
+        if let Some(members) = members {
+            let is_kind = |(_, value): (_, &Literal)| literal_type(value) == *wanted;
+            let is_whole = !members.has_written() && members.known().all(is_kind);
+            return is_whole.then(|| made("pass its value", format!("{written}.value"))).flatten();
+        }
+        let apart = got.class().and_then(|class| self.world.infos[large(class.0)].apart);
+        if let Some(wide) = apart.filter(|apart| wanted.class() == Some(*apart)) {
+            let wide = &self.world.class_decls[self.world.infos[large(wide.0)].decl].decl.name;
+            return made(&format!("pass a `{wide}` of its items"), format!("{wide}({written})"));
+        }
+        let forms = [("list", "tuple"), ("set", "frozenset"), ("bytearray", "bytes")];
+        let listed = forms.into_iter().find_map(|(from, into)| {
+            let held = self.world.args_as(got, from)?;
+            let is_it = self.world.args_as(wanted, into).is_some_and(|other| other == held);
+            is_it
+                .then(|| made(&format!("pass a `{into}` of its items"), format!("{into}({written})")))
+                .flatten()
+        });
+        listed.or_else(|| self.given_by_method((got, wanted), span))
+    }
+
+    pub(crate) fn given_by_method(&mut self, (got, wanted): (&Type, &Type), span: Span) -> Option<Fix> {
+        let name = self.world.classes[wanted.class()?].name.clone();
+        let func = self.world.method(got.class()?, &name)?;
+        let func = self.world.func(func);
+        let is_plain = func.params.as_ref()?.len() == 1 && func.result.as_ref() == Some(wanted);
+        let is_whole = |one: &ast::Expr| {
+            one.span == span
+                && matches!(one.kind, Ast::Name(_) | Ast::Attribute(..) | Ast::Call(_) | Ast::Subscript(..))
+        };
+        let is_plain = is_plain && self.exprs.iter().any(is_whole);
+        let written = self.world.input.sources.text(span);
+        let edit = Edit { span: span.at_end(), text: format!(".{name}()") };
+        is_plain.then(|| Fix::unsafe_one(format!("use its {name}: `{written}.{name}()`"), vec![edit]))
+    }
+
+    pub(crate) fn sides_met(&mut self, left: ExprId, right: ExprId) -> Option<Fix> {
+        let (one, other) = (self.of(left), self.of(right));
+        let (here, there) = (self.tree[left].span, self.tree[right].span);
+        self.given_by_method((&one, &other), here).or_else(|| self.given_by_method((&other, &one), there))
     }
 }

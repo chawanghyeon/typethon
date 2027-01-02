@@ -1,0 +1,5 @@
+[Box(name='a', need=<Need.PLUG: 1>, others=()), Box(name='b', need=<Need.PLUG: 1>, others=(<Need.PLUG: 1>, <Need.BOTH: 3>)), Box(name='c', need=<Need.NONE: 0>, others=())] Need.NONE Need.BOTH
+Yard(held={<Need.PLUG: 1>: ['a', 'b'], <Need.NONE: 0>: ['c']}, last=<Need.NONE: 0>) ['a', 'b'] False ['none']
+2 True False True
+Need.PLUG Need.BOTH Need.BOTH True True
+other Need.PLUG UTC

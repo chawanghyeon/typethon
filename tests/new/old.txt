@@ -21,6 +21,7 @@ run/classes/classmethod_parameter_bound_again.py
 run/classes/classmethod_subclasses.py
 run/classes/collection_base_headers.py
 run/classes/collection_base_overrides.py
+run/classes/computed_field_defaults.py
 run/classes/constant_for_abstract_property.py
 run/classes/constructor_nested_functions.py
 run/classes/constructor_reads_later_class.py
@@ -78,6 +79,7 @@ run/classes/flag_by_its_name.py
 run/classes/flag_defined_high_to_low.py
 run/classes/flag_matched_and_formatted.py
 run/classes/flags.py
+run/classes/flags_shared.py
 run/classes/generator_method_of_a_stored_protocol.py
 run/classes/generator_method_of_each_subclass.py
 run/classes/generator_method_that_takes_a_list.py
@@ -127,6 +129,7 @@ run/classes/keys_of_ordered_objects.py
 run/classes/list_of_open_class.py
 run/classes/long_chains_dropped.py
 run/classes/made_object_called.py
+run/classes/managers_of_every_kind.py
 run/classes/mapping_base_generic.py
 run/classes/match_classes.py
 run/classes/method_called_through_its_class.py
@@ -286,6 +289,7 @@ run/collections/expected_item_type.py
 run/collections/extend_iterables.py
 run/collections/extend_with_new_items.py
 run/collections/extreme_object_or_none.py
+run/collections/extremes_of_tuples.py
 run/collections/extremes_or_default.py
 run/collections/filter_none.py
 run/collections/fixed_tuple_as_open_tuple.py
@@ -515,6 +519,34 @@ run/control/with_variable.py
 run/control/zip_closes_its_sources.py
 run/control/zip_sources.py
 run/control/zip_strict.py
+run/datetimes/astimezone_past_the_ends.py
+run/datetimes/constants_as_defaults.py
+run/datetimes/date_in_a_type_alias.py
+run/datetimes/fromisoformat_leftovers.py
+run/datetimes/int_enum_in_timedelta.py
+run/datetimes/iso_calendar_parts.py
+run/datetimes/module_style.py
+run/datetimes/optional_zone.py
+run/datetimes/strftime_rare_directives.py
+run/datetimes/strftime_unpadded.py
+run/datetimes/strptime_directive_twice.py
+run/datetimes/strptime_fields.py
+run/datetimes/strptime_letters_alike.py
+run/datetimes/strptime_unicode.py
+run/datetimes/timedelta_int_beside_float.py
+run/datetimes/timedelta_sums.py
+run/datetimes/times_of_uneven_zones.py
+run/datetimes/timestamp_range.py
+run/datetimes/tzinfo_of_two_kinds.py
+run/datetimes/tzinfo_or_another.py
+run/datetimes/tzinfo_reads.py
+run/datetimes/utcnow.py
+run/datetimes/value_kept_when_adding_raises.py
+run/datetimes/zone_as_tzinfo.py
+run/datetimes/zone_type_of_module.py
+run/datetimes/zoneinfo_compare.py
+run/datetimes/zoneinfo_keys.py
+run/datetimes/zoneinfo_zones.py
 run/exceptions/args_not_text.py
 run/exceptions/args_shown.py
 run/exceptions/arguments_once.py
@@ -763,6 +795,7 @@ run/functions/positional_only.py
 run/functions/print_keywords.py
 run/functions/print_sep_worked_out_last.py
 run/functions/protocol_through_generic_copies.py
+run/functions/quoted_dotted_annotations.py
 run/functions/recursive_generators.py
 run/functions/recursive_json_alias.py
 run/functions/refined_types.py
@@ -777,6 +810,7 @@ run/functions/reversed_shared_list_changes.py
 run/functions/scoped_names.py
 run/functions/second_name.py
 run/functions/star_args.py
+run/functions/star_beside_other_arguments.py
 run/functions/star_into_packed.py
 run/functions/star_list_argument.py
 run/functions/star_of_call.py
@@ -811,6 +845,7 @@ run/modules/all_in_program.py
 run/modules/any_iterable_to_library.py
 run/modules/changed_globals.py
 run/modules/class_named_json_value.py
+run/modules/class_named_like_a_module.py
 run/modules/classes_after_empty_ranges.py
 run/modules/closed_file_queries.py
 run/modules/copy_keeps_times.py
@@ -913,10 +948,12 @@ run/modules/scandir_kinds.py
 run/modules/shutil_move_into_itself.py
 run/modules/shutil_system.py
 run/modules/shutil_trees.py
+run/modules/small_library_members.py
 run/modules/standard_input_kept.py
 run/modules/statistics_far_from_one.py
 run/modules/statistics_of_equal_data.py
 run/modules/stdout_encoding.py
+run/modules/strftime_long.py
 run/modules/stringio_line_ends_kept.py
 run/modules/sys_values.py
 run/modules/tempdir_asked_twice.py
@@ -925,6 +962,8 @@ run/modules/tempfile_prefix_folder.py
 run/modules/tempfile_shutil.py
 run/modules/tempfile_turns.py
 run/modules/time_clocks.py
+run/modules/timedelta_ratio_beyond_int.py
+run/modules/timedelta_ratios.py
 run/modules/typing_names.py
 run/modules/unsupported_operation.py
 run/modules/value_before_same_named_method.py
@@ -951,6 +990,7 @@ run/numbers/math_numeric_checks.py
 run/numbers/math_overflow.py
 run/numbers/math_spread_items.py
 run/numbers/math_sums_of_iterables.py
+run/numbers/min_max_many.py
 run/numbers/mixed_numbers.py
 run/numbers/mixed_numbers_more.py
 run/numbers/numeric_boundaries.py
@@ -987,6 +1027,7 @@ run/optionals/given_in_finally.py
 run/optionals/in_display_of_optionals.py
 run/optionals/in_works_out_the_container.py
 run/optionals/inout_union_after_none_test.py
+run/optionals/instance_tests_joined.py
 run/optionals/is_true_false.py
 run/optionals/isinstance_of_optional.py
 run/optionals/isinstance_union_items.py
@@ -1042,6 +1083,7 @@ run/optionals/type_is_member.py
 run/optionals/union_after_a_default_for_none.py
 run/optionals/union_containers_equal_across_types.py
 run/optionals/union_from_variable.py
+run/optionals/union_member_calls.py
 run/optionals/union_member_passed.py
 run/optionals/union_members_equal_across_types.py
 run/optionals/union_present_on_every_path.py
@@ -1234,6 +1276,7 @@ run/strings/run_time_percent.py
 run/strings/run_time_template_classes.py
 run/strings/run_time_template_errors.py
 run/strings/run_time_template_kinds.py
+run/strings/run_time_template_shapes.py
 run/strings/run_time_template_spread.py
 run/strings/search_and_case_random.py
 run/strings/shown_values.py

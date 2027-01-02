@@ -132,6 +132,9 @@ fn kind_written(world: &mut World, scope: &Scope, id: ExprId) -> Checked<Type> {
             }
         },
         _ => {
+            if let Some((unit, name, written)) = member_alias(world, scope.unit, id) {
+                return world.alias(unit, &name, written);
+            }
             let decl = member_class(world, scope.unit, id);
             member_type(world, scope, id, decl.zip(Some(Vec::new())))
         }
@@ -148,6 +151,16 @@ fn member_type(
     match found {
         Some((decl, args)) => class(world, scope.unit, (decl, args), span),
         None => unknown_form(world, scope, id),
+    }
+}
+
+fn member_alias(world: &World, unit: usize, id: ExprId) -> Option<(usize, Name, ExprId)> {
+    let ExprKind::Attribute(of, name) = &world.units[unit].module.exprs[id].kind else {
+        return None;
+    };
+    match world.member(world.module_at(unit, *of)?, name)? {
+        (unit, Bound::Alias(written)) => Some((unit, name.clone(), written)),
+        _ => None,
     }
 }
 

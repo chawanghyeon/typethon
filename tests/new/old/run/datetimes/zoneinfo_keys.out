@@ -1,0 +1,19 @@
+Asia/Seoul Asia/Seoul zoneinfo.ZoneInfo(key='Asia/Seoul')
+America/New_York America/New_York zoneinfo.ZoneInfo(key='America/New_York')
+Europe/London Europe/London zoneinfo.ZoneInfo(key='Europe/London')
+Australia/Lord_Howe Australia/Lord_Howe zoneinfo.ZoneInfo(key='Australia/Lord_Howe')
+UTC UTC zoneinfo.ZoneInfo(key='UTC')
+Asia/Kolkata Asia/Kolkata zoneinfo.ZoneInfo(key='Asia/Kolkata')
+not found: 'No time zone found with key Nowhere/City'
+not found: 'No time zone found with key Asia/Nowhere'
+invalid: ZoneInfo keys may not be absolute paths, got: /etc/localtime
+invalid: ZoneInfo keys must refer to subdirectories of TZPATH, got: ../zoneinfo/UTC
+invalid: ZoneInfo keys must be normalized relative paths, got: Asia/../Asia/Seoul
+invalid: ZoneInfo keys must be normalized relative paths, got: Asia//Seoul
+invalid: ZoneInfo keys must be normalized relative paths, got: Asia/Seoul/
+invalid: ZoneInfo keys must be normalized relative paths, got: ./UTC
+invalid: ZoneInfo keys must be normalized relative paths, got: 
+Asia/Seoul lookup: ZoneInfoNotFoundError
+True True False
+{'seoul': zoneinfo.ZoneInfo(key='Asia/Seoul'), 'utc': zoneinfo.ZoneInfo(key='UTC')} [zoneinfo.ZoneInfo(key='Asia/Seoul'), zoneinfo.ZoneInfo(key='Asia/Kolkata')]
+Asia/Seoul zoneinfo.ZoneInfo(key='Asia/Seoul') Asia/Seoul 10

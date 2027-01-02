@@ -4,6 +4,7 @@ use types::syntax::{self as ast, ExprKind as Ast, Name, StmtKind as Written};
 
 use crate::func::funcs::has;
 use crate::world::{PROGRAM, World};
+use resolve::Bound;
 
 pub(crate) struct Decl<'a> {
     pub at: usize,
@@ -146,6 +147,9 @@ impl<'a> World<'a> {
             let help = Fix::help("give the class it extends a `class` statement or an import of its own");
             return self.error_with(Code::InvalidClassDefinition, span, text, help);
         };
+        if self.told_alias(name, span) {
+            return;
+        }
         let is_import = self.special(0, name).is_some();
         if self.stands_above(name, of) || is_import || self.absent_name(named) {
             return;
@@ -161,6 +165,20 @@ impl<'a> World<'a> {
         }
         let text = self.unknown_base(of, name);
         self.error(Code::InvalidClassDefinition, span, text);
+    }
+
+    fn told_alias(&mut self, name: &Name, span: Span) -> bool {
+        let Some((unit, Bound::Alias(written))) = self.bound(PROGRAM, name) else {
+            return false;
+        };
+        if unit == PROGRAM || self.class_named(PROGRAM, name).is_some() {
+            return false;
+        }
+        let written = self.text(unit, written);
+        let text = format!("a class extends one class, and `{name}` stands for `{written}` here");
+        let help = Fix::help("use one of these classes, or write a function that gives the value");
+        self.error_with(Code::InvalidClassDefinition, span, text, help);
+        true
     }
 
     fn unknown_base(&self, of: &Decl, name: &Name) -> String {

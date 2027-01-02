@@ -1,0 +1,23 @@
+True False False True 0:00:00
+False True False
+True True -1 day, 23:00:00
+True False 1:00:00
+True
+True
+False
+True
+1 day, 0:00:00 23:00:00 23:00:00
+2024-03-10 12:00:00-04:00 2024-03-10 12:00:00-04:00 2024-03-09 12:00:00-05:00 2024-03-09 13:00:00-05:00
+2024-03-10 02:30:00-05:00 2024-11-03 01:30:00-04:00
+EST 0
+1
+2
+[datetime.datetime(2024, 3, 9, 12, 0, tzinfo=zoneinfo.ZoneInfo(key='America/New_York')), datetime.datetime(2024, 3, 10, 2, 30, tzinfo=zoneinfo.ZoneInfo(key='America/New_York')), datetime.datetime(2024, 3, 10, 3, 30, tzinfo=zoneinfo.ZoneInfo(key='America/New_York')), datetime.datetime(2024, 3, 10, 12, 0, tzinfo=zoneinfo.ZoneInfo(key='America/New_York'))] 2024-03-10 02:30:00-05:00 2024-03-10 03:30:00-04:00
+[datetime.datetime(2024, 6, 1, 9, 0, tzinfo=zoneinfo.ZoneInfo(key='Asia/Seoul')), datetime.datetime(2024, 5, 31, 20, 0, tzinfo=zoneinfo.ZoneInfo(key='America/New_York')), datetime.datetime(2024, 6, 1, 0, 30, tzinfo=datetime.timezone.utc)]
+{'seoul': datetime.datetime(2024, 6, 1, 9, 0, tzinfo=zoneinfo.ZoneInfo(key='Asia/Seoul')), 'ny': datetime.datetime(2024, 5, 31, 20, 0, tzinfo=zoneinfo.ZoneInfo(key='America/New_York'))} 0:00:00
+Meeting(title='sync', at=datetime.datetime(2024, 3, 10, 12, 0, tzinfo=datetime.timezone.utc), zone=zoneinfo.ZoneInfo(key='Asia/Seoul')) 2024-03-10 21:00:00+09:00 Asia/Seoul True
+sync 2024-03-10 21:00:00+09:00 0 Asia/Seoul
+review 2024-11-03 01:30:00-04:00 0 America/New_York
+TypeError: can't compare offset-naive and offset-aware datetimes
+TypeError: can't subtract offset-naive and offset-aware datetimes
+False True

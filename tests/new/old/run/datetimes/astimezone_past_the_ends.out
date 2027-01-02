@@ -1,0 +1,5 @@
+0001-01-01 03:00:00+02:00 9999-12-31 20:59:59.999999-02:00
+OverflowError date value out of range OverflowError date value out of range
+OverflowError date value out of range OverflowError date value out of range
+0001-01-01 00:00:00+00:00 2024-04-30 10:00:00-05:00
+True

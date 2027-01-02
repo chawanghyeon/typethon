@@ -11,6 +11,7 @@ use crate::class::protocols::is_stub;
 use crate::class::setters::ClassDecl;
 use crate::func::funcs::{Func, Key};
 use crate::name::names::{Helper, classes, functions};
+use crate::name::offered::defines;
 use crate::name::reach::{Reach, Writes};
 use crate::read::evidence;
 use crate::{Checked, Failed};
@@ -156,7 +157,9 @@ impl<'a> World<'a> {
     }
 
     fn unit(&mut self, module: &'a ast::Module, is_program: bool) {
-        let mut file = File { module, sources: self.input.sources, is_program, errors: Vec::new() };
+        let (sources, modules) = (self.input.sources, self.input.modules);
+        let defines = Box::new(move |from: &str, what: &str| defines(modules, from, what));
+        let mut file = File { module, sources, is_program, defines, errors: Vec::new() };
         let found = resolve(&mut file);
         self.errors.append(&mut file.errors);
         let unit = self.units.len();
@@ -188,6 +191,14 @@ impl<'a> World<'a> {
 
     pub fn module_named(&self, unit: usize) -> Option<Name> {
         self.modules.iter().find(|(_, home)| **home == unit).map(|(name, _)| name.clone())
+    }
+
+    pub fn python_home(&self, unit: usize, name: &str) -> Option<Name> {
+        let own = self.module_named(unit).filter(|module| !module.starts_with('_'));
+        let offers = |(module, home): &(&Name, &usize)| {
+            !module.starts_with('_') && self.member(**home, name).is_some_and(|(from, _)| from == unit)
+        };
+        own.or_else(|| self.modules.iter().find(offers).map(|(module, _)| module.clone()))
     }
 
     pub fn module_at(&self, unit: usize, id: ast::ExprId) -> Option<usize> {

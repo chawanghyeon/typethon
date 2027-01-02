@@ -149,7 +149,7 @@ def matched(tokens: list[str], first: int, data: str, start: int, found: inout[d
                     return end
             return -1
         letter = data[at : at + 1]
-        if letter.lower() != token.lower() and letter.upper() != token.upper():
+        if letter.lower()[:1] != token.lower()[:1] and letter.upper() != token.upper():
             return -1
         at += 1
     return at

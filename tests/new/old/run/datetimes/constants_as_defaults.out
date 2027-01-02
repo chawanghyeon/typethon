@@ -1,0 +1,4 @@
+2024-01-02T03:04:00+00:00 2024-01-02T03:04:00+09:00
+Shift(name='a', zone=datetime.timezone.utc, first=datetime.date(1, 1, 1), gap=datetime.timedelta(days=999999999, seconds=86399, microseconds=999999), kinds=(datetime.date(1, 1, 1), datetime.date(9999, 12, 31))) 1 day, 0:00:00
+9999-12-31 -1 day, 23:59:59.999999 2024-01-01 -1 day, 23:59:59.999999 UTC 9999-12-31 None 0001-01-01
+2024-02-03

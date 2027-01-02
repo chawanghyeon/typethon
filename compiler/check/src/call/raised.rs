@@ -22,7 +22,7 @@ impl FnCx<'_, '_> {
 
     pub(super) fn error_known(&mut self, class: ClassId, at: ExprId, span: Span) -> Checked<Option<ExprId>> {
         let decl = &self.world.class_decls[self.world.infos[large(class.0)].decl];
-        let Some(home) = self.world.module_named(decl.unit) else {
+        let Some(home) = self.world.python_home(decl.unit, &decl.decl.name) else {
             return Ok(None);
         };
         let args = [&home, &home, &decl.decl.name].map(|text| self.text_literal(text, span));

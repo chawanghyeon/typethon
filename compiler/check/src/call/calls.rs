@@ -371,6 +371,15 @@ impl FnCx<'_, '_> {
         ["staticmethod", "classmethod"].iter().any(|how| func.has(exprs, how))
     }
 
+    fn is_free_at(&self, at: (usize, usize)) -> bool {
+        let class = &self.world.class_decls[at.0];
+        let ast::StmtKind::Function(decl) = &class.decl.body[at.1].kind else {
+            return false;
+        };
+        let exprs = &self.world.units[class.unit].module.exprs;
+        ["staticmethod", "classmethod"].iter().any(|how| has(exprs, &decl.decorators, how))
+    }
+
     pub(super) fn class_call(
         &mut self,
         class: ClassId,
@@ -378,13 +387,12 @@ impl FnCx<'_, '_> {
         call: &ast::Call,
         span: Span,
     ) -> Checked<ExprId> {
-        let at = self.known_method(class, name, self.exprs[call.callee].span)?;
-        let ast::StmtKind::Function(decl) = &self.world.class_decls[at.0].decl.body[at.1].kind else {
-            return Err(Failed);
+        let counted = self.counted_method(class, name, call).filter(|at| self.is_free_at(*at));
+        let at = match counted {
+            Some(at) => at,
+            None => self.known_method(class, name, self.exprs[call.callee].span)?,
         };
-        let exprs = &self.world.units[self.world.class_decls[at.0].unit].module.exprs;
-        let is_free = ["staticmethod", "classmethod"].iter().any(|how| has(exprs, &decl.decorators, how));
-        if is_free {
+        if self.is_free_at(at) {
             let (func, made) = self.method_for(class, at, call, span)?;
             return self.invoke(func, Sent { own: None, call, made }, span);
         }

@@ -1,6 +1,6 @@
 from typethon import Raw
 
-__all__ = ["Broken", "broken", "clock_ticks", "formatted", "read_zone", "seconds_of", "zone_names"]
+__all__ = ["Broken", "broken", "clock_ticks", "formatted", "local_offset", "read_zone", "seconds_of", "zone_names"]
 
 FIELDS = 11
 
@@ -73,3 +73,7 @@ def zone_names() -> tuple[Broken, Broken]:
     start = clock_ticks(0) // 1000000000 // (2 * half) * (2 * half)
     winter, summer = broken(start, True), broken(start + half, True)
     return (winter, summer) if winter.offset <= summer.offset else (summer, winter)
+
+
+def local_offset(secs: int) -> int:
+    return broken(secs, True).offset

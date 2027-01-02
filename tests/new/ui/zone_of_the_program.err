@@ -1,0 +1,8 @@
+error[invalid-class-definition]: a class extends one class, and `tzinfo` stands for `timezone | ZoneInfo` here
+ --> zone_of_the_program.py:4:13
+  |
+4 | class Local(tzinfo):
+  |             ^^^^^^
+  = help: use one of these classes, or write a function that gives the value
+
+1 error

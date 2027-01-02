@@ -32,6 +32,7 @@ mod seek;
 mod shortest;
 mod sinks;
 mod small;
+mod spans;
 mod specs;
 mod start;
 mod state;

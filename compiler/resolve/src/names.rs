@@ -319,6 +319,7 @@ impl<'a> Reader<'a, '_> {
         match &exprs[id].kind {
             ExprKind::Tuple(all) => !all.is_empty() && all.iter().all(|one| self.is_second_name(*one)),
             ExprKind::Name(name) => match self.found.bound(name) {
+                Some(Bound::From(from, what)) => (self.file.defines)(from, what),
                 Some(bound) => matches!(bound, Bound::Function(_) | Bound::Class(_) | Bound::Alias(_)),
                 None if !exprs[id].span.in_program() => true,
                 None => BUILT.contains(&&**name) || name.ends_with("Error") || name.ends_with("Exception"),
@@ -333,7 +334,10 @@ impl<'a> Reader<'a, '_> {
             ExprKind::Subscript(of, _) => self.is_type(*of),
             ExprKind::Binary(Binary::BitOr, left, right) => self.is_type(*left) || self.is_type(*right),
             ExprKind::Name(name) => {
-                let is_class = matches!(self.found.bound(name), Some(Bound::Class(_) | Bound::Alias(_)));
+                let is_class = match self.found.bound(name) {
+                    Some(Bound::From(from, what)) => (self.file.defines)(from, what),
+                    bound => matches!(bound, Some(Bound::Class(_) | Bound::Alias(_))),
+                };
                 let is_builtin = BUILT.contains(&&**name);
                 is_class || (is_builtin && self.found.bound(name).is_none()) || self.is_form(name)
             }

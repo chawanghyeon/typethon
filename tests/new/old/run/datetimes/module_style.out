@@ -1,0 +1,4 @@
+2025-01-01 2024-01-01T12:00:00 UTC 9999-12-31
+UTC 2024-01-01 00:00:00+00:00
+Event(name='launch', start=datetime.datetime(2024, 5, 1, 9, 30), length=datetime.timedelta(seconds=8100)) 2024-05-01 11:45:00 [True] {datetime.datetime(2024, 5, 1, 9, 30): 'launch'}
+2024-01-01 00:00:00-05:30 datetime.timezone(datetime.timedelta(days=-1, seconds=66600)) UTC-05:30

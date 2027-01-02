@@ -1,0 +1,11 @@
+2024-03-01 reached
+9999-12-30 stays
+0001-01-05 stays
+failed date value out of range
+2024-05-06 07:08:00 1 day, 2:00:00
+no day 5 after 9999-12-29
+['9999-12-29', '2024-03-01']
+too long after 30
+999999999 days, 3:00:00
+no day after 9999-12-31
+9999-12-31

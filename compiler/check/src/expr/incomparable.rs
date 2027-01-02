@@ -10,12 +10,14 @@ impl FnCx<'_, '_> {
     pub(crate) fn incomparable(
         &mut self,
         op: Compare,
-        (a, b): (&Type, &Type),
+        (left, right): (ExprId, ExprId),
         span: Span,
     ) -> Checked<ExprId> {
+        let (a, b) = (&self.of(left), &self.of(right));
         if a != b {
             let text = format!("unsupported operand types {a} and {b}");
-            return self.fail(Code::UnsupportedOperator, span, text);
+            let fix = self.sides_met(left, right);
+            return self.fail_near(Code::UnsupportedOperator, span, text, fix);
         }
         if self.is_error(a)? {
             let text = "exceptions compare by identity in CPython, and Exception values here are copies";

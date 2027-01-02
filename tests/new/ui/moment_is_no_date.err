@@ -1,0 +1,22 @@
+error[invalid-argument-type]: argument 1 of `week` must be date, got datetime
+  --> moment_is_no_date.py:10:16
+   |
+10 |     print(week(now))
+   |                ^^^
+   = help: use its date: `now.date()` (unsafe fix)
+
+error[unsupported-operator]: unsupported operand types datetime and date
+  --> moment_is_no_date.py:11:11
+   |
+11 |     print(now - date(2024, 5, 1))
+   |           ^^^^^^^^^^^^^^^^^^^^^^
+   = help: use its date: `now.date()` (unsafe fix)
+
+error[unsupported-operator]: unsupported operand types datetime and date
+  --> moment_is_no_date.py:12:11
+   |
+12 |     print(now < date(2024, 5, 1))
+   |           ^^^^^^^^^^^^^^^^^^^^^^
+   = help: use its date: `now.date()` (unsafe fix)
+
+3 errors

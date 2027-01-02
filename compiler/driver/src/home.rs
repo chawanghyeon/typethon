@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -100,10 +101,16 @@ impl Home {
         around: &Around,
     ) -> Result<Imported, Diagnostic> {
         let mut found: Imported = Vec::new();
-        let mut waiting = program.imports();
-        while let Some(name) = waiting.pop() {
-            let is_known = &*name == "builtins" || found.iter().any(|(known, _)| *known == name);
-            let Some((path, text)) = (!is_known).then(|| self.text_of(&name, around.is_program)).flatten()
+        let mut seen = BTreeSet::from([Name::from("builtins")]);
+        let first = |module: &Module| module.imports().into_iter().rev().map(|name| (name, None));
+        let mut waiting: Vec<(Name, Option<Module>)> = first(program).collect();
+        while let Some((name, read)) = waiting.pop() {
+            if let Some(module) = read {
+                found.push((name, module));
+                continue;
+            }
+            let Some((path, text)) =
+                seen.insert(name.clone()).then(|| self.text_of(&name, around.is_program)).flatten()
             else {
                 continue;
             };
@@ -111,8 +118,9 @@ impl Home {
             sources.0.push(Source { path: path.display().to_string(), text });
             let text = sources.0.last().map_or("", |source| source.text.as_str());
             let module = syntax::read_around(file, text, around)?;
-            waiting.extend(module.imports());
-            found.push((name, module));
+            let inner: Vec<_> = first(&module).collect();
+            waiting.push((name, Some(module)));
+            waiting.extend(inner);
         }
         Ok(found)
     }

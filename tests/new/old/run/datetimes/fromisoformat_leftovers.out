@@ -1,0 +1,22 @@
+Invalid isoformat string: '2024-01-01T'
+Invalid isoformat string: '2024-01-01 '
+Invalid isoformat string: '20240101T'
+2024-01-01T10:00:00+05:00
+2024-01-01T10:00:00+05:30
+2024-01-01T10:00:00+05:30
+2024-01-01T10:00:00-05:30:15
+Invalid isoformat string: '2024-01-01T10:00+05:30x'
+Invalid isoformat string: '2024-01-01T10:00+05:30:'
+Invalid isoformat string: '2024-01-01T10:00+0530x'
+Invalid isoformat string: '2024-01-01T10:00+05:30:15x'
+Invalid isoformat string: '2024-01-01T10:00+05:30:15.123456x'
+Invalid isoformat string: '2024-01-01T10:00+05x'
+Invalid isoformat string: '2024-01-01T10:00+5'
+Invalid isoformat string: '2024-01-01T10:00+'
+Invalid isoformat string: "it's not a date"
+Invalid isoformat string: 'tab\there'
+10:00:00+05:30
+Invalid isoformat string: '10:00+05:30x'
+10:00:00+05:00
+Invalid isoformat string: '10:00:00.5+0530!'
+Invalid isoformat string: '가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가'

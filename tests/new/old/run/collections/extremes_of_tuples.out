@@ -1,0 +1,9 @@
+5 (3, 1, 7)
+1 c
+(0.5, 'a half') (2.5, 'two') ('nnn', 3)
+(datetime.date(2023, 5, 1), 'before')
+(1, 'z') (2, 'nnn') (0, 9)
+(1, (2, 'y')) (False, 2) True b'a'
+(0, 'nothing') (0, 'nn')
+no items True
+no items True
