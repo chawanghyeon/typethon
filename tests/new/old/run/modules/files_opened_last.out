@@ -1,0 +1,12 @@
+read
+opened after 1
+'PRECIOUS 1!\n'
+read
+opened after 2
+"['PRECIOUS']\n"
+read
+[Errno 2] No such file or directory: 'missing'
+'precious'
+[Errno 2] No such file or directory: 'missing'
+b'precious'
+b'precious'

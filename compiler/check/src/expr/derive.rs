@@ -63,7 +63,7 @@ impl FnCx<'_, '_> {
         self.add(ExprKind::Local(local), kind, span)
     }
 
-    fn parts(&self, of: &Type, keep: fn(&Rule) -> bool) -> Parts {
+    pub(super) fn parts(&self, of: &Type, keep: fn(&Rule) -> bool) -> Parts {
         match of {
             Type::Tuple(all) => all.iter().enumerate().map(|(at, one)| (at, None, one.clone())).collect(),
             _ => of.class().map_or(Vec::new(), |class| {

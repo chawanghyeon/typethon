@@ -1,0 +1,173 @@
+5
+'short'
+[]
+{'a': 2, 'b': 1}
+{'b': 1, 'a': 2}
+(1,)
+(1, 'two', 3.0, True)
+[-1_234_567, 1_000, 12]
+b'abc'
+{'key 1': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+ 'key 2': [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+ 'key 3': [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]}
+{'key 1': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+ 'key 2': [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+           13],
+ 'key 3': [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+           14]}
+{   'key 1': [...],
+    'key 2': [...],
+    'key 3': [...]}
+{ 'key 3': [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+  'key 1': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  'key 2': [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]}
+[[[...]], [[...]], []]
+{'deep': {'deeper': {...}}}
+[(0, ''),
+ (1, 'x'),
+ (2, 'xx'),
+ (3, 'xxx'),
+ (4, 'xxxx'),
+ (5, 'xxxxx'),
+ (6, 'xxxxxx'),
+ (7, 'xxxxxxx'),
+ (8, 'xxxxxxxx'),
+ (9, 'xxxxxxxxx'),
+ (10, 'xxxxxxxxxx'),
+ (11, 'xxxxxxxxxxx')]
+((1, 2),
+ ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+  'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'),
+ 'cccccccccccccccccccc')
+('only one item that is long enough to '
+ 'be split only one item that is long '
+ 'enough to be split ',)
+[  100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
+   115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129]
+{(1, 'B'): 'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz',
+ (1, 'a'): 'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy',
+ (2, 'b'): 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'}
+('The quick brown fox jumps '
+ 'over the lazy dog, and '
+ 'then it sleeps under the '
+ 'old oak tree')
+['The quick brown fox jumps '
+ 'over the lazy dog, and '
+ 'then it sleeps under the '
+ 'old oak tree',
+ 'short']
+{'lines': 'one\n'
+          'two\n'
+          '\n'
+          'three four five '
+          'six seven eight\n',
+ 'text': 'The quick brown '
+         'fox jumps over the '
+         'lazy dog, and then '
+         'it sleeps under '
+         'the old oak tree'}
+'supercalifragilisticexpialidocious'
+(b'\x00\x01\x02\x03\x04\x05\x06\x07'
+ b'\x08\t\n\x0b\x0c\r\x0e\x0f'
+ b'\x10\x11\x12\x13\x14\x15\x16\x17'
+ b'\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f !"#'
+ b"$%&'")
+[b'01234567890123456789'
+ b'0123456789']
+'' [''] ('a '
+ 'b')
+Order(number=17,
+      items=[Item(name='a rather long lamp name',
+                  price=12.5,
+                  tags=['home', 'light', 'second hand', 'blue']),
+             Item(name='pen', price=0.75, tags=[])],
+      note='leave the parcel with the neighbour',
+      color=<Color.BLUE: 2>)
+Order(number=17,
+      items=[Item(name='a rather long '
+                       'lamp name',
+                  price=12.5,
+                  tags=['home',
+                        'light',
+                        'second hand',
+                        'blue']),
+             Item(name='pen',
+                  price=0.75,
+                  tags=[])],
+      note='leave the parcel with the '
+           'neighbour',
+      color=<Color.BLUE: 2>)
+[ Item(name='pen', price=1.5, tags=[]),
+  Item(name='cup', price=3.0, tags=[])]
+Tree(label='root',
+     children=[Tree(label='left left left left left ', children=[]),
+               Tree(label='right right right right right ',
+                    children=[Tree(label='leaf', children=[])])])
+[Point(x=1, y=2),
+ Point(x=3, y=4)]
+[<Plain number 1>,
+ <Plain number 2>]
+{<Level.LOW: 1>: 'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy',
+ <Level.HIGH: 2>: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'}
+[<Color.RED: 1>,
+ <Color.BLUE: 2>]
+{1, 2, 3}
+{'appleappleappleapple',
+ 'figfigfigfig',
+ 'pearpearpearpear'}
+frozenset({'appleappleappleapple',
+           'figfigfigfig',
+           'pearpearpearpear'})
+set()
+[1,
+ 'two',
+ [3,
+  4,
+  5]]
+{'a': 1,
+ 'b': None}
+deque([1, 2, 3])
+deque(['alpha',
+       'beta',
+       'gamma'],
+      maxlen=5)
+deque(['alpha',
+       'beta',
+       'gamma'])
+Counter({'a': 5,
+         'b': 2,
+         'r': 2,
+         'c': 1,
+         'd': 1})
+defaultdict(<class 'list'>, {'even': [2], 'also': [4]})
+defaultdict(<class 'list'>,
+            {'also': [4],
+             'even': [2]})
+OrderedDict([('b',
+              'xxxxxxxxxxxx'),
+             ('a',
+              'yyyyyyyyyyyy')])
+ChainMap({'a': 2,
+          'b': 1},
+         {'c': 3})
+{'more': {'a': [],
+          'z': 'last'},
+ 'name': 'lamp',
+ 'sizes': [1,
+           2.5,
+           None,
+           True]}
+{'more': {'a': [], 'z': 'last'}, 'name': 'lamp', 'sizes': [1, 2.5, None, True]}
+{ 'b': [ 1, 2, 3, 4,
+         5, 6, 7,
+         8],
+  'a': [9]}
+[ 'xxxxxxxxx',
+  'yyyyyyyyy']
+True False False
+True False False
+{'a': [], 'b': [1, 2]} (1, (2,), (3, 4))
+ValueError: indent must be >= 0 ValueError: width must be != 0 ValueError: depth must be > 0 [1] [1]
+"{'a': 2, 'b': 1}\n[1,\n 2,\n 3]\n{'b': 1, 'a': 2}\n"
+[1, 2]
+[3]

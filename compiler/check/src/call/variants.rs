@@ -56,9 +56,16 @@ impl FnCx<'_, '_> {
                 _ => false,
             }
         };
+        let params = self.usual_form((unit, name)).filter(|_| !call.args.iter().any(is_star));
+        let params = params.map_or(&[][..], |at| &found.functions[at].0.params);
         let words = || {
             let named = call.keywords.iter().filter_map(|word| Some((word.name.as_ref()?, word.value)));
-            named.filter(|(word, value)| !is_left(word, *value)).map(|(word, _)| word)
+            let placed = params.iter().zip(&call.args);
+            let is_form =
+                |param: &ast::Param| param.default.is_some() && param.passing != ast::Passing::Keyword;
+            let placed = placed.filter(move |(param, _)| is_form(param));
+            let placed = placed.map(|(param, value)| (&param.name, *value));
+            named.chain(placed).filter(|(word, value)| !is_left(word, *value)).map(|(word, _)| word)
         };
         let mut known = words()
             .map(|word| format!("{name}__{}_{word}", call.args.len()))

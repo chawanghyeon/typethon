@@ -1,0 +1,43 @@
+Node(name='first first first first ',
+     after=Node(name='second second '
+                     'second second ',
+                after=Node(name='third',
+                           after=None,
+                           sizes={}),
+                sizes={}),
+     sizes={<Side.RIGHT: 'right'>: [0,
+                                    1,
+                                    2,
+                                    3,
+                                    4,
+                                    5,
+                                    6,
+                                    7,
+                                    8]})
+{datetime.date(2023, 1, 2): 'yyyyyyyyyyyyyyyyyyyy',
+ datetime.date(2024, 5, 6): 'xxxxxxxxxxxxxxxxxxxx'}
+[Decimal('1.50'),
+ Decimal('2')]
+{PosixPath('a'): 2,
+ PosixPath('b'): 1}
+{'name': 'nnnnnnnnnnnnnnnnnnnn',
+ 'sizes': [1, 2, 3]}
+{9: 4.5,
+ 10: 2.5,
+ 'a': 3.5,
+ 'b': 1.5}
+{'parts': [{'a': 'text text '
+                 'text text '
+                 'text text '
+                 'text text ',
+            'z': 1},
+           [],
+           {}],
+ 'when': None}
+bytearray(b'01234567'
+          b'89abcdef')
+[True,
+ None,
+ 1e+30,
+ inf]
+[Base(name='a'), Long(name='b', text='c')]

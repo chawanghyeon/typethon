@@ -38,6 +38,7 @@ impl FnCx<'_, '_> {
             (Builtin::Same, [left, right]) => self.same_or_equal(*left, *right, span),
             (Builtin::Show, [value, maker]) => self.shows(*value, *maker, span),
             (Builtin::Visit, [visitor, value]) => self.visits(*visitor, *value, span),
+            (Builtin::Fields, [visitor, value]) => self.visits_fields(*visitor, *value, span),
             (Builtin::Take, [reader, holder]) => self.raw_taken(*reader, *holder, span),
             (Builtin::Read, _) => self.raw_read(&made),
             (Builtin::Object, [value]) => self.package_shown(*value).ok_or(Failed),
@@ -77,6 +78,10 @@ impl FnCx<'_, '_> {
     fn by_library(&mut self, known: Builtin, args: &[ast::ExprId], span: Span) -> Option<Checked<ExprId>> {
         match (known, args) {
             (Builtin::Shares, [items]) => Some(self.shares_items(*items, span)),
+            (Builtin::Orders, [value]) => Some(self.expr(*value).map(|made| {
+                let of = self.of(made);
+                self.truth_of(self.world.has_order(&of), span)
+            })),
             (Builtin::Lacks, [text, help, of @ ..]) => Some(self.lacks((*text, *help), of.first(), span)),
             _ => None,
         }

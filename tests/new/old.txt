@@ -904,6 +904,7 @@ run/modules/file_objects.py
 run/modules/file_objects_kept.py
 run/modules/file_opened_after_loop.py
 run/modules/files_closed_entered.py
+run/modules/files_opened_last.py
 run/modules/files_used_once.py
 run/modules/fnmatch_many_stars.py
 run/modules/glob_fnmatch.py
@@ -956,6 +957,7 @@ run/modules/library_itertools_more.py
 run/modules/library_logging_files.py
 run/modules/library_lru_cache.py
 run/modules/library_partial_variables.py
+run/modules/library_pprint.py
 run/modules/library_product_of_call.py
 run/modules/library_product_repeat_once.py
 run/modules/library_renamed_imports.py

@@ -1,5 +1,5 @@
-use types::syntax::Name;
 use types::syntax::diagnostics::{Span, large};
+use types::syntax::{Literal, Name};
 use types::{ExprId, ExprKind, StmtKind, Type};
 
 use crate::context::FnCx;
@@ -29,6 +29,9 @@ impl FnCx<'_, '_> {
     }
 
     fn visits_object(&mut self, visitor: ExprId, value: ExprId, of: &Type, span: Span) -> Checked<ExprId> {
+        if let Some(name) = self.visited_whole(visitor, of) {
+            return self.informed(visitor, name, (vec![of.clone()], vec![value]), span);
+        }
         if self.world.stands_for(of).is_some() {
             let plain = self.plain(value)?;
             return self.visits(visitor, plain, span);
@@ -42,6 +45,36 @@ impl FnCx<'_, '_> {
         }
         let name = self.visited_as(visitor, of).unwrap_or_else(|| "on_other".to_owned());
         self.informed(visitor, &name, (vec![of.clone()], vec![value]), span)
+    }
+
+    fn visited_whole(&self, visitor: ExprId, of: &Type) -> Option<&'static str> {
+        let (class, own) = (self.of(visitor).class()?, of.class()?);
+        let info = &self.world.infos[large(own.0)];
+        let is_open = self.world.classes[own].is_open;
+        let shows =
+            info.data.is_some_and(|data| data.shows) && self.world.find_method(own, "__repr__").is_none();
+        let name = if self.world.members_of(own).is_some() {
+            "on_enum"
+        } else if self.world.record_fields(of).is_some() {
+            "on_record"
+        } else if shows && !is_open && self.world.keyed(of).is_none() {
+            "on_dataclass"
+        } else {
+            return None;
+        };
+        self.world.find_method(class, name).map(|_| name)
+    }
+
+    pub(crate) fn visits_fields(&mut self, visitor: ExprId, value: ExprId, span: Span) -> Checked<ExprId> {
+        let (mut body, value) = self.held_place(value);
+        for (at, name, kind) in self.parts(&self.of(value), |rule| rule.shows) {
+            let label = self.text_literal(&name.unwrap_or_else(|| "".into()), span);
+            body.push(StmtKind::Expr(self.informed(visitor, "on_field", (Vec::new(), vec![label]), span)?));
+            let part = self.part(value, at, &kind, span);
+            body.push(StmtKind::Expr(self.visits(visitor, part, span)?));
+        }
+        let end = self.literal(&Literal::None, span)?;
+        Ok(self.blocked(body, end, span))
     }
 
     fn visited_as(&self, visitor: ExprId, of: &Type) -> Option<String> {

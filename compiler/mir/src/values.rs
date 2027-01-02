@@ -28,6 +28,10 @@ impl<'a> Builder<'a> {
             ExprKind::Set(local, value, then) => {
                 self.bind(*local, *value, expr.span);
                 self.done(*then);
+                let local = self.part(*local, (*value, true));
+                if self.is_plain_owner(local) && self.locals[large(local.0)].name.is_empty() {
+                    self.temps.push(local);
+                }
             }
             ExprKind::Block(stmts, value) => {
                 self.inner(stmts);

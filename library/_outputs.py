@@ -2,6 +2,7 @@ import os
 import sys
 from typing import Self
 
+from _outlet import Outlet
 from _logged import Formatter, LogRecord, Screen, check_level, getLevelName, lets_through
 from traceback import text_of
 from typethon import borrow, inout, own
@@ -136,21 +137,6 @@ class NullHandler(Handler):
 
     def emit(self: inout[Self], record: LogRecord) -> None:
         return
-
-
-class Outlet:
-    def __init__(self, sink: int) -> None:
-        self.sink: int = sink
-        sink_hold(sink, 1)
-
-    def put(self, text: str) -> None:
-        stream = 2 if self.sink == -2 else 1
-        stream_write(stream, self.sink, text)
-        if sink_missed(self.sink):
-            raise ValueError("I/O operation on closed file")
-
-    def __del__(self: inout[Self]) -> None:
-        sink_hold(self.sink, -1)
 
 
 @handle
