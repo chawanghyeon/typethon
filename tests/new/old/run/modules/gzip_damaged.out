@@ -1,0 +1,20 @@
+450 bytes EOFError
+zlib.error Error -3 while decompressing data: invalid block type
+BadGzipFile CRC check failed
+BadGzipFile Incorrect length of data produced
+BadGzipFile Unknown compression method
+2 450 bytes EOFError EOFError
+4 450 bytes EOFError EOFError
+8 450 bytes EOFError EOFError
+16 450 bytes EOFError EOFError
+234 450 bytes EOFError EOFError
+8 zlib.error Error -3 while decompressing data: invalid block type EOFError EOFError
+1 BadGzipFile Not a gzipped file (b'\x1f') BadGzipFile Not a gzipped file (b'\x1f')
+2 EOFError EOFError
+3 EOFError EOFError
+9 EOFError EOFError
+10 EOFError EOFError
+11 EOFError EOFError
+26 EOFError EOFError
+30 EOFError EOFError
+450 bytes 900 bytes 0 bytes BadGzipFile Not a gzipped file (b'x')

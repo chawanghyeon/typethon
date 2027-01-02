@@ -3,7 +3,6 @@ from typing import Self
 
 from typethon import borrow, inout, own
 
-from _cells import Cell, cell
 
 __all__ = [
     "BoundedSemaphore",

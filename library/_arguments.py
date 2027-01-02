@@ -1,7 +1,6 @@
 from collections.abc import Callable
 from typing import Self
 
-from _cells import Cell, cell
 from shutil import get_terminal_size
 from textwrap import fill, wrap
 from typethon import borrow, inout, own

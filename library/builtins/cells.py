@@ -1,8 +1,8 @@
 from typing import Self
 
-from typethon import Raw, inout, own
+from typethon import borrow, inout, own
 
-__all__ = ["Cell", "cell"]
+__all__ = []
 
 
 @handle
@@ -14,6 +14,10 @@ class Cell[S]:
     def __share__(self) -> Cell[S]:
         raw_put(self.holders, 0, raw_at(self.holders, 0) + 1)
         return Cell(self.spot, self.holders)
+
+    @inner
+    def at(self) -> borrow[S]:
+        return raw_at(self.spot, 0)
 
     def __del__(self: inout[Self]) -> None:
         left = raw_at(self.holders, 0) - 1

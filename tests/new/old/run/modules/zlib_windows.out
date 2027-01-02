@@ -1,0 +1,57 @@
+15 -16 Error -2 
+15 -15 Error -3 
+15 -8 Error -3 
+15 -7 Error -2 
+15 0 b'hello'
+15 7 Error -2 
+15 8 Error -3 
+15 15 b'hello'
+15 16 Error -3 
+15 17 Error -2 
+15 23 Error -2 
+15 24 Error -3 
+15 31 Error -3 
+15 32 b'hello'
+15 33 Error -2 
+15 39 Error -2 
+15 40 Error -3 
+15 47 b'hello'
+15 48 Error -2 
+31 -16 Error -2 
+31 -15 Error -3 
+31 -8 Error -3 
+31 -7 Error -2 
+31 0 Error -3 
+31 7 Error -2 
+31 8 Error -3 
+31 15 Error -3 
+31 16 b'hello'
+31 17 Error -2 
+31 23 Error -2 
+31 24 b'hello'
+31 31 b'hello'
+31 32 b'hello'
+31 33 Error -2 
+31 39 Error -2 
+31 40 b'hello'
+31 47 b'hello'
+31 48 Error -2 
+-15 -16 Error -2 
+-15 -15 b'hello'
+-15 -8 b'hello'
+-15 -7 Error -2 
+-15 0 Error -3 
+-15 7 Error -2 
+-15 8 Error -3 
+-15 15 Error -3 
+-15 16 Error -3 
+-15 17 Error -2 
+-15 23 Error -2 
+-15 24 Error -3 
+-15 31 Error -3 
+-15 32 Error -3 
+-15 33 Error -2 
+-15 39 Error -2 
+-15 40 Error -3 
+-15 47 Error -3 
+-15 48 Error -2 

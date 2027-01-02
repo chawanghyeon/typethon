@@ -1,0 +1,6 @@
+첫 줄
+ ['둘\n', '셋'] 16
+b'0123\x00\x00ab\xc3\xa9\r\n' False
+b'ab' [b'c\n', b'def'] 1 b'b' 2 b'ab'
+True
+b'h\xc3\xa9\n'

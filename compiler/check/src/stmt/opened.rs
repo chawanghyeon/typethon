@@ -16,7 +16,7 @@ const TEXT_ONLY: [&str; 3] = ["encoding", "errors", "newline"];
 
 const MODE: &str = "mode";
 
-const BYTES: &str = "__bytes";
+const TWINS: [(&str, char); 2] = [("__bytes", 'b'), ("__text", 't')];
 
 const UNKNOWN: &str = "the mode of `open` tells whether the file gives str or bytes, so it is written where the compiler can read it";
 
@@ -52,12 +52,20 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         let decl = self.world.units[unit].found.functions[at].0;
-        let twin = match self.world.bound(unit, &format!("{}{BYTES}", decl.name)) {
-            Some((home, Bound::Function(twin))) if home == unit && !in_program(unit) => twin,
-            _ => return self.function((unit, at), call, wanted, span),
+        let has_mode = decl.params.iter().any(|param| &*param.name == MODE);
+        let found = TWINS.iter().filter(|_| has_mode).find_map(|(end, letter)| {
+            match self.world.bound(unit, &format!("{}{end}", decl.name)) {
+                Some((home, Bound::Function(twin))) if home == unit && !in_program(unit) => {
+                    Some((twin, *letter))
+                }
+                _ => None,
+            }
+        });
+        let Some((twin, letter)) = found else {
+            return self.function((unit, at), call, wanted, span);
         };
-        let gives_bytes = self.gives_bytes((unit, decl, 0), call)?;
-        self.function((unit, if gives_bytes { twin } else { at }), call, wanted, span)
+        let is_twin = self.has_letter((unit, decl, 0), letter, call)?;
+        self.function((unit, if is_twin { twin } else { at }), call, wanted, span)
     }
 
     pub(crate) fn method_of_bytes(
@@ -67,19 +75,21 @@ impl FnCx<'_, '_> {
         call: &ast::Call,
     ) -> Checked<Option<(usize, usize)>> {
         let Some((home, at)) = self.world.find_method(class, name) else { return Ok(None) };
-        let twin = self.world.find_method(class, &format!("{name}{BYTES}"));
+        let (end, letter) = TWINS[0];
+        let twin = self.world.find_method(class, &format!("{name}{end}"));
         let of = &self.world.class_decls[home];
         let (Some(twin), false, Written::Function(decl)) = (twin, of.in_program(), &of.decl.body[at].kind)
         else {
             return Ok(None);
         };
         let unit = of.unit;
-        Ok(self.gives_bytes((unit, decl, 1), call)?.then_some(twin))
+        Ok(self.has_letter((unit, decl, 1), letter, call)?.then_some(twin))
     }
 
-    fn gives_bytes(
+    fn has_letter(
         &mut self,
         (unit, decl, skipped): (usize, &ast::Function, usize),
+        letter: char,
         call: &ast::Call,
     ) -> Checked<bool> {
         let params = &decl.params[skipped..];
@@ -87,7 +97,7 @@ impl FnCx<'_, '_> {
         let Some(mode) = call.args.get(place).copied().or(word(call, MODE)) else {
             let exprs = &self.world.units[unit].module.exprs;
             let usual = params[place].default.map(|id| &exprs[id].kind);
-            return Ok(matches!(usual, Some(Ast::Literal(Literal::Str(mode))) if mode.contains('b')));
+            return Ok(matches!(usual, Some(Ast::Literal(Literal::Str(mode))) if mode.contains(letter)));
         };
         let at = self.exprs[mode].span;
         let Some(modes) = self.modes_of(mode)? else {
@@ -100,7 +110,7 @@ impl FnCx<'_, '_> {
             let text = format!("`{one}` is no mode of `open`: {why}");
             return self.fail(Code::InvalidArgumentType, at, text);
         }
-        let count = modes.iter().filter(|mode| mode.contains('b')).count();
+        let count = modes.iter().filter(|mode| mode.contains(letter)).count();
         if count > 0 && count < modes.len() {
             let text = "one of these modes opens a text file and another a binary one, which are two types";
             let fix = Fix::help("write one `open` for each of them");
@@ -109,7 +119,7 @@ impl FnCx<'_, '_> {
         let is_text_only = |param: &ast::Param| TEXT_ONLY.contains(&&*param.name);
         let given = call.args.iter().zip(params).find(|(_, param)| is_text_only(param)).map(|(arg, _)| *arg);
         let given = given.or_else(|| TEXT_ONLY.iter().find_map(|name| word(call, name)));
-        if let Some(given) = given.filter(|_| count > 0) {
+        if let Some(given) = given.filter(|_| (count > 0) == (letter == 'b')) {
             let text =
                 "a binary file gives bytes as they are, so it takes no `encoding`, `errors` or `newline`";
             let help = Fix::help("leave it out, or open the file as text");

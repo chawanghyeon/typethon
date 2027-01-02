@@ -259,7 +259,7 @@ def millis_of(seconds: float) -> int:
 def opened[T: (str, bytes)](like: T, file: int, mode: str, buffering: int, coding: Coding) -> IO[T]:
     raw = OpenFile(file, mode, buffering, True)
     if isinstance(like, str):
-        return TextIO(raw, mode, coding[0], coding[1], None, buffering == 1)
+        return TextIO(cell(raw), mode, coding[0], coding[1], None, buffering == 1)
     else:
         return BinaryIO(raw, mode)
 

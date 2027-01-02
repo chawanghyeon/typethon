@@ -886,6 +886,7 @@ run/modules/configparser_shadowed.py
 run/modules/configparser_write_of_a_field.py
 run/modules/copy_keeps_times.py
 run/modules/copyfileobj_length.py
+run/modules/crc_starts.py
 run/modules/create_decimal_is_strict.py
 run/modules/csv_field_limit.py
 run/modules/csv_files.py
@@ -907,6 +908,8 @@ run/modules/glob_stars_below_no_folder.py
 run/modules/global_unpacked.py
 run/modules/groupby_key_as_read.py
 run/modules/guard_environ_changed.py
+run/modules/gzip_damaged.py
+run/modules/gzip_files.py
 run/modules/hash_copied.py
 run/modules/hashing_digests.py
 run/modules/hashing_from_imports.py
@@ -919,6 +922,7 @@ run/modules/io_buffer_loop_stopped.py
 run/modules/io_buffers.py
 run/modules/ipaddress_unspecified.py
 run/modules/isinstance_dates.py
+run/modules/itertools_by_keyword.py
 run/modules/itertools_checked_at_the_call.py
 run/modules/json_byte_order_mark.py
 run/modules/json_decoder.py
@@ -1058,6 +1062,7 @@ run/modules/typing_names.py
 run/modules/unsupported_operation.py
 run/modules/value_before_same_named_method.py
 run/modules/values_like_library_ones.py
+run/modules/zlib_windows.py
 run/numbers/bit_ops.py
 run/numbers/bool_builtin.py
 run/numbers/bytes_to_number.py
@@ -1335,6 +1340,7 @@ run/programs/habits_life.py
 run/programs/stack_vm.py
 run/programs/stream_value_read.py
 run/programs/token_tree.py
+run/strings/bytearray_changes.py
 run/strings/bytearray_of_literal.py
 run/strings/bytearray_value_before_index.py
 run/strings/bytes_all_methods.py

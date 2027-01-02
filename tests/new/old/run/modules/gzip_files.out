@@ -1,0 +1,19 @@
+first café ['second', '', '한글 last']
+True
+first café ['second', '', '한글 last']
+True
+'first caf' 'é\n' 'sec' 'ond\n' '\n한글 last'
+0 ['first café\n', 'second\n', '\n', '한글 last'] True False
+['a\n', 'b\n', 'c\n', 'd']
+['a\r\n', 'b\rc\n', 'd']
+True b'a\r\n' 3 b'b\rc\n' [b'd']
+2 b'\nb' 7 b'd' 8 b''
+True ''
+BadGzipFile Not a gzipped file (b'pl')
+plain text
+EOFError Compressed file ended before the end-of-stream marker was reached
+True
+BadGzipFile CRC check failed 0x1 != 0x7500262c
+True
+no file
+I/O operation on closed file

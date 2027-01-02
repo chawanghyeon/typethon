@@ -8,6 +8,7 @@ mod clock;
 mod copies;
 mod copy;
 mod deep;
+mod deflate;
 mod digests;
 mod digits;
 mod files;

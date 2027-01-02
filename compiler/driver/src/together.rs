@@ -10,9 +10,11 @@ use crate::joined::joined;
 use crate::make::{Effort, compiler, edition, link, object, run, runtime_edition, unit, unless_made};
 use crate::{Checked, Home, Kind};
 
-const SHARED: [&str; 6] = [
+const SHARED: [&str; 8] = [
     "-dynamiclib",
     "-Wl,-dead_strip",
+    "-Wl,-dead_strip_dylibs",
+    "-lz",
     "-Wl,-unexported_symbol,_tt_py*",
     "-Wl,-unexported_symbol,_tt_module*",
     "-undefined",

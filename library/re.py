@@ -4,7 +4,6 @@ from typing import Self
 
 from typethon import Raw, inout
 
-from _cells import Cell, cell
 from _regex_code import Program
 from _regex_run import Machine, add_part, letters_in
 from _regex_tree import PatternError, Template, parse_template

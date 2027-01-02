@@ -1,0 +1,69 @@
+bytearray(b'') bytearray(b'\x00\x00\x00') bytearray(b"it\'s") bytearray(b'\x01\x02\xff') bytearray(b'n\xc3\xa9')
+bytearray(b'\x00\x01\x02\x03\x04') bytearray(b'\x00\x01\x04\t\x10') bytearray(b'\x07') bytearray(b'\x08\t')
+bytearray(b'a?') bytearray(b'\x00\xffA') bytearray(b'twice')
+ValueError negative count
+ValueError byte must be in range(0, 256)
+bytearray(b'Ac\x9cdeZ') 65 101 6
+bytearray(b'Ac\x9cdeZ!xy\x01\x02\x00\x01\x02zztail!') 21
+50 48 49 bytearray(b'Ac\x9cdeZ!xy\x01\x02\x00\x01\x02zztail!')
+bytearray(b'!liatzz\x02\x01\x00\x02\x01yxZed\x9ccA')
+40 True
+bytearray(b'') False True
+bytearray(b'CDE') bytearray(b'ABC') bytearray(b'RST') bytearray(b'AEIMQ') bytearray(b'TSRQPONMLKJIHGFEDCBA') bytearray(b'PMJGD') bytearray(b'') bytearray(b'')
+bytearray(b'AB--FGHIJKLMNOPQRST')
+bytearray(b'01B-insert-FGHIJKLMNOPQR')
+bytearray(b'*1B-*nse*t-F*HIJ*LMN*PQR')
+bytearray(b'1B*ne*-FHI*LN*QR')
+bytearray(b'B**-FHI*LN*Q')
+bytearray(b'B*FIL*')
+bytearray(b'BFL')
+bytearray(b'all new')
+bytearray index out of range
+bytearray index out of range
+bytearray index out of range
+pop index out of range
+bytearray index out of range
+bytearray index out of range
+bytearray index out of range
+pop index out of range
+byte must be in range(0, 256)
+byte must be in range(0, 256)
+byte must be in range(0, 256)
+byte must be in range(0, 256)
+byte must be in range(0, 256)
+ValueError byte must be in range(0, 256)
+byte must be in range(0, 256)
+byte must be in range(0, 256)
+byte must be in range(0, 256)
+byte must be in range(0, 256)
+byte must be in range(0, 256)
+ValueError byte must be in range(0, 256)
+True
+no error
+slice step cannot be zero
+IndexError pop from empty bytearray
+bytearray(b'abbdcd')
+bytearray(b'Hello, World') bytearray(b'Hello, World  ') bytearray(b'  Hello, Worl') bytearray(b'  HELLO, WORLD  ') bytearray(b'  hello, world  ') bytearray(b'  hELLO, wORLD  ')
+[bytearray(b'Hello,'), bytearray(b'World')] [bytearray(b'  Hello'), bytearray(b' World  ')] [bytearray(b'  Hello, W'), bytearray(b'rld  ')] [bytearray(b'Hello,'), bytearray(b'World  ')] (bytearray(b'  Hello'), bytearray(b', '), bytearray(b'World  '))
+bytearray(b'  HeLLo, WorLd  ') bytearray(b'  Helo, World  ') 9 3 6
+True True False True
+  Hello, World   202048656c6c6f2c20576f726c642020 20:20:48:65:6c:6c:6f:2c:20:57:6f:72:6c:64:20:20 bytearray(b'  Hello, World  ') bytearray(b'*****Hello, World****') (bytearray(b'  Hello, W'), bytearray(b'o'), bytearray(b'rld  '))
+[bytearray(b'a'), bytearray(b'b'), bytearray(b'c')] [bytearray(b'a\n'), bytearray(b'b')] bytearray(b'-0007')
+bytearray(b'a,b') bytearray(b'x') bytearray(b'a   b')
+bytearray(b'  He001, W1r0d  ') bytearray(b'  Heo, Word  ')
+True True True False
+1224 114 32 [32, 32, 32, 32] [72, 101, 108] [111, 111, 114]
+0 72 H
+1 101 e
+False True True True False False
+True True False True True False
+bytearray(b'abcabd') bytearray(b'abcx') b'xabc' bytearray
+(1, 2) 1 940605488
+b'\x01\x00\x02\x00rest' b'\x01\x00\x02\x00rest.' b'\x01-\x02-rest'
+bytearray(b'\x01\x00\x02\x00rest') bytearray(b'\x01\x00\x02\x00rest') bytearray(b'\x01\x00\x02\x00rest') [bytearray(b'\x01')] (bytearray(b'\x01'), 1) {'k': bytearray(b'\x01')}
+bytearray(b'one') bytearray(b'One') bytearray(b'one3')
+Frame(kind=3, body=bytearray(b'a\x00b\x00')) True bytearray(b'')
+b'GET /'
+b'Host: x'
+bytearray(b'rest')
+168

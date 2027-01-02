@@ -99,7 +99,12 @@ pub(crate) fn link(runtime: &Path, objects: &[PathBuf], out: &Path, kind: Kind) 
     let mut command = Command::new(compiler());
     command.args(objects).arg(runtime).arg("-o").arg(out);
     let is_mac = cfg!(target_os = "macos");
-    command.arg(if is_mac { "-Wl,-dead_strip" } else { "-Wl,--gc-sections" });
+    let unused = if is_mac {
+        ["-Wl,-dead_strip", "-Wl,-dead_strip_dylibs"]
+    } else {
+        ["-Wl,--gc-sections", "-Wl,--as-needed"]
+    };
+    command.args(unused).arg("-lz");
     match (kind, is_mac) {
         (Kind::Module, true) => {
             command.args(["-bundle", "-undefined", "dynamic_lookup"]);

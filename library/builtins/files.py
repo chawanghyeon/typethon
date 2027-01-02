@@ -140,6 +140,30 @@ class OpenFile:
             pass
         sink_hold(self.sink, -1)
 
+    def pull(self: inout[Self], into: str, at: int, room: int) -> int:
+        return file_read(self.file, into, at, room)
+
+    def push(self: inout[Self], data: str, at: int, count: int) -> int:
+        return file_write(self.file, data, at, count)
+
+    def move(self: inout[Self], by: int, whence: int) -> int:
+        return file_seek(self.file, by, whence)
+
+    def rest(self: inout[Self]) -> int:
+        return file_rest(self.file)
+
+    def cut(self: inout[Self], size: int) -> int:
+        return file_truncate(self.file, size)
+
+    def end(self: inout[Self]) -> int:
+        return file_close(self.file) if self.closes else 0
+
+    def number(self) -> int:
+        return self.file
+
+    def can_move(self: inout[Self]) -> bool:
+        return self.move(0, 1) >= 0
+
     def called(self: inout[Self], path: str, is_removed: bool, ends_at_close: bool) -> None:
         self.name = path
         self.shown = repr(path)
@@ -199,6 +223,14 @@ class OpenFile:
             self.at = 0
 
     def flush(self: inout[Self]) -> None:
+        self.send()
+        if not self.is_standard:
+            self.sync()
+
+    def sync(self: inout[Self]) -> None:
+        pass
+
+    def send(self: inout[Self]) -> None:
         if self.is_standard:
             if self.file == 1 and self.sink <= 0:
                 flush_output()
@@ -207,7 +239,7 @@ class OpenFile:
         sent = 0
         size = len(self.out)
         while sent < size:
-            count = file_write(self.file, self.out.text, sent, size - sent)
+            count = self.push(self.out.text, sent, size - sent)
             if count < 0:
                 del self.out[:sent]
                 done(count)
@@ -223,9 +255,9 @@ class OpenFile:
         self.is_closed = True
         self.ahead = b""
         try:
-            self.flush()
+            self.send()
         finally:
-            failed = file_close(self.file) if self.closes else 0
+            failed = self.end()
             if not self.ends_later:
                 self.remove()
         done(failed)
@@ -233,7 +265,7 @@ class OpenFile:
     def forget(self: inout[Self]) -> None:
         unread = len(self.ahead) - self.at
         if unread > 0:
-            done(file_seek(self.file, -unread, 1))
+            done(self.move(-unread, 1))
         self.ahead = b""
         self.at = 0
 
@@ -245,7 +277,7 @@ class OpenFile:
         self.forget()
         self.out.add_bytes(data)
         if len(self.out) >= self.room:
-            self.flush()
+            self.send()
 
     def taken(self: inout[Self], count: int) -> bytes:
         part = self.ahead.cut(self.at, count)
@@ -259,9 +291,9 @@ class OpenFile:
         if self.is_standard:
             stdin_ask()
         else:
-            self.flush()
+            self.send()
         block = raw_text_new(count)
-        size = done(stdin_take(block, count) if self.is_standard else file_read(self.file, block, 0, count))
+        size = done(stdin_take(block, count) if self.is_standard else self.pull(block, 0, count))
         return bytes(raw_text_end(block, size, size)) if size > 0 else b""
 
     def fill(self: inout[Self]) -> bool:
@@ -277,12 +309,12 @@ class OpenFile:
                 whole.add_bytes(self.taken(len(self.ahead)))
             return whole.seen()
         whole.add_bytes(self.taken(len(self.ahead) - self.at))
-        self.flush()
-        whole.reserve(len(whole) + file_rest(self.file) + 1)
+        self.send()
+        whole.reserve(len(whole) + self.rest() + 1)
         while True:
             whole.reserve(len(whole) + 1)
             size = len(whole)
-            count = done(file_read(self.file, whole.text, size, whole.room - size))
+            count = done(self.pull(whole.text, size, whole.room - size))
             if count == 0:
                 return whole.seen()
             whole.size = size + count
@@ -311,56 +343,72 @@ class OpenFile:
                 break
         return whole.seen()
 
-    def tell(self) -> int:
-        return done(file_seek(self.file, 0, 1)) - (len(self.ahead) - self.at) + len(self.out) + self.pending()
+    def tell(self: inout[Self]) -> int:
+        return done(self.move(0, 1)) - (len(self.ahead) - self.at) + len(self.out) + self.pending()
 
     def seek(self: inout[Self], by: int, whence: int) -> int:
         self.drain()
-        self.forget()
-        self.flush()
-        return done(file_seek(self.file, by, whence))
+        self.send()
+        ahead = self.ahead
+        at = self.at
+        here = self.move(0, 1) if len(ahead) > 0 and whence != 2 else -1
+        place = by + (here - len(ahead) + at if whence == 1 else 0)
+        if here >= 0 and here - len(ahead) <= place <= here:
+            self.at = place - here + len(ahead)
+            return place
+        self.ahead = b""
+        self.at = 0
+        found = self.move(by + at - len(ahead) if whence == 1 else by, whence)
+        if found < 0:
+            self.ahead = ahead
+            self.at = at
+        return done(found)
 
     def truncate(self: inout[Self], size: int | None) -> int:
-        self.flush()
+        self.send()
         long = self.tell() if size is None else size
-        done(file_truncate(self.file, long))
+        done(self.cut(long))
         return long
 
 
 class BinaryIO:
     def __init__(self, raw: own[OpenFile], mode: str) -> None:
-        self.__raw: OpenFile = raw
+        self.__cell: Cell[OpenFile] = cell(raw)
         self.__mode: str = mode
 
+    @inner
+    def stream(self) -> Cell[OpenFile]:
+        return self.__cell
+
     def __repr__(self) -> str:
-        raw = self.__raw
+        raw = self.__cell.at()
         kind = "Random" if raw.reads and raw.writes else "Reader" if raw.reads else "Writer"
         return f"<_io.Buffered{kind} name={raw.shown}>"
 
     @property
     def name(self) -> str:
-        return self.__raw.name
+        return self.__cell.at().name
 
     @property
     def mode(self) -> str:
         made = next((letter for letter in "xa" if letter in self.__mode), "")
-        if self.__raw.reads and self.__raw.writes:
+        if self.__cell.at().reads and self.__cell.at().writes:
             return f"{made}b+" if made != "" else "rb+"
-        return f"{made}b" if made != "" else "rb" if self.__raw.reads else "wb"
+        return f"{made}b" if made != "" else "rb" if self.__cell.at().reads else "wb"
 
     @property
     def closed(self) -> bool:
-        return self.__raw.is_closed
+        return self.__cell.at().is_closed
 
     def __enter__(self) -> Self:
-        self.__raw.must_be_open(f"{CLOSED}.")
+        self.__cell.at().must_be_open(f"{CLOSED}.")
         return self
 
     def __exit__(self: inout[Self], *exc: object) -> None:
-        self.__raw.leave()
+        self.__cell.at().leave()
 
     def __iter__(self) -> Self:
-        self.__raw.must_be_open(f"{CLOSED}.")
+        self.__cell.at().must_be_open(f"{CLOSED}.")
         return self
 
     def __next__(self: inout[Self]) -> bytes:
@@ -370,43 +418,44 @@ class BinaryIO:
         return line
 
     def close(self: inout[Self]) -> None:
-        self.__raw.close()
+        self.__cell.at().close()
 
     def flush(self: inout[Self]) -> None:
-        self.__raw.must_be_open(f"{CLOSED}.")
-        self.__raw.flush()
+        self.__cell.at().must_be_open(f"{CLOSED}.")
+        self.__cell.at().flush()
 
     def fileno(self) -> int:
-        self.__raw.must_be_open(CLOSED)
-        return self.__raw.file
+        self.__cell.at().must_be_open(CLOSED)
+        return self.__cell.at().number()
 
     def isatty(self) -> bool:
         return file_is_terminal(self.fileno())
 
     def readable(self) -> bool:
-        if self.__raw.reads:
-            self.__raw.must_be_open(CLOSED)
-        return self.__raw.reads
+        if self.__cell.at().reads:
+            self.__cell.at().must_be_open(CLOSED)
+        return self.__cell.at().reads
 
     def writable(self) -> bool:
-        if self.__raw.writes:
-            self.__raw.must_be_open(CLOSED)
-        return self.__raw.writes
+        if self.__cell.at().writes:
+            self.__cell.at().must_be_open(CLOSED)
+        return self.__cell.at().writes
 
     def seekable(self) -> bool:
-        return file_seek(self.fileno(), 0, 1) >= 0
+        self.__cell.at().must_be_open(CLOSED)
+        return self.__cell.at().can_move()
 
     def read(self: inout[Self], size: int | None = -1) -> bytes:
-        self.__raw.must_read("read")
+        self.__cell.at().must_read("read")
         if size is not None and size < -1:
             raise ValueError("read length must be non-negative or -1")
-        self.__raw.must_be_open("read of closed file")
-        return self.__raw.all() if size is None or size < 0 else self.__raw.read(size)
+        self.__cell.at().must_be_open("read of closed file")
+        return self.__cell.at().all() if size is None or size < 0 else self.__cell.at().read(size)
 
     def read1(self: inout[Self], size: int = -1) -> bytes:
-        self.__raw.must_read("read1")
-        self.__raw.must_be_open("read of closed file")
-        return b"" if size == 0 else self.__raw.chunk(CHUNK if size < 0 else size)
+        self.__cell.at().must_read("read1")
+        self.__cell.at().must_be_open("read of closed file")
+        return b"" if size == 0 else self.__cell.at().chunk(CHUNK if size < 0 else size)
 
     def readinto(self: inout[Self], buffer: inout[bytearray]) -> int:
         part = self.read(len(buffer))
@@ -414,9 +463,9 @@ class BinaryIO:
         return len(part)
 
     def readline(self: inout[Self], size: int | None = -1) -> bytes:
-        self.__raw.must_read("read")
-        self.__raw.must_be_open("readline of closed file")
-        return self.__raw.readline(-1 if size is None else size)
+        self.__cell.at().must_read("read")
+        self.__cell.at().must_be_open("readline of closed file")
+        return self.__cell.at().readline(-1 if size is None else size)
 
     def readlines(self: inout[Self], hint: int | None = -1) -> list[bytes]:
         lines: list[bytes] = []
@@ -430,10 +479,10 @@ class BinaryIO:
         return lines
 
     def write(self: inout[Self], data: bytes | bytearray) -> int:
-        self.__raw.must_write("write")
-        self.__raw.must_be_open("write to closed file")
+        self.__cell.at().must_write("write")
+        self.__cell.at().must_be_open("write to closed file")
         part = bytes_seen(data)
-        self.__raw.write(part)
+        self.__cell.at().write(part)
         return len(part)
 
     def writelines(self: inout[Self], lines: Iterable[bytes]) -> None:
@@ -443,19 +492,19 @@ class BinaryIO:
             self.write(line)
 
     def tell(self) -> int:
-        self.__raw.must_be_open(CLOSED)
-        return self.__raw.tell()
+        self.__cell.at().must_be_open(CLOSED)
+        return self.__cell.at().tell()
 
     def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
         if whence < 0 or whence > 2:
             raise ValueError(f"whence value {whence} unsupported")
-        self.__raw.must_be_open("seek of closed file")
-        return self.__raw.seek(offset, whence)
+        self.__cell.at().must_be_open("seek of closed file")
+        return self.__cell.at().seek(offset, whence)
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
-        self.__raw.must_write("truncate")
-        self.__raw.must_be_open("truncate of closed file")
-        return self.__raw.truncate(size)
+        self.__cell.at().must_write("truncate")
+        self.__cell.at().must_be_open("truncate of closed file")
+        return self.__cell.at().truncate(size)
 
 
 def tail_start(data: bytes) -> int:
@@ -472,9 +521,9 @@ def tail_start(data: bytes) -> int:
 
 class TextIO:
     def __init__(
-        self, raw: own[OpenFile], mode: str, encoding: str, errors: str, newline: str | None, by_line: bool
+        self, stream: Cell[OpenFile], mode: str, encoding: str, errors: str, newline: str | None, by_line: bool
     ) -> None:
-        self.__raw: OpenFile = raw
+        self.__cell: Cell[OpenFile] = stream
         self.__mode: str = mode
         self.__encoding: str = encoding
         self.__errors: str = errors
@@ -489,11 +538,11 @@ class TextIO:
         self.__tells: bool = True
 
     def __repr__(self) -> str:
-        return f"<_io.TextIOWrapper name={self.__raw.shown} mode={self.__mode!r} encoding={self.__encoding!r}>"
+        return f"<_io.TextIOWrapper name={self.__cell.at().shown} mode={self.__mode!r} encoding={self.__encoding!r}>"
 
     @property
     def name(self) -> str:
-        return self.__raw.name
+        return self.__cell.at().name
 
     @property
     def mode(self) -> str:
@@ -505,7 +554,7 @@ class TextIO:
 
     @property
     def buffer(self) -> BinaryIO:
-        raw = self.__raw
+        raw = self.__cell.at()
         if not raw.is_standard:
             raise UnsupportedOperation("a text file has no `buffer` here: open it in binary mode")
         return BinaryIO(standard_file(raw.file), "rb" if raw.reads else "wb")
@@ -522,7 +571,7 @@ class TextIO:
         if encoding is not None:
             self.__encoding = encoding
             self.__codec = codec_of(encoding)
-            if self.__raw.is_standard and self.__codec != 0:
+            if self.__cell.at().is_standard and self.__codec != 0:
                 raise UnsupportedOperation("a standard stream is always UTF-8")
         if errors is not None:
             self.__errors = errors
@@ -530,7 +579,7 @@ class TextIO:
             self.__newline = newline
         if line_buffering is not None:
             self.__line_buffering = line_buffering
-            if self.__raw.is_standard and self.__raw.file == 1:
+            if self.__cell.at().is_standard and self.__cell.at().file == 1:
                 stdout_by_line(line_buffering)
 
     @property
@@ -543,18 +592,18 @@ class TextIO:
 
     @property
     def closed(self) -> bool:
-        return self.__raw.is_closed
+        return self.__cell.at().is_closed
 
     @inner
     def __is_open(self) -> None:
-        self.__raw.must_be_open(f"{CLOSED}.")
+        self.__cell.at().must_be_open(f"{CLOSED}.")
 
     def __enter__(self) -> Self:
         self.__is_open()
         return self
 
     def __exit__(self: inout[Self], *exc: object) -> None:
-        self.__raw.leave()
+        self.__cell.at().leave()
 
     def __iter__(self) -> Self:
         self.__is_open()
@@ -569,56 +618,57 @@ class TextIO:
         return line
 
     def close(self: inout[Self]) -> None:
-        self.__raw.close()
+        self.__cell.at().close()
 
     def flush(self: inout[Self]) -> None:
         self.__is_open()
-        self.__raw.flush()
+        self.__cell.at().flush()
 
     def fileno(self) -> int:
-        self.__raw.must_be_open(CLOSED)
-        return self.__raw.file
+        self.__cell.at().must_be_open(CLOSED)
+        return self.__cell.at().number()
 
     def isatty(self) -> bool:
         return file_is_terminal(self.fileno())
 
     def readable(self) -> bool:
-        if self.__raw.reads:
-            self.__raw.must_be_open(CLOSED)
-        return self.__raw.reads
+        if self.__cell.at().reads:
+            self.__cell.at().must_be_open(CLOSED)
+        return self.__cell.at().reads
 
     def writable(self) -> bool:
-        if self.__raw.writes:
-            self.__raw.must_be_open(CLOSED)
-        return self.__raw.writes
+        if self.__cell.at().writes:
+            self.__cell.at().must_be_open(CLOSED)
+        return self.__cell.at().writes
 
     def seekable(self) -> bool:
-        return file_seek(self.fileno(), 0, 1) >= 0
+        self.__cell.at().must_be_open(CLOSED)
+        return self.__cell.at().can_move()
 
     @inner
     def sunk(self: inout[Self]) -> int:
         self.__is_open()
-        self.__raw.must_write("not writable")
+        self.__cell.at().must_write("not writable")
         if self.__codec != 0 or self.__newline not in (None, "", "\n"):
             raise UnsupportedOperation("only a UTF-8 file with plain newlines takes what is printed")
-        return self.__raw.sunk()
+        return self.__cell.at().sunk()
 
     @inner
     def printed(self) -> int:
-        return self.__raw.sink if self.__raw.pending() > 0 else 0
+        return self.__cell.at().sink if self.__cell.at().pending() > 0 else 0
 
     @inner
     def shut(self) -> None:
-        sink_clear(self.__raw.sink, True)
+        sink_clear(self.__cell.at().sink, True)
 
     @inner
     def sinks(self: inout[Self]) -> int:
-        return self.__raw.sunk()
+        return self.__cell.at().sunk()
 
     @inner
     def __can_read(self) -> None:
         self.__is_open()
-        self.__raw.must_read("not readable")
+        self.__cell.at().must_read("not readable")
 
     @inner
     def __take(self: inout[Self], new: bytes, is_last: bool) -> None:
@@ -644,7 +694,7 @@ class TextIO:
     @inner
     def __fill(self: inout[Self]) -> bool:
         while self.__at == raw_text_bytes(self.__text):
-            new = self.__raw.chunk(CHUNK)
+            new = self.__cell.at().chunk(CHUNK)
             is_last = len(new) == 0
             if is_last and len(self.__tail) == 0:
                 return False
@@ -665,7 +715,7 @@ class TextIO:
         self.__can_read()
         if size is None or size < 0:
             first = self.__taken(raw_text_bytes(self.__text))
-            self.__take(self.__raw.all(), True)
+            self.__take(self.__cell.at().all(), True)
             return first + self.__taken(raw_text_bytes(self.__text))
         part = self.__letters(size, None)
         self.__give_back()
@@ -696,7 +746,7 @@ class TextIO:
 
     @inner
     def __give_back(self: inout[Self]) -> None:
-        if not self.__raw.is_standard:
+        if not self.__cell.at().is_standard:
             return
         rest = self.__taken(raw_text_bytes(self.__text))
         left = str_encode(rest, self.__encoding, self.__errors) + self.__tail
@@ -731,13 +781,13 @@ class TextIO:
 
     def write(self: inout[Self], text: str) -> int:
         self.__is_open()
-        self.__raw.must_write("not writable")
+        self.__cell.at().must_write("not writable")
         newline = self.__newline
         sent = text if newline is None or newline == "" or newline == "\n" else text.replace("\n", newline)
-        self.__raw.write(str_encode(sent, self.__encoding, self.__errors))
+        self.__cell.at().write(str_encode(sent, self.__encoding, self.__errors))
         self.__forget()
         if self.__line_buffering and ("\n" in text or "\r" in text):
-            self.__raw.flush()
+            self.__cell.at().flush()
         return len(text)
 
     def writelines(self: inout[Self], lines: Iterable[str]) -> None:
@@ -750,7 +800,7 @@ class TextIO:
         self.__is_open()
         if not self.__tells:
             raise OSError("telling position disabled by next() call")
-        after = self.__raw.tell() - len(self.__tail)
+        after = self.__cell.at().tell() - len(self.__tail)
         if self.__at == raw_text_bytes(self.__text):
             return after
         return after - len(self.__chunk) + self.__raw_place()
@@ -784,12 +834,12 @@ class TextIO:
             raise ValueError(f"negative seek position {cookie}")
         place = self.tell() if whence == 1 else cookie
         self.__forget()
-        return self.__raw.seek(place, 2 if whence == 2 else 0)
+        return self.__cell.at().seek(place, 2 if whence == 2 else 0)
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
         self.__is_open()
-        self.__raw.must_write("truncate")
-        return self.__raw.truncate(size)
+        self.__cell.at().must_write("truncate")
+        return self.__cell.at().truncate(size)
 
 
 def letter_size(data: bytes, at: int) -> int:
@@ -859,7 +909,7 @@ def text_of_file(
 ) -> TextIO:
     name = "UTF-8" if encoding is None else encoding
     by_line = buffering == 1 or buffering < 0 and file_is_terminal(raw.file)
-    return TextIO(raw, mode, name, "strict" if errors is None else errors, newline, by_line)
+    return TextIO(cell(raw), mode, name, "strict" if errors is None else errors, newline, by_line)
 
 
 def standard_file(number: int) -> OpenFile:
@@ -870,7 +920,7 @@ def standard_file(number: int) -> OpenFile:
 
 def standard_stream(number: int) -> TextIO:
     how = "backslashreplace" if number == 2 else "strict"
-    return TextIO(standard_file(number), "r" if number == 0 else "w", "utf-8", how, None, number == 2)
+    return TextIO(cell(standard_file(number)), "r" if number == 0 else "w", "utf-8", how, None, number == 2)
 
 
 def input(prompt: str = "", /) -> str:

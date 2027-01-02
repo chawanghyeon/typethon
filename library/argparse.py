@@ -21,7 +21,6 @@ from _arguments import (
     is_suppressed,
     name_of_argument,
 )
-from _cells import Cell, cell
 from typethon import borrow, inout, own
 
 __all__ = [

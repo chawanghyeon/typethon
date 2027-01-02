@@ -1,0 +1,30 @@
+40491 True False
+True
+40491 True False
+True
+40491 True False
+True
+40491 True False
+True
+40486 b'kkcccmore' 40495 3 b'ehhh' 40495
+40495 2405359722
+'첫 줄\r\n둘 3\r\na\r\nb' True
+첫 줄
+|둘 3
+|a
+|b|b'\x1f\x8b\x08\x08\x00\x00\x00\x00\x02\xffgiven.txt\x00JLJ\x06\x00\x00\x00\xff\xffKIM\x03\x00\xef9\x8eK\x06\x00\x00\x00' False
+b'abcdef' b'' 0
+[Errno 9] read() on write-only GzipFile object
+b''
+[Errno 9] write() on read-only GzipFile object
+b'\x1f\x8b\x08\x00\x00\x00\x00\x00\x02' b'\xcbH\xcd\xc9\xc9WH\xaf\xca,\x00\x00\x19j\xd2\xdf\n\x00\x00\x00' 23
+0 b'' BadGzipFile Not a gzipped file (b'\x07\x8b') b'' BadGzipFile Not a gzipped file (b'\xff\x8b')
+1 BadGzipFile Not a gzipped file (b'\x1f') BadGzipFile Not a gzipped file (b'\x1f\x07') BadGzipFile Not a gzipped file (b'\x1f') BadGzipFile Not a gzipped file (b'\x1f\xff')
+2 EOFError Compressed file ended before the end-of-stream marker was reached BadGzipFile Unknown compression method EOFError Compressed file ended before the end-of-stream marker was reached BadGzipFile Unknown compression method
+5 EOFError Compressed file ended before the end-of-stream marker was reached b'hello gzip' EOFError Compressed file ended before the end-of-stream marker was reached b'hello gzip'
+10 EOFError Compressed file ended before the end-of-stream marker was reached error Error -3 while decompressing data: invalid block type EOFError Compressed file ended before the end-of-stream marker was reached error Error -3 while decompressing data: invalid block type
+15 EOFError Compressed file ended before the end-of-stream marker was reached BadGzipFile CRC check failed EOFError Compressed file ended before the end-of-stream marker was reached error Error -3 while decompressing data: invalid distance too far back
+20 EOFError Compressed file ended before the end-of-stream marker was reached BadGzipFile CRC check failed EOFError Compressed file ended before the end-of-stream marker was reached error Error -3 while decompressing data: invalid distance too far back
+24 EOFError Compressed file ended before the end-of-stream marker was reached BadGzipFile CRC check failed EOFError Compressed file ended before the end-of-stream marker was reached BadGzipFile CRC check failed 0xdfff6a19 != 0xdfd26a19
+28 EOFError Compressed file ended before the end-of-stream marker was reached BadGzipFile Incorrect length of data produced EOFError Compressed file ended before the end-of-stream marker was reached BadGzipFile Incorrect length of data produced
+b'hello gziphello gzip' BadGzipFile Not a gzipped file (b'x') BadGzipFile Not a gzipped file (b'ab') b'hello gziphello gzip'

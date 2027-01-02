@@ -1,0 +1,139 @@
+8 3278637884 136249625 True
+2 1794392380 524292 True
+20 1746449456 240124105 True
+8 2250239572 82706610 True
+11 2390237681 272368250 True
+5 1164233810 50790912 True
+23 180864119 599392969 True
+11 3939858133 218890802 True
+8 1299389632 65142910 True
+2 1794392380 524292 True
+20 1797164879 243269837 True
+8 3383324370 25821238 True
+8 3278637884 136249625 True
+2 1794392380 524292 True
+20 1746449456 240124105 True
+8 2250239572 82706610 True
+8 3837217663 164692311 True
+2 1794392380 524292 True
+20 2216897199 241696971 True
+8 2714021399 111149296 True
+7 3604790945 b'\x03\x00'
+0 0 b'tail' True True b'' b'tailx' b''
+9 3761219698 214827560 True
+3 3890380343 15466576 True
+21 3780945408 578356150 True
+9 2734895869 154534337 True
+12 4238096983 371393438 True
+6 1362471376 90833505 True
+24 1004955185 973997515 True
+12 3237704657 313197398 True
+9 1420429650 133562765 True
+3 3890380343 15466576 True
+21 568708246 581764026 True
+9 2811732584 89522501 True
+9 3761219698 214827560 True
+3 3890380343 15466576 True
+21 3780945408 578356150 True
+9 2734895869 154534337 True
+9 266167064 247333478 True
+3 3890380343 15466576 True
+21 2164265803 580060088 True
+9 1290926487 187040255 True
+9 1649406482 b'\x03\x00'
+1 0 b'tail' True True b'' b'tailx' b''
+22 168408268 2164394458 True
+16 3576079938 1232078698 True
+34 2522603371 2886666918 True
+22 4075851552 2016348531 True
+911 34992138 4279258716 True
+905 942196830 460475527 True
+923 3512172756 1638748103 True
+911 1163712916 4273032724 True
+24 1040411449 1992689656 True
+18 3293763846 1343555107 True
+36 2769085593 2859862371 True
+40 1911118026 1722224592 True
+22 168408268 2164394458 True
+16 3576079938 1232078698 True
+34 2522603371 2886666918 True
+22 4075851552 2016348531 True
+22 148241659 2249722392 True
+16 3576079938 1232078698 True
+34 2198967300 2890074792 True
+22 4029466391 2101676465 True
+23 242569689 b'\x03\x00'
+100 800 b'tail' True True b'' b'tailx' b''
+3011 2084040952 2897857190 True
+3005 1352933371 3680356246 True
+3023 397465165 1040239439 True
+3054 852495335 3766224013 True
+3011 541287345 2379926027 True
+3005 1352933371 3680356246 True
+3023 537975004 1830603603 True
+3011 2935269828 1052625347 True
+3011 541287345 2379926027 True
+3005 1352933371 3680356246 True
+3023 537975004 1830603603 True
+3054 3757496038 426050577 True
+3011 2084040952 2897857190 True
+3005 1352933371 3680356246 True
+3023 397465165 1040239439 True
+3054 852495335 3766224013 True
+3011 970905815 2246232804 True
+3005 1352933371 3680356246 True
+3023 3789050405 1435421521 True
+3054 2851857991 3289318603 True
+3012 277232883 b'\x03\x00'
+100 2900 b'tail' True True b'' b'tailx' b''
+61 2366170251 2566654224 True
+55 2415424119 941950751 True
+73 3122602178 3103394572 True
+61 3077747587 2155350185 True
+40011 3717367700 2248278870 True
+40005 2952399931 2533818880 True
+40023 436575727 2115700209 True
+40021 709634506 4211017482 True
+198 3329300504 3073650649 True
+192 865373382 2622566019 True
+210 4091282738 3304665716 True
+100 3749542732 3209376164 True
+61 2366170251 2566654224 True
+55 2415424119 941950751 True
+73 3122602178 3103394572 True
+61 3077747587 2155350185 True
+61 855476614 2810448206 True
+55 2415424119 941950751 True
+73 1622836047 3111914254 True
+61 143122062 2399144167 True
+62 3265044815 b'\x03\x00'
+100 39900 b'tail' True True b'' b'tailx' b''
+-16 Error -2 while preparing to decompress data: inconsistent stream state
+-15 Error -3 while decompressing data: invalid stored block lengths
+-8 Error -3 while decompressing data: invalid stored block lengths
+-7 Error -2 while preparing to decompress data: inconsistent stream state
+0 b'hello hello hello'
+7 Error -2 while preparing to decompress data: inconsistent stream state
+8 Error -3 while decompressing data: invalid window size
+15 b'hello hello hello'
+16 Error -3 while decompressing data: incorrect header check
+31 Error -3 while decompressing data: incorrect header check
+32 b'hello hello hello'
+40 Error -3 while decompressing data: invalid window size
+47 b'hello hello hello'
+48 Error -2 while preparing to decompress data: inconsistent stream state
+Error -5 while decompressing data: incomplete or truncated stream Error -3 while decompressing data: incorrect header check
+Error -5 while decompressing data: incomplete or truncated stream Error -3 while decompressing data: invalid distance too far back
+Error -5 while decompressing data: incomplete or truncated stream Error -3 while decompressing data: invalid distance too far back
+Error -5 while decompressing data: incomplete or truncated stream Error -3 while decompressing data: invalid distance too far back
+Error -5 while decompressing data: incomplete or truncated stream Error -3 while decompressing data: incorrect data check
+Error -5 while decompressing data: incomplete or truncated stream Error -3 while decompressing data: incorrect data check
+b'x\xbb\x1a\x0b\x04]\xcb@0\x15\x12\xd3\x133\xf3\x00:\xdd\x06}' Error 2 while decompressing data
+b'hello world again'
+error Error -3 while setting zdict: invalid input data
+error Error 2 while decompressing data
+ValueError Invalid initialization option
+error Bad compression level
+ValueError Invalid initialization option
+error Error -3 while decompressing data: incorrect header check
+ValueError max_length must be non-negative

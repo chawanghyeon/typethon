@@ -1,6 +1,5 @@
 from typing import NamedTuple, Self
 
-from _cells import Cell, cell
 from _naturals import added, divided, limbs_of, order, root, shifted, taken_from, text_of, times
 from typethon import Raw, inout
 

@@ -2,7 +2,6 @@ from typing import Self
 
 from typethon import Raw, inout
 
-from _cells import Cell
 from _regex_code import (
     AGAIN,
     AGAIN_LAZY,

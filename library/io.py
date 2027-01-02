@@ -9,6 +9,7 @@ __all__ = [
     "SEEK_SET",
     "BytesIO",
     "StringIO",
+    "TextIOWrapper",
     "UnsupportedOperation",
     "open",
 ]
@@ -17,7 +18,6 @@ __lacks__ = {
     "BufferedReader": "write `BinaryIO` of `typing`, the type of a file opened in binary mode",
     "BufferedWriter": "write `BinaryIO` of `typing`, the type of a file opened in binary mode",
     "FileIO": "write `open(path, \"rb\")`",
-    "TextIOWrapper": "write `TextIO` of `typing`, the type of a file opened in text mode",
     "TextIOBase": "write `TextIO` of `typing`",
     "IOBase": "write `TextIO` or `BinaryIO` of `typing`",
 }
@@ -33,7 +33,7 @@ class StringIO(TextIO):
     def __init__(self, initial_value: str | None = "", newline: str | None = "\n") -> None:
         if newline not in (None, "", "\n", "\r", "\r\n"):
             raise ValueError(f"illegal newline value: {newline!r}")
-        super().__init__(OpenFile(None, "r+", -1, False), "r+", "utf-8", "strict", newline, False)
+        super().__init__(cell(OpenFile(None, "r+", -1, False)), "r+", "utf-8", "strict", newline, False)
         self.__made: TextMaker = TextMaker()
         self.__place: int = 0
         self.__letter: int = 0
@@ -275,14 +275,72 @@ class StringIO(TextIO):
         return long
 
 
+class Memory:
+    def __init__(self) -> None:
+        self.made: bytearray = bytearray()
+        self.place: int = 0
+        self.is_shut: bool = False
+
+    def put(self: inout[Self], part: bytes) -> None:
+        size = len(part)
+        if size == 0:
+            return
+        long = len(self.made)
+        if self.place > long:
+            self.made.add_bytes(bytes("\0" * (self.place - long)))
+        if self.place == len(self.made):
+            self.made.add_bytes(part)
+        else:
+            self.made.replace_part(self.place, min(size, long - self.place), part)
+        self.place += size
+
+
+class MemoryFile(OpenFile):
+    def __init__(self, memory: Cell[Memory]) -> None:
+        super().__init__(None, "r+", 0, False)
+        self.is_closed = False
+        self.memory: Cell[Memory] = memory
+
+    def pull(self: inout[Self], into: str, at: int, room: int) -> int:
+        memory = self.memory.at()
+        size = max(min(room, len(memory.made) - memory.place), 0)
+        raw_text_fill(into, at, memory.made.text, memory.place, size)
+        memory.place += size
+        return size
+
+    def push(self: inout[Self], data: str, at: int, count: int) -> int:
+        self.memory.at().put(bytes(bytes_new(data, at, count)))
+        return count
+
+    def move(self: inout[Self], by: int, whence: int) -> int:
+        memory = self.memory.at()
+        place = by + (memory.place if whence == 1 else len(memory.made) if whence == 2 else 0)
+        if place < 0:
+            return -22
+        memory.place = place
+        return place
+
+    def rest(self: inout[Self]) -> int:
+        memory = self.memory.at()
+        return max(len(memory.made) - memory.place, 0)
+
+    def cut(self: inout[Self], size: int) -> int:
+        memory = self.memory.at()
+        if size < len(memory.made):
+            del memory.made[size:]
+        return 0
+
+    def end(self: inout[Self]) -> int:
+        return 0
+
+
 class BytesIO(BinaryIO):
     def __init__(self, initial_bytes: bytes | bytearray | None = None) -> None:
-        super().__init__(OpenFile(None, "r+", -1, False), "r+")
-        self.__made: bytearray = bytearray()
-        self.__place: int = 0
-        self.__is_shut: bool = False
+        memory = cell(Memory())
+        super().__init__(MemoryFile(memory), "r+")
+        self.__memory: Cell[Memory] = memory
         if initial_bytes is not None:
-            self.__made.add_bytes(bytes_seen(initial_bytes))
+            memory.at().made.add_bytes(bytes_seen(initial_bytes))
 
     def __repr__(self) -> str:
         return "<_io.BytesIO object>"
@@ -297,11 +355,11 @@ class BytesIO(BinaryIO):
 
     @property
     def closed(self) -> bool:
-        return self.__is_shut
+        return self.__memory.at().is_shut
 
     @inner
     def __is_open(self) -> None:
-        if self.__is_shut:
+        if self.__memory.at().is_shut:
             raise ValueError(f"{CLOSED}.")
 
     def __enter__(self) -> Self:
@@ -322,8 +380,9 @@ class BytesIO(BinaryIO):
         return line
 
     def close(self: inout[Self]) -> None:
-        self.__is_shut = True
-        self.__made = bytearray()
+        self.__memory.at().is_shut = True
+        self.__memory.at().made = bytearray()
+        self.stream().at().is_closed = True
 
     def flush(self: inout[Self]) -> None:
         self.__is_open()
@@ -349,11 +408,11 @@ class BytesIO(BinaryIO):
 
     def getvalue(self) -> bytes:
         self.__is_open()
-        return self.__made.__bytes__()
+        return self.__memory.at().made.__bytes__()
 
     def tell(self) -> int:
         self.__is_open()
-        return self.__place
+        return self.__memory.at().place
 
     def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
         self.__is_open()
@@ -361,32 +420,32 @@ class BytesIO(BinaryIO):
             raise ValueError(f"invalid whence ({whence}, should be 0, 1 or 2)")
         if whence == 0 and offset < 0:
             raise ValueError(f"negative seek value {offset}")
-        start = self.__place if whence == 1 else len(self.__made) if whence == 2 else 0
-        self.__place = max(start + offset, 0)
-        return self.__place
+        start = self.__memory.at().place if whence == 1 else len(self.__memory.at().made) if whence == 2 else 0
+        self.__memory.at().place = max(start + offset, 0)
+        return self.__memory.at().place
 
     @inner
     def __taken(self: inout[Self], end: int, size: int | None) -> bytes:
-        start = self.__place
+        start = self.__memory.at().place
         if start >= end:
             return b""
         stop = end if size is None or size < 0 else min(end, start + size)
-        self.__place = stop
-        return bytes(bytes_new(self.__made.seen().held, start, stop - start))
+        self.__memory.at().place = stop
+        return bytes(bytes_new(self.__memory.at().made.seen().held, start, stop - start))
 
     def read(self: inout[Self], size: int | None = -1) -> bytes:
         self.__is_open()
-        return self.__taken(len(self.__made), size)
+        return self.__taken(len(self.__memory.at().made), size)
 
     def read1(self: inout[Self], size: int | None = -1) -> bytes:
         return self.read(size)
 
     def readline(self: inout[Self], size: int | None = -1) -> bytes:
         self.__is_open()
-        long = len(self.__made)
-        if self.__place >= long:
+        long = len(self.__memory.at().made)
+        if self.__memory.at().place >= long:
             return b""
-        found = bytes_first(self.__made.seen().held, "\n", self.__place, long)
+        found = bytes_first(self.__memory.at().made.seen().held, "\n", self.__memory.at().place, long)
         return self.__taken(long if found < 0 else found + 1, size)
 
     def readlines(self: inout[Self], hint: int | None = -1) -> list[bytes]:
@@ -403,24 +462,30 @@ class BytesIO(BinaryIO):
     def write(self: inout[Self], data: bytes | bytearray) -> int:
         self.__is_open()
         part = bytes_seen(data)
-        size = len(part)
-        if size == 0:
-            return 0
-        long = len(self.__made)
-        if self.__place > long:
-            self.__made.add_bytes(bytes("\0" * (self.__place - long)))
-        if self.__place == len(self.__made):
-            self.__made.add_bytes(part)
-        else:
-            self.__made.replace_part(self.__place, min(size, long - self.__place), part)
-        self.__place += size
-        return size
+        self.__memory.at().put(part)
+        return len(part)
 
     def truncate(self: inout[Self], size: int | None = None) -> int:
         self.__is_open()
-        long = self.__place if size is None else size
+        long = self.__memory.at().place if size is None else size
         if long < 0:
             raise ValueError(f"negative size value {long}")
-        if long < len(self.__made):
-            del self.__made[long:]
+        if long < len(self.__memory.at().made):
+            del self.__memory.at().made[long:]
         return long
+
+
+def TextIOWrapper(
+    buffer: BinaryIO,
+    encoding: str | None = None,
+    errors: str | None = None,
+    newline: str | None = None,
+    line_buffering: bool = False,
+    write_through: bool = False,
+) -> TextIO:
+    if newline not in (None, "", "\n", "\r", "\r\n"):
+        raise ValueError(f"illegal newline value: {newline}")
+    name = "UTF-8" if encoding is None else encoding
+    how = "strict" if errors is None else errors
+    mode = "r" if buffer.readable() else "w"
+    return TextIO(buffer.stream(), mode, name, how, newline, line_buffering or write_through)
