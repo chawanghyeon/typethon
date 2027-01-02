@@ -127,7 +127,14 @@ impl Loans<'_> {
         }
         match place.root {
             Root::Local(local) if kinds.iter().any(|of| classes.borrows(of)) => {
-                now.get(&local).cloned().unwrap_or_default()
+                let mut held = now.get(&local).cloned().unwrap_or_default();
+                let is_passed = |one: &Place| {
+                    let of = self.body.kind(one, classes, &self.program.values);
+                    classes.borrows(&of) && !classes.lends_from(&of, wanted)
+                };
+                held.places.retain(|one| !is_passed(one));
+                held.changed.retain(|one| !is_passed(one));
+                held
             }
             _ => Held::default(),
         }

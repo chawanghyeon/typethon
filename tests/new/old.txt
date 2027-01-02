@@ -633,6 +633,7 @@ run/functions/iterator_of_own_class.py
 run/functions/keyword_arguments.py
 run/functions/lambda_to_generic_class.py
 run/functions/lambdas_without_parameters.py
+run/functions/library_key_functions.py
 run/functions/literal_containers_read.py
 run/functions/literal_from_a_tested_text.py
 run/functions/literal_kept_past_calls.py
@@ -695,7 +696,12 @@ run/functions/yield_from_added_to_module_value.py
 run/functions/yield_from_closed.py
 run/modules/all_in_program.py
 run/modules/changed_globals.py
+run/modules/groupby_key_as_read.py
+run/modules/itertools_checked_at_the_call.py
 run/modules/library_copy.py
+run/modules/library_itertools_more.py
+run/modules/library_product_of_call.py
+run/modules/library_product_repeat_once.py
 run/modules/module_alias_asyncio.py
 run/modules/module_constants.py
 run/modules/python_header.py

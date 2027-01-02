@@ -6,6 +6,7 @@ use crate::context::FnCx;
 use crate::{Checked, Failed};
 use declare::func::funcs::Scope;
 use declare::func::infer::Binding;
+use declare::func::lent::inside;
 use declare::kind::kinds::function_form;
 use declare::world::in_program;
 
@@ -37,7 +38,7 @@ impl FnCx<'_, '_> {
             let list = self.started(*all, wraps, call.callee)?;
             let class = self.of(list).class().ok_or(Failed)?;
             let of = self.world.infos[large(class.0)].args.first().cloned().ok_or(Failed)?;
-            binding.bind(self.world, annotation, &of);
+            binding.bind(self.world, annotation, inside(&of));
             return Ok(list);
         }
         self.iterates = (!in_program(unit)).then_some(id);
@@ -69,7 +70,8 @@ impl FnCx<'_, '_> {
     ) -> Checked<(Vec<Type>, Vec<Option<ExprId>>)> {
         let wanted = self.wanted.take();
         let declared = Self::declared(decl, skipped);
-        let written = self.placed(&decl.name, &declared, call, span)?;
+        let shown = Name::from(self.callee_shown(unit, &decl.name, call));
+        let written = self.placed(&shown, &declared, call, span)?;
         let mut binding = Binding { unit, found: vec![None; vars.len()], vars };
         let mut hoped = Binding { unit, found: vec![None; vars.len()], vars };
         if let (Some(result), Some(wanted)) = (decl.result, &wanted) {
@@ -96,6 +98,7 @@ impl FnCx<'_, '_> {
         for (inside, id) in waiting {
             self.bind_function((&mut binding, &known), inside, id)?;
         }
+        self.bind_items(decl, &mut binding, span)?;
         let mut args = Vec::new();
         for (name, found) in vars.iter().zip(binding.found) {
             let Some(found) = found else {
@@ -136,7 +139,7 @@ impl FnCx<'_, '_> {
 
     fn callee_shown<'n>(&'n self, unit: usize, name: &'n str, call: &ast::Call) -> &'n str {
         if !in_program(unit) && !self.scope.in_program() {
-            return plain_name(name, true);
+            return plain_name(name, self.world.is_builtin(unit, name));
         }
         self.world.input.sources.text(self.exprs[call.callee].span)
     }

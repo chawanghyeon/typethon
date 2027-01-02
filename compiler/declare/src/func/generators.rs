@@ -1,4 +1,5 @@
 use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::syntax::{ExprId, ExprKind};
 use types::{FuncId, Mode, Type};
 
 use crate::func::funcs::{Func, Key};
@@ -25,6 +26,17 @@ impl World<'_> {
     pub fn pinned<T>(&mut self, span: Span, text: &str) -> Checked<T> {
         self.error_with(Code::PinnedIterator, span, text, Fix::help(PIN));
         Err(Failed)
+    }
+
+    pub fn gives_kept(&self, unit: usize, result: ExprId) -> bool {
+        let exprs = &self.units[unit].module.exprs;
+        match &exprs[result].kind {
+            ExprKind::Name(_) => true,
+            ExprKind::Subscript(of, _) => exprs[*of]
+                .name()
+                .is_some_and(|name| &**name == classes::GENERATOR && self.special(unit, name).is_none()),
+            _ => false,
+        }
     }
 
     pub fn stepped(&mut self, owner: FuncId, at: usize, kind: Type) -> Checked<FuncId> {

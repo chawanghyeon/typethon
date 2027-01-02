@@ -1,0 +1,39 @@
+error[move-out-of-borrow]: `kept` returns a new list whose items it only borrows
+  --> itertools_refused.py:12:12
+   |
+12 |     return list(itertools.chain(items, items))
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return copies of the items (unsafe fix)
+
+error[borrowed-mutation]: cannot change `itertools.chain(items)`; its items belong to the lists it borrows from
+  --> itertools_refused.py:19:17
+   |
+19 |     for item in itertools.chain(items):
+   |                 ^^^^^^^^^^^^^^^^^^^^^^
+   = help: collect `copy.deepcopy` of each item into a list of its own
+
+error[unsupported-syntax]: typethon has no `itertools.tee`: make a list of the items once, `items = list(...)`, and loop over it as often as needed
+  --> itertools_refused.py:24:12
+   |
+24 |     a, b = itertools.tee([1, 2])
+   |            ^^^^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: typethon does not have `itertools.nothing` yet
+  --> itertools_refused.py:25:11
+   |
+25 |     print(itertools.nothing(3))
+   |           ^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-arguments]: `itertools.zip_longest` has no parameter `fill`
+  --> itertools_refused.py:26:48
+   |
+26 |     print(itertools.zip_longest([1], [2], fill=3))
+   |                                                ^
+
+error[invalid-argument-type]: argument 2 of `chain` must be list[int], got list[str]
+  --> itertools_refused.py:27:37
+   |
+27 |     print(list(itertools.chain([1], ["a"])))
+   |                                     ^^^^^
+
+6 errors

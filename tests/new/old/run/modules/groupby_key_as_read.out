@@ -1,0 +1,5 @@
+2 [5, 5]
+ZeroDivisionError integer division or modulo by zero
+first 2
+[(10, [1, 1]), (2, [4, 5]), (10, [1])]
+[]

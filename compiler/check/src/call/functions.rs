@@ -187,6 +187,10 @@ impl<'a> FnCx<'_, 'a> {
         span: Span,
     ) -> Checked<ExprId> {
         match args.as_slice() {
+            [_, _, ..] if known == Builtin::Best => self.best(name, &args, span),
+            [base, power] if known == Builtin::Pow => {
+                self.combined(types::syntax::Binary::Pow, *base, *power, span)
+            }
             _ if known == Builtin::Print => {
                 self.printed(args.into_iter().map(|arg| (arg, false)).collect(), Vec::new(), span)
             }

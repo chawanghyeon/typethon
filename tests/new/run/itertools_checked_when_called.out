@@ -1,0 +1,17 @@
+Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize.
+r must be non-negative
+[1, 2, 3]
+[0, 0, 0]
+['a', 'b', 'c']
+[1, 2, 3]
+[(1, 2, 'a'), (None, 3, 'b'), (None, None, 'c')] [(1, 2, 4), (0, 3, 5), (0, 0, 6)]
+3
+4
+5
+a
+b
+c
+d
+5 6
+[8] [3]
+[1, 5, 5]

@@ -6,6 +6,7 @@ use types::{ClassId, ExprId, ExprKind, Hold, LocalId, Start, Type};
 use crate::context::FnCx;
 use crate::{Checked, Failed};
 use declare::name::names::classes;
+use declare::world::in_program;
 
 impl FnCx<'_, '_> {
     pub(crate) fn name(&mut self, name: &Name, span: Span) -> Checked<ExprId> {
@@ -152,6 +153,17 @@ impl FnCx<'_, '_> {
         let module = self.exprs[of].name().filter(|module| !self.is_variable(module))?;
         let home = self.world.module_unit(self.scope.unit, module)?;
         self.world.member(home, name)
+    }
+
+    pub(crate) fn part_of_function(&self, of: ast::ExprId, name: &Name) -> Option<(usize, Bound)> {
+        let (unit, bound) = match &self.exprs[of].kind {
+            ast::ExprKind::Name(of) if !self.is_variable(of) => self.world.bound(self.scope.unit, of)?,
+            ast::ExprKind::Attribute(of, name) => self.of_module(*of, name)?,
+            _ => return None,
+        };
+        let Bound::Function(at) = bound else { return None };
+        let whole = &self.world.units[unit].found.functions[at].0.name;
+        self.world.bound(unit, &format!("{whole}__{name}")).filter(|(unit, _)| !in_program(*unit))
     }
 
     pub(crate) fn default(&mut self, start: &Start, span: Span) -> Checked<ExprId> {

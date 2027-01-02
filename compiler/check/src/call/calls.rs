@@ -184,7 +184,7 @@ impl FnCx<'_, '_> {
         let other = self.variant((unit, at), call, is_only);
         if let Some(other) = other {
             self.read_whole((unit, other), call, is_only, span)?;
-            return self.by_variant((unit, at, other), (call, is_unpacked), wanted, span);
+            return self.by_variant((unit, at, other), (call, is_only, is_unpacked), wanted, span);
         }
         let waited = call.args.first().filter(|_| is_unpacked && !in_program(unit));
         self.unpacks = waited.map(|arg| self.exprs[*arg].span);
@@ -212,7 +212,10 @@ impl FnCx<'_, '_> {
     ) -> Checked<(Vec<Type>, Vec<Option<ExprId>>)> {
         let vars = self.world.vars_of(unit, decl);
         self.wanted = wanted.cloned();
-        self.inferred(Maker { unit, decl, skipped: 0, of: None, known: Vec::new() }, &vars, call, span)
+        let maker = Maker { unit, decl, skipped: 0, of: None, known: Vec::new() };
+        let (mut args, made) = self.inferred(maker, &vars, call, span)?;
+        self.lend_items((unit, decl), &mut args, &made);
+        Ok((args, made))
     }
 
     pub(crate) fn construct(&mut self, decl: usize, call: &ast::Call, span: Span) -> Checked<ExprId> {

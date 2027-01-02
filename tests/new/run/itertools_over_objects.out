@@ -1,0 +1,18 @@
+a
+b
+c
+d
+1 ['a', 'b']
+2 ['c']
+Item(name='a', size=1)
+Item(name='b', size=1)
+a b
+a c
+b c
+a 1
+a 2
+b 1
+b 2
+c 1
+c 2
+Item(name='a', size=1)

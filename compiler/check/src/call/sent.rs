@@ -23,15 +23,7 @@ impl FnCx<'_, '_> {
         {
             return Ok(made);
         }
-        if let Ast::Call(inner) = &exprs[of].kind
-            && self.is_builtin(inner.callee, "super")
-        {
-            return self.above(name, call, span);
-        }
-        if let Some(class) = self.class_written(of) {
-            return self.class_call(class, name, call, span);
-        }
-        if let Some(made) = self.by_template(of, name, call, span)? {
+        if let Some(made) = self.sent_as_written(of, name, (call, wanted), span)? {
             return Ok(made);
         }
         let made = self.iterating(of)?;
@@ -42,6 +34,27 @@ impl FnCx<'_, '_> {
             return self.sort_sent(made, name, call, span);
         }
         self.sent_to(made, name, call, span)
+    }
+
+    fn sent_as_written(
+        &mut self,
+        of: ast::ExprId,
+        name: &Name,
+        (call, wanted): (&ast::Call, Option<&Type>),
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        if let Some(bound) = self.part_of_function(of, name) {
+            return self.call_bound(bound, (name, call), wanted, span).map(Some);
+        }
+        if let Ast::Call(inner) = &self.exprs[of].kind
+            && self.is_builtin(inner.callee, "super")
+        {
+            return self.above(name, call, span).map(Some);
+        }
+        if let Some(class) = self.class_written(of) {
+            return self.class_call(class, name, call, span).map(Some);
+        }
+        self.by_template(of, name, call, span)
     }
 
     fn sent_to_name(

@@ -254,7 +254,8 @@ impl FnCx<'_, '_> {
         match func.home.filter(|_| func.makes() || &*func.name == "__init__") {
             Some(home) => self.world.class_decls[home].decl.name.clone(),
             None if !func.scope.in_program() => {
-                crate::call::infer::plain_name(&func.name, func.home.is_none()).into()
+                let is_builtin = func.home.is_none() && self.world.is_builtin(func.scope.unit, &func.name);
+                crate::call::infer::plain_name(&func.name, is_builtin).into()
             }
             None => func.name.clone(),
         }

@@ -145,6 +145,7 @@ difference is listed; no other expected output changes. The output of CPython is
 | module | what differs from CPython |
 |---|---|
 | `math` | an integer result past 64 bits raises `OverflowError`; `gamma` and `lgamma` may differ in the last digit, because the C compiler of CPython joins a product and a sum into one step on some processors |
+| `itertools` | `tee` is refused, as its parts share one iterator; `starmap` takes pairs; `product`, `chain` and `zip_longest` take inputs of different types up to three or four, and more of one type; a group of `groupby` keeps its items after the next group is asked for; `count` stops at 64 bits |
 
 ### Stage 3
 

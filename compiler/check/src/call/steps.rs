@@ -1,10 +1,12 @@
-use types::syntax::diagnostics::{Code, Fix, large};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Many};
-use types::{ExprId, FuncId, ParamType, Type};
+use types::{ExprId, ExprKind, FuncId, ParamType, Type};
 
 use crate::Checked;
 use crate::call::args::Arguments;
 use crate::context::FnCx;
+use declare::func::infer::Binding;
+use declare::func::lent::inside;
 use declare::func::nested::Nested;
 use declare::name::names::{classes, functions};
 
@@ -29,6 +31,9 @@ impl FnCx<'_, '_> {
             && self.world.takes_steps(unit, annotation)
         {
             let made = self.expr(given)?;
+            if self.yields.is_none() && !self.scope.in_program() {
+                return Ok(made);
+            }
             let lends = self.world.library_for(functions::STEPS_LENT, vec![gives, result])?;
             return self.send(lends, made, Vec::new(), exprs[given].span);
         }
@@ -74,6 +79,29 @@ impl FnCx<'_, '_> {
         all.id = self.world.stepped(all.id, place, self.of(value))?;
         all.params = self.world.func(all.id).params.clone();
         all.made.push((place, value));
+        Ok(())
+    }
+
+    pub(super) fn bind_items(
+        &mut self,
+        decl: &ast::Function,
+        binding: &mut Binding,
+        span: Span,
+    ) -> Checked<()> {
+        for (at, var) in decl.vars.iter().enumerate() {
+            let exprs = &self.world.units[binding.unit].module.exprs;
+            let (Some(bound), Some(Some(held))) = (var.bound, binding.found.get(at).cloned()) else {
+                continue;
+            };
+            let Ast::Subscript(_, item) = exprs[bound].kind else { continue };
+            let held = inside(&held).clone();
+            let local = self.hidden(held.clone(), span);
+            let read = self.add(ExprKind::Local(local), held, span);
+            let gives = self.object_source(read, span)?.gives;
+            let given = self.joined_up(gives, span);
+            let of = self.world.lented(&self.of(given));
+            binding.bind(self.world, item, &of);
+        }
         Ok(())
     }
 }

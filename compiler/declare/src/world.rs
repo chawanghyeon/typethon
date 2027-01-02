@@ -242,6 +242,10 @@ impl<'a> World<'a> {
         self.library_for(helper, Vec::new())
     }
 
+    pub fn is_builtin(&self, unit: usize, name: &str) -> bool {
+        self.library.get(name).is_some_and(|(of, _)| *of == unit)
+    }
+
     pub fn library_for(&mut self, helper: Helper, args: Vec<Type>) -> Checked<FuncId> {
         self.library_called(helper.text(), args)
     }

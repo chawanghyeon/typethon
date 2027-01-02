@@ -1,0 +1,26 @@
+made 0 2
+[(1, 2), (1, 3), (2, 3)]
+made 0 0
+[()]
+ValueError r must be non-negative
+made 1 2
+[(1, 2), (1, 3), (2, 1), (2, 3), (3, 1), (3, 2)]
+made 1 0
+[()]
+ValueError r must be non-negative
+made 2 2
+[(1, 1), (1, 2), (1, 3), (2, 2), (2, 3), (3, 3)]
+made 2 0
+[()]
+ValueError r must be non-negative
+made 3 2
+[1, 2]
+made 3 0
+[]
+ValueError Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize.
+made 4 2
+[1, 3]
+ValueError Step for islice() must be a positive integer or None.
+ValueError Step for islice() must be a positive integer or None.
+ValueError Indices for islice() must be None or an integer: 0 <= x <= sys.maxsize.
+[('a', 'b'), ('b', 'a')] ['a', 'b', 'c']

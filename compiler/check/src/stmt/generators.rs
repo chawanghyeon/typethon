@@ -71,7 +71,7 @@ impl<'a> FnCx<'_, 'a> {
     ) -> Option<Yields> {
         let (exprs, unit) = (self.exprs, self.scope.unit);
         let span = decl.result.map_or(self.world.func(self.id).span, |id| exprs[id].span);
-        let gives_kept = decl.result.is_some_and(|id| !in_program(unit) && exprs[id].name().is_some());
+        let gives_kept = !in_program(unit) && decl.result.is_some_and(|id| self.world.gives_kept(unit, id));
         match (has_yield, parts, result) {
             (true, Some((Type::None, _)), _) if in_program(unit) => {
                 let text = format!("`{name}` yields values; an `Iterator[None]` yields nothing");

@@ -126,6 +126,11 @@ impl World<'_> {
         Some(format!("typethon has no `{module}.{name}`: {why}"))
     }
 
+    pub fn lack_read(&self, unit: usize, home: &str, name: &Name) -> Option<String> {
+        let Some(Bound::Module(module)) = self.units[unit].found.bound(home) else { return None };
+        self.told_lack(module, name)
+    }
+
     fn own_home(&self, module: &str, name: &Name) -> Option<Name> {
         let core = HOMES.iter().chain(&MORE);
         let is_core = core.clone().any(|(home, _)| *home == module);

@@ -1,0 +1,25 @@
+1 a
+1 b
+2 c
+1 ['a', 'b']
+2 ['c']
+1 Item(name='a', size=1)
+2 Item(name='c', size=2)
+1 2
+2 2
+1 2
+2 1
+1 a 2
+2 c 1
+1 [Item(name='a', size=1), Item(name='b', size=1)]
+2 [Item(name='c', size=2)]
+2
+1
+2
+1
+[Item(name='a', size=1), Item(name='b', size=1)]
+[Item(name='c', size=2)]
+[Item(name='a', size=1), Item(name='b', size=1)]
+[Item(name='c', size=2)]
+6
+[Item(name='a', size=1), Item(name='b', size=1), Item(name='c', size=2), Item(name='a', size=1), Item(name='b', size=1), Item(name='c', size=2)]

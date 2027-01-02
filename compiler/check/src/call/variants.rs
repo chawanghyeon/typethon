@@ -7,6 +7,7 @@ use crate::Checked;
 use crate::call::args::Sent;
 use crate::context::FnCx;
 use declare::func::funcs::has;
+use declare::name::names::classes;
 use declare::world::in_program;
 
 impl FnCx<'_, '_> {
@@ -23,9 +24,10 @@ impl FnCx<'_, '_> {
         let only = is_only.then(|| format!("{name}__only"));
         let last = if is_only { "_only" } else { "" };
         let count = is_plain.then(|| format!("{name}__{}{last}", call.args.len()));
-        let words = call.keywords.iter().filter_map(|word| word.name.as_ref());
-        let mut known = words
-            .map(|word| format!("{name}__{word}"))
+        let words = || call.keywords.iter().filter_map(|word| word.name.as_ref());
+        let mut known = words()
+            .map(|word| format!("{name}__{}_{word}", call.args.len()))
+            .chain(words().map(|word| format!("{name}__{word}")))
             .chain(count)
             .chain(only)
             .filter(|_| !in_program(unit));
@@ -58,13 +60,14 @@ impl FnCx<'_, '_> {
     pub(super) fn by_variant(
         &mut self,
         (unit, base, at): (usize, usize, usize),
-        (call, is_unpacked): (&ast::Call, bool),
+        (call, is_only, is_unpacked): (&ast::Call, bool, bool),
         wanted: Option<&Type>,
         span: Span,
     ) -> Checked<ExprId> {
         let (decl, _) = self.world.units[unit].found.functions[at];
         let (args, made) = self.told_args((unit, decl), call, wanted, span)?;
-        let is_same = args.len() > 1 && args.windows(2).all(|pair| pair[0] == pair[1]);
+        let is_joined = is_only || self.has_mark((unit, at), "unpacked");
+        let is_same = is_joined && args.len() > 1 && args.windows(2).all(|pair| pair[0] == pair[1]);
         if !is_same && !is_unpacked && self.is_marked((unit, at), "unpacked") {
             return self.no_mixed_results(call.callee, &args, span);
         }
@@ -76,8 +79,36 @@ impl FnCx<'_, '_> {
         self.invoke(id, Sent { own: None, call, made }, span)
     }
 
-    fn is_marked(&self, (unit, at): (usize, usize), name: &str) -> bool {
+    pub(super) fn lend_items(
+        &self,
+        (unit, decl): (usize, &ast::Function),
+        args: &mut [Type],
+        made: &[Option<ExprId>],
+    ) {
+        let exprs = &self.world.units[unit].module.exprs;
+        let head = decl.result.and_then(|id| match &exprs[id].kind {
+            Ast::Subscript(head, _) => exprs[*head].name(),
+            _ => None,
+        });
+        if in_program(unit) || head.is_none_or(|head| !matches!(&**head, "Iterator" | classes::GENERATOR)) {
+            return;
+        }
+        let given: Vec<Type> = made.iter().flatten().map(|value| self.of(*value)).collect();
+        let is_held = |of: &Type| {
+            let item = |got: &Type| self.world.args_as(got, classes::LIST)?.first().cloned();
+            given.iter().any(|got| got == of || item(got).as_ref() == Some(of))
+        };
+        for of in args.iter_mut().filter(|of| is_held(of)) {
+            *of = self.world.lented(of);
+        }
+    }
+
+    fn is_marked(&self, func: (usize, usize), name: &str) -> bool {
+        self.scope.in_program() && self.has_mark(func, name)
+    }
+
+    fn has_mark(&self, (unit, at): (usize, usize), name: &str) -> bool {
         let of = &self.world.units[unit];
-        self.scope.in_program() && has(&of.module.exprs, &of.found.functions[at].0.decorators, name)
+        has(&of.module.exprs, &of.found.functions[at].0.decorators, name)
     }
 }

@@ -255,7 +255,7 @@ impl FnCx<'_, '_> {
         self.by_type("round_to", &[value, digits], span)
     }
 
-    fn best(&mut self, name: &str, values: &[ExprId], span: Span) -> Checked<ExprId> {
+    pub(super) fn best(&mut self, name: &str, values: &[ExprId], span: Span) -> Checked<ExprId> {
         let Some((first, rest)) = values.split_first() else {
             return Err(Failed);
         };
