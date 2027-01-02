@@ -121,7 +121,7 @@ impl<'a> FnCx<'_, 'a> {
             _ => value,
         };
         let line = format!("yield from {}", text(self.exprs[whole].span));
-        if self.world.runs_unseen(self.body) {
+        if self.world.runs_unseen(self.scope.unit, self.body) {
             return Fix::unsafe_one(format!("write `{line}`"), vec![Edit { span: last, text: line }]);
         }
         let held = self.world.func(self.id).decl.and_then(|decl| decl.result);

@@ -60,8 +60,8 @@ fn inside_contract(exprs: &ast::Exprs, id: ast::ExprId) -> ast::ExprId {
 }
 
 impl World<'_> {
-    pub fn runs_unseen(&self, body: &[Stmt]) -> bool {
-        let exprs = &self.units[PROGRAM].module.exprs;
+    pub fn runs_unseen(&self, unit: usize, body: &[Stmt]) -> bool {
+        let exprs = &self.units[unit].module.exprs;
         let mut made = BTreeSet::new();
         let mut is_quiet = true;
         each_stmt(body, &mut |stmt| {

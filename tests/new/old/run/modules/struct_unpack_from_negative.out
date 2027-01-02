@@ -1,0 +1,8 @@
+(67305985,)
+(134678021,)
+not enough data to unpack 4 bytes at offset -3
+not enough data to unpack 4 bytes at offset -1
+(67305985,)
+unpack_from requires a buffer of at least 9 bytes for unpacking 4 bytes at offset 5 (actual buffer size is 8)
+unpack_from requires a buffer of at least 12 bytes for unpacking 4 bytes at offset 8 (actual buffer size is 8)
+offset -9 out of range for 8-byte buffer

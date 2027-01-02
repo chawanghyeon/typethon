@@ -179,6 +179,7 @@ difference is listed; no other expected output changes. The output of CPython is
 | `hashlib`, `hmac`, `secrets` | the digests are plain Rust in `sys/src/digests/`, with the SHA-256 instructions of arm64; a hash keeps its state, not the data it was fed; `scrypt` and `secrets.SystemRandom` are missing |
 | `binascii`, `base64` | written in typethon, as CPython 3.14.8 reads padding; `uu` and quoted-printable are missing |
 | `uuid` | written in typethon over four words of 32 bits; `.int` raises `OverflowError` above 63 bits; `uuid1` and `uuid6` use a random node |
+| `struct` | written in typethon; a format may be any text, and its layout is kept as CPython keeps it; the written type decides what `unpack` gives, as `row: tuple[int, bytes] = struct.unpack("<I4s", data)`, and without one each value is an `Any`; an unsigned number above 63 bits raises `OverflowError` |
 | `zoneinfo` | zones are read from `PYTHONTZPATH` or the system, not from the package `tzdata`; `ZoneInfo.from_file`, `no_cache`, `clear_cache` and `reset_tzpath` are missing |
 | all | where versions of CPython differ, as `textwrap` with a width of one letter and `quantiles` of one point, a library does what the newest does |
 

@@ -962,6 +962,7 @@ run/modules/makedirs_dot.py
 run/modules/module_alias_asyncio.py
 run/modules/module_constants.py
 run/modules/module_name_at_top_level.py
+run/modules/module_name_shadowed.py
 run/modules/module_names.py
 run/modules/none_arguments_of_libraries.py
 run/modules/open_chosen_modes.py
@@ -1026,6 +1027,12 @@ run/modules/statistics_of_equal_data.py
 run/modules/stdout_encoding.py
 run/modules/strftime_long.py
 run/modules/stringio_line_ends_kept.py
+run/modules/struct_annotated_constants.py
+run/modules/struct_class_constants.py
+run/modules/struct_names_elsewhere.py
+run/modules/struct_pointers.py
+run/modules/struct_shadowed.py
+run/modules/struct_unpack_from_negative.py
 run/modules/subprocess_closed_input.py
 run/modules/subprocess_environment.py
 run/modules/subprocess_errors.py
