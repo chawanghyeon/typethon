@@ -1,0 +1,6 @@
+False True
+(None, None) ('other', 'other')
+None True
+['one'] ['one'] [] ['one']
+(b'+/8=', b'\xfb\xff') (b'-_8=', b'\xfb\xff')
+True False

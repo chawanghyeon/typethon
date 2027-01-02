@@ -47,8 +47,11 @@ impl Kept<'_> {
     }
 
     fn lent_by(&self, place: &Place) -> Option<LocalId> {
-        let is_whole =
-            place.path.iter().all(|step| matches!(step, Inside::Deref | Inside::Lent | Inside::Member(_)));
+        let is_whole = place.path.iter().all(|step| match step {
+            Inside::Deref | Inside::Lent => true,
+            Inside::Member(of) => self.program.classes.may_be_closure(of),
+            _ => false,
+        });
         match place.root {
             Root::Local(local) if is_whole => self.lent.get(&local).copied(),
             _ => None,

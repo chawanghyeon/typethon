@@ -907,12 +907,18 @@ run/modules/glob_stars_below_no_folder.py
 run/modules/global_unpacked.py
 run/modules/groupby_key_as_read.py
 run/modules/guard_environ_changed.py
+run/modules/hash_copied.py
+run/modules/hashing_digests.py
+run/modules/hashing_from_imports.py
+run/modules/hashing_other_names.py
+run/modules/hmac_without_digestmod.py
 run/modules/import_name_given_again.py
 run/modules/import_named_like_another.py
 run/modules/imported_members.py
 run/modules/io_buffer_loop_stopped.py
 run/modules/io_buffers.py
 run/modules/ipaddress_unspecified.py
+run/modules/isinstance_dates.py
 run/modules/itertools_checked_at_the_call.py
 run/modules/json_byte_order_mark.py
 run/modules/json_decoder.py
@@ -956,6 +962,8 @@ run/modules/makedirs_dot.py
 run/modules/module_alias_asyncio.py
 run/modules/module_constants.py
 run/modules/module_name_at_top_level.py
+run/modules/module_names.py
+run/modules/none_arguments_of_libraries.py
 run/modules/open_chosen_modes.py
 run/modules/os_descriptors.py
 run/modules/os_environ.py
@@ -1052,6 +1060,7 @@ run/numbers/decimal_compare_format.py
 run/numbers/decimal_errors.py
 run/numbers/decimal_exponents_at_the_ends.py
 run/numbers/decimal_format_specials.py
+run/numbers/decimal_in_collections.py
 run/numbers/decimal_large_powers.py
 run/numbers/decimal_nan_payload.py
 run/numbers/decimal_ownership.py
@@ -1086,6 +1095,7 @@ run/numbers/range_bounds.py
 run/numbers/small_builtins.py
 run/numbers/sum_of_tests.py
 run/numbers/to_no_bytes.py
+run/numbers/uuid_parts_removed_in_order.py
 run/optionals/any_annotated_borrow.py
 run/optionals/any_compared_from_right.py
 run/optionals/any_from_dict_get.py
@@ -1150,6 +1160,7 @@ run/optionals/optional_empty_literal.py
 run/optionals/optional_equality.py
 run/optionals/optional_into_union.py
 run/optionals/optional_membership.py
+run/optionals/optional_presence.py
 run/optionals/optional_read_borrows.py
 run/optionals/optional_read_temporary.py
 run/optionals/optionals.py
@@ -1387,6 +1398,8 @@ run/strings/strings.py
 run/strings/substring_search_exhaustive.py
 run/strings/template_digits_of_scripts.py
 run/strings/translate_tables.py
+run/strings/uuid_basic.py
+run/strings/uuid_namespace_values.py
 run/strings/word_count.py
 ui/classes/abstract_built.py
 ui/classes/abstract_without_abc.py
