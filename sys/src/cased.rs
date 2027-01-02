@@ -1,6 +1,7 @@
+use crate::cursor::byte_of;
 use crate::letters;
 use crate::state::{State, Text};
-use crate::strings::{byte_of, is_space, signed, size};
+use crate::strings::{is_space, signed, size};
 
 const GROUPS: [&str; 35] = [
     "Ii\u{130}\u{131}",
@@ -86,8 +87,8 @@ unsafe extern "C" fn tt_letter_is(_state: &mut State, letter: i64, how: i64) -> 
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_letter_byte(_state: &mut State, text: Text, letter: i64) -> i64 {
-    signed(byte_of(text, size(letter)))
+unsafe extern "C" fn tt_letter_byte(state: &mut State, text: Text, letter: i64) -> i64 {
+    signed(byte_of(state, text, size(letter)))
 }
 
 #[unsafe(no_mangle)]

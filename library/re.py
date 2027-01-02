@@ -79,9 +79,6 @@ A = ASCII = RegexFlag.ASCII
 kept: dict[tuple[str, int], Cell[Program]] = {}
 
 
-def letter_byte(text: str, letter: int) -> int: ...
-
-
 def held_of[T: (str, bytes)](text: T) -> str:
     if isinstance(text, str):
         return text

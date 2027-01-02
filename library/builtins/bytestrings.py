@@ -158,23 +158,27 @@ class bytes:
     def replace(self, old: bytes, new: bytes, count: int = -1) -> bytes:
         return bytes(bytes_replaced(self.held, old.held, count, new.held))
 
-    def startswith(self, part: bytes | tuple[bytes, ...], start: int | None = None, stop: int | None = None) -> bool:
-        whole = self[start:stop]
-        if isinstance(part, bytes):
-            return whole.begins(part)
-        for one in part:
-            if whole.begins(one):
+    @inner
+    def stands(self, parts: bytes | tuple[bytes, ...], start: int | None, stop: int | None, last: bool) -> bool:
+        size = raw_text_bytes(self.held)
+        first = 0 if start is None else start
+        end = size if stop is None else stop
+        first = max(first + size, 0) if first < 0 else first
+        end = max(end + size, 0) if end < 0 else min(end, size)
+        if first > end:
+            return False
+        if isinstance(parts, bytes):
+            return stands_at(self.held, parts.held, first, end, last)
+        for part in parts:
+            if stands_at(self.held, part.held, first, end, last):
                 return True
         return False
 
+    def startswith(self, part: bytes | tuple[bytes, ...], start: int | None = None, stop: int | None = None) -> bool:
+        return self.stands(part, start, stop, False)
+
     def endswith(self, part: bytes | tuple[bytes, ...], start: int | None = None, stop: int | None = None) -> bool:
-        whole = self[start:stop]
-        if isinstance(part, bytes):
-            return whole.finishes(part)
-        for one in part:
-            if whole.finishes(one):
-                return True
-        return False
+        return self.stands(part, start, stop, True)
 
     @inner
     def only_byte(self) -> int:
@@ -182,21 +186,11 @@ class bytes:
             raise TypeError(f"ord() expected a character, but string of length {len(self)} found")
         return self[0]
 
-    @inner
-    def begins(self, part: bytes) -> bool:
-        size = len(part)
-        return size <= len(self) and self.cut(0, size) == part
-
-    @inner
-    def finishes(self, part: bytes) -> bool:
-        size = len(part)
-        return size <= len(self) and self.cut(len(self) - size, size) == part
-
     def removeprefix(self, part: bytes) -> bytes:
-        return self.cut(len(part), len(self) - len(part)) if self.begins(part) else self
+        return self.cut(len(part), len(self) - len(part)) if self.startswith(part) else self
 
     def removesuffix(self, part: bytes) -> bytes:
-        return self.cut(0, len(self) - len(part)) if self.finishes(part) else self
+        return self.cut(0, len(self) - len(part)) if self.endswith(part) else self
 
     @inner
     def stripped(self, among: bytes | None, how: int) -> bytes:

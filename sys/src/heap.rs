@@ -1,6 +1,8 @@
 use std::ffi::{c_int, c_void};
 use std::ptr::null_mut;
 
+use crate::cursor::Cursor;
+
 const STEP: usize = 16;
 const KINDS: usize = 64;
 const PAGE: usize = 1 << 16;
@@ -26,6 +28,7 @@ pub(crate) struct Heap {
     used: usize,
     grown: *mut c_void,
     room: usize,
+    pub(crate) cursor: Cursor,
 }
 
 fn reserved() -> usize {
@@ -80,6 +83,12 @@ impl Heap {
         made
     }
 
+    fn forget_cursor(&mut self, place: *mut c_void) {
+        if self.cursor.start == place.wrapping_byte_add(crate::state::HEADER).cast() {
+            self.cursor.start = std::ptr::null();
+        }
+    }
+
     #[inline]
     fn kind_of(place: *mut c_void) -> usize {
         unsafe { *place.map_addr(|at| at & !(PAGE - 1)).cast::<usize>() }
@@ -91,6 +100,7 @@ impl Heap {
             if place == self.grown {
                 self.grown = null_mut();
             }
+            self.forget_cursor(place);
             return unsafe { free(place) };
         }
         let kind = Self::kind_of(place);
@@ -114,6 +124,7 @@ impl Heap {
     pub(crate) fn grown(&mut self, place: *mut c_void, size: usize) -> *mut c_void {
         if !self.holds(place) {
             self.grown = null_mut();
+            self.forget_cursor(place);
             return unsafe { realloc(place, size) };
         }
         let room = self.room(place);

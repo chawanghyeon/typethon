@@ -1,5 +1,6 @@
 use crate::casing::{capitalized, folded, is_title, swapped, titled};
 use crate::copy::copy;
+use crate::cursor::{byte_of, letters_before};
 use crate::digits::{Place, count};
 use crate::letters::{decimal, is_digit, is_letter, is_numeric, is_word};
 use crate::marks::is_name;
@@ -15,37 +16,30 @@ pub(crate) fn signed(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
-pub(crate) fn byte_of(whole: Text, letter: usize) -> usize {
-    if whole.is_ascii() {
-        return letter.min(whole.long);
-    }
-    let text = whole.read();
-    text.char_indices().nth(letter).map_or(text.len(), |(at, _)| at)
-}
-
-fn letters_before(text: Text, byte: usize) -> i64 {
-    signed(if text.is_ascii() { byte } else { text.read()[..byte].chars().count() })
-}
-
 fn cut(state: &mut State, whole: Text, part: &str) -> Str {
     let letters = if whole.is_ascii() { part.len() } else { part.chars().count() };
     Str::made(state, part.as_bytes(), letters)
 }
 
-fn part<'t>(text: Text, start: i64, stop: i64) -> Option<(usize, &'t str)> {
+fn part<'t>(state: &mut State, text: Text, start: i64, stop: i64) -> Option<(usize, &'t str)> {
     let long = signed(text.letters());
     let placed = |at: i64| if at < 0 { (at + long).max(0) } else { at };
     let (start, stop) = (placed(start), placed(stop).min(long));
     if start > stop {
         return None;
     }
-    let (start, stop) = (byte_of(text, size(start)), byte_of(text, size(stop)));
+    let (start, stop) = (byte_of(state, text, size(start)), byte_of(state, text, size(stop)));
     Some((start, &text.read()[start..stop]))
 }
 
-fn sought(text: Text, (start, stop): (i64, i64), found: impl Fn(&str) -> Option<usize>) -> i64 {
-    let at = part(text, start, stop).and_then(|(first, inside)| found(inside).map(|at| first + at));
-    at.map_or(-1, |at| letters_before(text, at))
+fn sought(
+    state: &mut State,
+    text: Text,
+    (start, stop): (i64, i64),
+    found: impl Fn(&str) -> Option<usize>,
+) -> i64 {
+    let at = part(state, text, start, stop).and_then(|(first, inside)| found(inside).map(|at| first + at));
+    at.map_or(-1, |at| signed(letters_before(state, text, at)))
 }
 
 #[unsafe(no_mangle)]
@@ -102,8 +96,8 @@ unsafe extern "C" fn tt_letter_at(state: &mut State, text: Text, at: i64) -> Str
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_str_cut(state: &mut State, text: Text, start: i64, count: i64, step: i64) -> Str {
     if step == 1 {
-        let first = byte_of(text, size(start));
-        let last = byte_of(text, size(start).saturating_add(size(count)));
+        let first = byte_of(state, text, size(start));
+        let last = byte_of(state, text, size(start).saturating_add(size(count)));
         return cut(state, text, &text.read()[first..last]);
     }
     let text = text.read();
@@ -113,19 +107,13 @@ unsafe extern "C" fn tt_str_cut(state: &mut State, text: Text, start: i64, count
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_str_first(
-    _state: &mut State,
-    text: Text,
-    wanted: Text,
-    start: i64,
-    stop: i64,
-) -> i64 {
-    sought(text, (start, stop), |inside| seek::sought(inside.as_bytes(), wanted.bytes()))
+unsafe extern "C" fn tt_str_first(state: &mut State, text: Text, wanted: Text, start: i64, stop: i64) -> i64 {
+    sought(state, text, (start, stop), |inside| seek::sought(inside.as_bytes(), wanted.bytes()))
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_str_last(_state: &mut State, text: Text, wanted: Text, start: i64, stop: i64) -> i64 {
-    sought(text, (start, stop), |inside| inside.rfind(wanted.read()))
+unsafe extern "C" fn tt_str_last(state: &mut State, text: Text, wanted: Text, start: i64, stop: i64) -> i64 {
+    sought(state, text, (start, stop), |inside| inside.rfind(wanted.read()))
 }
 
 #[unsafe(no_mangle)]
@@ -151,9 +139,8 @@ unsafe extern "C" fn tt_byte_cut(state: &mut State, text: Text, start: i64, stop
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_str_stands(_state: &mut State, text: Text, wanted: Text, last: bool) -> bool {
-    let (text, wanted) = (text.read(), wanted.read());
-    if last { text.ends_with(wanted) } else { text.starts_with(wanted) }
+unsafe extern "C" fn tt_str_stands(_state: &mut State, text: Text, wanted: Text, at: i64) -> bool {
+    text.bytes().get(size(at)..).is_some_and(|rest| rest.starts_with(wanted.bytes()))
 }
 
 #[unsafe(no_mangle)]

@@ -7,6 +7,7 @@ mod children;
 mod clock;
 mod copies;
 mod copy;
+mod cursor;
 mod deep;
 mod deflate;
 mod digests;

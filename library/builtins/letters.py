@@ -109,31 +109,40 @@ def str_rindex(text: str, part: str, start: int | None = None, stop: int | None 
     return at
 
 
-def any_stands(text: str, parts: str | tuple[str, ...], last: bool) -> bool:
+def any_stands(text: str, parts: str | tuple[str, ...], start: int, stop: int, last: bool) -> bool:
     if isinstance(parts, str):
-        return str_stands(text, parts, last)
+        return stands_at(text, parts, start, stop, last)
     for part in parts:
-        if str_stands(text, part, last):
+        if stands_at(text, part, start, stop, last):
             return True
     return False
 
 
+def stands_between(
+    text: str, parts: str | tuple[str, ...], start: int | None, stop: int | None, last: bool
+) -> bool:
+    size = len(text)
+    first = 0 if start is None else start
+    end = size if stop is None else stop
+    first = max(first + size, 0) if first < 0 else first
+    end = max(end + size, 0) if end < 0 else min(end, size)
+    return first <= end and any_stands(text, parts, letter_byte(text, first), letter_byte(text, end), last)
+
+
 def str_startswith__1(text: str, part: str | tuple[str, ...]) -> bool:
-    return any_stands(text, part, False)
+    return any_stands(text, part, 0, raw_text_bytes(text), False)
 
 
 def str_startswith(text: str, part: str | tuple[str, ...], start: int | None, stop: int | None = None) -> bool:
-    cut = cut_between(text, start, stop)
-    return False if cut is None else any_stands(cut, part, False)
+    return stands_between(text, part, start, stop, False)
 
 
 def str_endswith__1(text: str, part: str | tuple[str, ...]) -> bool:
-    return any_stands(text, part, True)
+    return any_stands(text, part, 0, raw_text_bytes(text), True)
 
 
 def str_endswith(text: str, part: str | tuple[str, ...], start: int | None, stop: int | None = None) -> bool:
-    cut = cut_between(text, start, stop)
-    return False if cut is None else any_stands(cut, part, True)
+    return stands_between(text, part, start, stop, True)
 
 
 def mapped_letter(other: int | str | None) -> str:

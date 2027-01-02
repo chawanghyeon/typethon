@@ -32,7 +32,15 @@ def byte_cut(text: str, start: int, stop: int) -> str: ...
 
 
 @inner
-def str_stands(text: str, part: str, last: bool) -> bool: ...
+def str_stands(text: str, part: str, at: int) -> bool: ...
+
+
+def letter_byte(text: str, letter: int) -> int: ...
+
+
+def stands_at(text: str, part: str, start: int, stop: int, last: bool) -> bool:
+    size = raw_text_bytes(part)
+    return size <= stop - start and str_stands(text, part, stop - size if last else start)
 
 
 @inner
@@ -339,11 +347,11 @@ def str_isidentifier(text: str) -> bool:
 
 
 def str_removeprefix(text: str, part: str) -> str:
-    return byte_cut(text, raw_text_bytes(part), raw_text_bytes(text)) if str_stands(text, part, False) else text
+    return byte_cut(text, raw_text_bytes(part), raw_text_bytes(text)) if str_stands(text, part, 0) else text
 
 
 def str_removesuffix(text: str, part: str) -> str:
-    if part == "" or not str_stands(text, part, True):
+    if part == "" or not stands_at(text, part, 0, raw_text_bytes(text), True):
         return text
     return byte_cut(text, 0, raw_text_bytes(text) - raw_text_bytes(part))
 
@@ -370,7 +378,7 @@ def str_center(text: str, width: int, fill: str = " ") -> str:
 
 def str_zfill(text: str, width: int) -> str:
     zeros = str_times("0", width - raw_text_letters(text))
-    if str_stands(text, "-", False) or str_stands(text, "+", False):
+    if str_stands(text, "-", 0) or str_stands(text, "+", 0):
         return byte_cut(text, 0, 1) + zeros + byte_cut(text, 1, raw_text_bytes(text))
     return zeros + text
 
