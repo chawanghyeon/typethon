@@ -23,6 +23,7 @@ uv run typethon build --module examples/hello.py
 - [What "safe" means](docs/reference/safety.md): the promise, the condition each type keeps and where values are checked.
 - [Architecture](docs/internals/architecture.md): the compiler stages, each modeled on rustc, CPython or another
   compiler, and how a program passes through them.
+- [The compiler in Rust, inside](docs/internals/compiler.md): its crates, its stages and its library.
 - [Testing](docs/internals/testing.md): the kinds of tests and the checks every commit passes.
 - [Ownership trials](docs/design/ownership-trials.md): real programs written under the ownership rules, and which
   Python habits stay rejected and why.
@@ -31,6 +32,7 @@ uv run typethon build --module examples/hello.py
 - [Target structure](docs/design/structure.md): the plan that brings the compiler in line with the concept, with the state
   of each step
 - [The compiler in Rust](docs/design/rust-compiler.md): why the compiler moves to Rust and libraries out of it, and in which order.
+- [Calls of packages](docs/design/package-calls.md): what a module compiled by the compiler in Rust and an installed package can give each other.
 - [Next features](docs/design/next-features.md): what the six rules leave out, as threads, with the programs each stops and a
   recommendation
 - [Module state](docs/design/module-state.md): module-level values, which are read-only today, and the ways a store

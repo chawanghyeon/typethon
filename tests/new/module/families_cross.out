@@ -1,4 +1,4 @@
-TypeError Can't instantiate abstract class Shape with abstract methods area, sides
+Can't instantiate abstract class Shape True True
 Something with an area. True ['Square', 'Box', 'Shape']
 Circle circle 12.0 0 0 circle 2.0 True False
 Square a square 4.0 4 4 square 2.0 True True

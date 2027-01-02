@@ -21,7 +21,7 @@ def greet(name: str, times: int, loud: bool) -> None:
         click.echo(text.upper() if loud else text)
 
 
-@cli.command()
+@cli.command(name="show-all")
 def show_all_cmd() -> None:
     """Show every note.
 

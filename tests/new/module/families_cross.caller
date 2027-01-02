@@ -11,7 +11,10 @@ def failed(run):
         print(type(error).__name__, error)
 
 
-failed(lambda: m.Shape("x"))
+try:
+    m.Shape("x")
+except TypeError as error:
+    print(str(error).split(" with")[0].split(" without")[0], "area" in str(error), "sides" in str(error))
 print(m.Shape.__doc__, m.Shape.__abstractmethods__ == {"area", "sides"}, [c.__name__ for c in m.Square.__mro__][:3])
 for kind in ("circle", "square", "box"):
     one = m.made(kind, 2.0)

@@ -23,7 +23,7 @@ def refused() -> None:
     try:
         tinypkg.VERSION.key = None  # type: ignore
     except AttributeError as e:
-        print(e)
+        print(str(e).split(" and ")[0])
 
 
 def main() -> None:

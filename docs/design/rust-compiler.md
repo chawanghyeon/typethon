@@ -137,7 +137,7 @@ difference is listed; no other expected output changes. The output of CPython is
 | 1 | done | the check of a commit 0.2 s with nothing changed, 2.4 s after an edit of `xtask`; 17 examples in `tests/limits`, each refused |
 | 2 | done | an edit of the compiler and its build 0.64 s, a small program built 0.06 s, 1,000 lines checked 0.003 s, all tests 2.5 s, the check of a commit 1 to 3 s, build folder and cache 1.1 GB; `cargo xtask linux` passed |
 | 3 | done | measured on 2027-01-02, see "Stage 3" |
-| 4 | built; the Linux run is open | [package-calls.md](package-calls.md) lists what works. Measured on 2027-01-02: a small program built 0.11 s, 1,000 lines checked 0.03 s, a build after one edit 0.18 s, the compiler built again 1.5 to 2.5 s, the check of a commit 14 s, all tests 59.8 s with a busy machine and up to 64.7 s before, build folder and cache 2.1 GB after a cleanup. 19 of the 20 benchmarks take at most 1.03 times the older compiler by seven runs; `tree` gives 1.06, in its known spread. On Linux every program passes; 4 module tests need click, typer or numpy, which the container lacks |
+| 4 | done | [package-calls.md](package-calls.md) lists what works. Measured on 2027-01-02: a small program built 0.11 s, 1,000 lines checked 0.03 s, a build after one edit 0.18 s, the compiler built again 1.5 to 2.5 s, the check of a commit 14 s, all tests 59.8 s with a busy machine and up to 64.7 s before, build folder and cache 2.1 GB after a cleanup. 19 of the 20 benchmarks take at most 1.03 times the older compiler by seven runs; `tree` gives 1.06, in its known spread. `cargo xtask linux` passed, with click, typer and numpy of Ubuntu |
 
 ### Stage 3
 
@@ -288,8 +288,5 @@ no longer inlined, stand without their reason; and `unused.rs` of `xtask` counts
 
 ## Questions
 
-1. **The Linux container lacks the packages that four module tests call.** `xtask/linux.Dockerfile` installs clang and Python alone, so `cargo xtask linux`
-   stops at `import click`. Before: the run fails there. After: the image also installs the click, typer and numpy of `uv.lock`, and the run
-   covers every test. `xtask` is protected, so the user makes or allows this change.
-2. **All tests take 60 s, which is the limit of stage 3.** Stage 4 added 28 module tests and about 10 s. The table has no column for stages 4 and 5; stage 6 allows
-   120 s. Should stages 4 and 5 use a limit between the two, or should the time come down first?
+None is open. The user decided on 2027-01-02 that the Linux container has click, typer and numpy, and that all tests may take 90 s in
+stage 5, between the 60 s of stage 3 and the 120 s of stage 6. `limits.toml`, which only the user changes, has no table for stage 5 yet.

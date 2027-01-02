@@ -209,9 +209,9 @@ def in_a_thread(f, *args):
 
 
 def told(f):
-    where = inspect.signature(f)
+    where = str(inspect.signature(f)).replace("typing.Annotated", "Annotated")
     notes = {name: getattr(a, "__name__", str(a)) for name, a in f.__annotations__.items()}
-    return f"{f.__name__}{where} {f.__doc__!r} {notes} {f.__qualname__} {f.__module__}"
+    return f"{f.__name__}{where} {inspect.getdoc(f)!r} {notes} {f.__qualname__} {f.__module__}"
 
 
 def hint(f, name):

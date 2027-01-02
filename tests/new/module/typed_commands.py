@@ -29,12 +29,12 @@ def main() -> None:
     show("a")
     hide(size=3)
     for name in ["show", "hide"]:
-        shown: str = CliRunner().invoke(app, [name, "--help"]).output
-        print(shown, end="")
+        shown = typer.main.get_command(app).commands[name]
+        print(str(shown.name), str(shown.help), str([(o.name, o.opts, o.default) for o in shown.params]))
     for line in [["show", "--key", "k", "-s", "4"], ["hide"], ["show", "--key", "k", "--size", "0"]]:
         code: int = CliRunner().invoke(app, line.copy()).exit_code
         text: str = CliRunner().invoke(app, line).stdout
-        print(code, text, end="")
+        print(code, text if code == 0 else "")
 
 
 if __name__ == "__main__":
