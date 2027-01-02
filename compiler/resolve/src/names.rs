@@ -7,7 +7,7 @@ use types::syntax::{
 };
 
 use crate::exports::exports;
-use crate::runs::{Load, is_read_outside, is_run, names_bound, names_changed};
+use crate::runs::{Load, Scopes, is_run, names_bound, names_changed};
 use crate::{File, Folded, entry, fold};
 
 const TOP_LEVEL: &str = "the top level holds def, class, imports, `NAME = value`, statements that run when the module loads \
@@ -83,6 +83,7 @@ struct Reader<'a, 'f> {
     file: &'f mut File<'a>,
     found: Resolved<'a>,
     changed: BTreeSet<Name>,
+    scopes: Scopes,
 }
 
 pub fn resolve<'a>(file: &mut File<'a>) -> Resolved<'a> {
@@ -107,7 +108,8 @@ pub fn resolve<'a>(file: &mut File<'a>) -> Resolved<'a> {
         named: BTreeMap::new(),
         failed: BTreeSet::new(),
     };
-    let mut reader = Reader { file, found, changed };
+    let scopes = Scopes::of(&file.module.exprs, body);
+    let mut reader = Reader { file, found, changed, scopes };
     for stmt in body {
         match &stmt.kind {
             StmtKind::Function(function) => reader.function(function, stmt.span),
@@ -133,7 +135,7 @@ pub fn resolve<'a>(file: &mut File<'a>) -> Resolved<'a> {
     found
 }
 
-fn globals_of(body: &[Stmt], found: &mut BTreeSet<Name>) {
+pub(crate) fn globals_of(body: &[Stmt], found: &mut BTreeSet<Name>) {
     for stmt in body {
         match &stmt.kind {
             StmtKind::Global(names) => found.extend(names.iter().cloned()),
@@ -237,7 +239,8 @@ impl<'a> Reader<'a, '_> {
                 continue;
             }
             let is_defined = matches!(self.found.bound(&name), Some(Bound::Function(_) | Bound::Class(_)));
-            if is_defined || !is_shown && !is_read_outside(exprs, &name, stmt) {
+            let is_shown = is_shown && !name.trim_matches('_').is_empty();
+            if is_defined || !is_shown && !self.scopes.is_read_outside(exprs, &name, stmt) {
                 continue;
             }
             let at = self.found.values.len();

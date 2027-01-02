@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 use types::syntax::diagnostics::Span;
-use types::syntax::{ExprId, ExprKind, Exprs, Literal, Name, Stmt, StmtKind, Unary};
+use types::syntax::{ExprId, ExprKind, Exprs, Function, Literal, Name, Stmt, StmtKind, Unary};
 
-use declare::read::flow::{each_expr, each_stmt, targets};
+use declare::read::flow::{each_expr, each_stmt, targets, walk};
 
 fn ends_turns(body: &[Stmt]) -> bool {
     let mut again = false;
@@ -56,33 +56,51 @@ pub(crate) fn only_called(exprs: &Exprs, body: &[Stmt], name: &Name) -> bool {
     is_plain && others == 1
 }
 
-pub(crate) fn unread(exprs: &Exprs, body: &[Stmt]) -> BTreeSet<Name> {
-    let (mut set, mut is_plain) = (Vec::new(), true);
-    let mut read = BTreeSet::new();
-    each_stmt(body, &mut |stmt| {
-        is_plain &= !is_nested(stmt);
-        match &stmt.kind {
-            StmtKind::Assign(all, _) => {
-                all.iter().for_each(|one| targets(exprs, *one, &mut set));
-                let names = all.iter().filter_map(|one| name_of(exprs, *one));
-                read.extend(names.cloned());
-            }
-            StmtKind::For { target, .. } => targets(exprs, *target, &mut set),
-            _ => {}
+fn named_inside(exprs: &Exprs, func: &Function, found: &mut BTreeSet<Name>) {
+    for usual in func.params.iter().filter_map(|param| param.default) {
+        walk(exprs, usual, &mut |id| named_at(exprs, id, found));
+    }
+    each_expr(exprs, &func.body, &mut |id| named_at(exprs, id, found));
+    each_stmt(&func.body, &mut |stmt| {
+        if let StmtKind::Function(inner) = &stmt.kind {
+            named_inside(exprs, inner, found);
         }
+    });
+}
+
+fn named_at(exprs: &Exprs, id: ExprId, found: &mut BTreeSet<Name>) {
+    match &exprs[id].kind {
+        ExprKind::Name(name) => found.extend([name.clone()]),
+        ExprKind::Lambda(func) => named_inside(exprs, func, found),
+        _ => {}
+    }
+}
+
+pub(crate) fn unread(exprs: &Exprs, body: &[Stmt]) -> BTreeSet<Name> {
+    let (mut set, mut read) = (Vec::new(), BTreeSet::new());
+    each_stmt(body, &mut |stmt| match &stmt.kind {
+        StmtKind::Assign(all, _) => {
+            all.iter().for_each(|one| targets(exprs, *one, &mut set));
+            let names = all.iter().filter_map(|one| name_of(exprs, *one));
+            read.extend(names.cloned());
+        }
+        StmtKind::For { target, .. } => targets(exprs, *target, &mut set),
+        StmtKind::Function(func) => named_inside(exprs, func, &mut read),
+        StmtKind::Global(names) => read.extend(names.iter().cloned()),
+        _ => {}
     });
     each_expr(exprs, body, &mut |id| {
         if let ExprKind::Many { over, .. } = &exprs[id].kind {
             over.iter().for_each(|one| targets(exprs, one.target, &mut set));
         }
-        is_plain &= !matches!(exprs[id].kind, ExprKind::Lambda(..));
     });
     each_expr(exprs, body, &mut |id| {
-        read.extend(name_of(exprs, id).filter(|_| !set.contains(&id)).cloned());
+        if !set.contains(&id) {
+            named_at(exprs, id, &mut read);
+        }
     });
     let names = set.iter().filter_map(|id| name_of(exprs, *id));
-    let unread = names.filter(|name| is_plain && !read.contains(*name));
-    unread.cloned().collect()
+    names.filter(|name| !read.contains(*name)).cloned().collect()
 }
 
 pub(super) fn never_empty(exprs: &Exprs, items: ExprId) -> bool {

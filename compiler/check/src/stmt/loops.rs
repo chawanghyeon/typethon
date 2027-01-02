@@ -118,6 +118,9 @@ impl<'a> FnCx<'_, 'a> {
                 let at = self.module_value(name).ok_or(Failed)?;
                 (self.hidden(Type::Int, self.exprs[target].span), self.world.values[at].kind.clone())
             }
+            Some(local) if self.unread.contains(name) && self.locals[large(local.0)].kind != Type::Int => {
+                return Ok(self.bind(name, Type::Int, target));
+            }
             Some(local) => (*local, Some(self.locals[large(local.0)].kind.clone())),
             None => return Ok(self.bind(name, Type::Int, target)),
         };
