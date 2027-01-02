@@ -92,6 +92,14 @@ impl Type {
         matches!(self, Self::Union(all) if all.iter().any(holds))
     }
 
+    pub fn only_tuple(&self, sides: usize) -> Option<&[Self]> {
+        let mut found = self.members().iter().filter_map(|one| match one {
+            Self::Tuple(all) if all.len() == sides => Some(&**all),
+            _ => None,
+        });
+        found.next().filter(|_| found.next().is_none())
+    }
+
     pub fn values(all: Vec<Constant>) -> Self {
         let of = match all.first() {
             Some(Constant::Bool(_)) => Self::Bool,

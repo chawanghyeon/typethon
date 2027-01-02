@@ -1,0 +1,118 @@
+'1.2.3.4' IPv4Address('1.2.3.4')
+'0.0.0.0' IPv4Address('0.0.0.0')
+'255.255.255.255' IPv4Address('255.255.255.255')
+'' AddressValueError: Address cannot be empty
+'1.2.3' AddressValueError: Expected 4 octets in '1.2.3'
+'1.2.3.256' AddressValueError: Octet 256 (> 255) not permitted in '1.2.3.256'
+'1.2.3.04' AddressValueError: Leading zeros are not permitted in '04' in '1.2.3.04'
+'1.2.3.' AddressValueError: Empty octet not permitted in '1.2.3.'
+'1.2.3.x' AddressValueError: Only decimal digits permitted in 'x' in '1.2.3.x'
+'1.2.3.1000' AddressValueError: At most 3 characters permitted in '1000' in '1.2.3.1000'
+'1.2.3.4/8' AddressValueError: Unexpected '/' in '1.2.3.4/8'
+' 1.2.3.4' AddressValueError: Only decimal digits permitted in ' 1' in ' 1.2.3.4'
+'1.2.3.٤' AddressValueError: Only decimal digits permitted in '٤' in '1.2.3.٤'
+'::' IPv6Address('::')
+'::1' IPv6Address('::1')
+'1::' IPv6Address('1::')
+'2001:db8::8:800:200c:417a' IPv6Address('2001:db8::8:800:200c:417a')
+'2001:DB8:0:0:1:0:0:1' IPv6Address('2001:db8::1:0:0:1')
+'::ffff:10.0.0.1' IPv6Address('::ffff:10.0.0.1')
+'' AddressValueError: Address cannot be empty
+':' AddressValueError: At least 3 parts expected in ':'
+'1:2' AddressValueError: At least 3 parts expected in '1:2'
+'1:2:3:4:5:6:7' AddressValueError: Exactly 8 parts expected without '::' in '1:2:3:4:5:6:7'
+'1:2:3:4:5:6:7:8:9' AddressValueError: Exactly 8 parts expected without '::' in '1:2:3:4:5:6:7:8:9'
+'1::2::3' AddressValueError: At most one '::' permitted in '1::2::3'
+':1:2:3:4:5:6:7' AddressValueError: Leading ':' only permitted as part of '::' in ':1:2:3:4:5:6:7'
+'1:2:3:4:5:6:7:' AddressValueError: Trailing ':' only permitted as part of '::' in '1:2:3:4:5:6:7:'
+'::g' AddressValueError: Only hex digits permitted in 'g' in '::g'
+'::12345' AddressValueError: At most 4 characters permitted in '12345' in '::12345'
+'64:ff9b::1.2.3.4' IPv6Address('64:ff9b::102:304')
+':1::2' AddressValueError: Leading ':' only permitted as part of '::' in ':1::2'
+'1::2:' AddressValueError: Trailing ':' only permitted as part of '::' in '1::2:'
+'1:2:3:4::5:6:7:8' AddressValueError: Expected at most 7 other parts with '::' in '1:2:3:4::5:6:7:8'
+'::1.2.3' AddressValueError: Expected 4 octets in '1.2.3' in '::1.2.3'
+'::1/64' AddressValueError: Unexpected '/' in '::1/64'
+'fe80::1%' AddressValueError: Invalid IPv6 address: "'fe80::1%'"
+'fe80::1%a%b' AddressValueError: Invalid IPv6 address: "'fe80::1%a%b'"
+'1:0:0:2:3:0:0:4' IPv6Address('1::2:3:0:0:4')
+'ffffffffffffffffffffffffffffffffffffffffffffff' AddressValueError: At most 45 characters expected in 'ffffffffffffffffffffffffffffffffffffffffffffff'
+'0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:' AddressValueError: At most 45 characters expected in '0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0(30 chars elided):0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:'
+'1:2:3:4:5:6:7:8:9:a:b' AddressValueError: At most 8 colons permitted in '1:2:3:4:5:6:7:8:9:a:b'
+0.0.0.0 192.168.1.1 ::1 ::4000:0:0:0
+3232235777 65535 b'\x01\x02\x03\x04'
+10.0.0.1 2001::5
+b' \x01\r\xb8\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01'
+-1 (< 0) is not permitted as an IPv4 address
+4294967296 (>= 2**32) is not permitted as an IPv4 address
+-5 (< 0) is not permitted as an IPv6 address
+b'\x01\x02' (len 2 != 4) is not permitted as an IPv4 address
+b'\x01\x02\x03\x04' b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02'
+Address negative or too large for IPv4
+Address negative or too large for IPv6
+32 128
+10.0.1.0 9.255.255.255 2001:db8::1:0:0 2001:db8::ffff:fffe 0:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+4294967296 (>= 2**32) is not permitted as an IPv4 address
+-1 (< 0) is not permitted as an IPv4 address
+340282366920938463463374607431768211457 (>= 2**128) is not permitted as an IPv6 address
+True True True
+True False False
+[IPv4Address('9.255.0.1'), IPv4Address('10.0.0.1'), IPv4Address('10.0.0.2')]
+second True False 2
+8.8.8.8 [False, False, True, False, False, False, False]
+10.1.2.3 [False, True, False, False, False, False, False]
+100.64.0.1 [False, False, False, False, False, False, False]
+127.0.0.1 [False, True, False, False, False, True, False]
+169.254.1.1 [False, True, False, False, False, False, True]
+192.0.0.9 [False, False, True, False, False, False, False]
+192.0.0.8 [False, True, False, False, False, False, False]
+224.0.0.1 [True, False, True, False, False, False, False]
+240.0.0.1 [False, True, False, False, True, False, False]
+255.255.255.255 [False, True, False, False, True, False, False]
+0.0.0.0 [False, True, False, True, False, False, False]
+172.32.0.1 [False, False, True, False, False, False, False]
+172.31.255.255 [False, True, False, False, False, False, False]
+:: [False, True, False, True, True, False, False, False]
+::1 [False, True, False, False, True, True, False, False]
+2606:4700::1111 [False, False, True, False, False, False, False, False]
+fe80::1 [False, True, False, False, False, False, True, False]
+fec0::1 [False, False, True, False, False, False, False, True]
+fc00::1 [False, True, False, False, False, False, False, False]
+ff02::1 [True, False, True, False, False, False, False, False]
+2001:db8::1 [False, True, False, False, False, False, False, False]
+4000::1 [False, False, True, False, True, False, False, False]
+::ffff:10.0.0.1 [False, True, False, False, False, False, False, False]
+::ffff:8.8.8.8 [False, False, True, False, False, False, False, False]
+::ffff:100.64.0.1 [False, False, False, False, False, False, False, False]
+64:ff9b:1::1 [False, True, False, False, True, False, False, False]
+4 32 127.0.0.1 127.0.0.1 1.0.0.127.in-addr.arpa
+6 128 2001:db8::1 2001:0db8:0000:0000:0000:0000:0000:0001
+1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa
+127.0.0.1 127.0.0.1    127.0.0.1| 01111111000000000000000000000001 0b0111_1111_0000_0000_0000_0000_0000_0001 7f000001 0X7F000001 0111_1111_0000_0000_0000_0000_0000_0001
+2001:db8::1 20010db8000000000000000000000001 0x2001_0db8_0000_0000_0000_0000_0000_0001 20010db8000000000000000000000001 20010DB8000000000000000000000001 0010_0000_0000_0001_0000_1101_1011_1000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0001
+unsupported format string passed to IPv4Address.__format__
+fe80::1%eth0 IPv6Address('fe80::1%eth0') eth0 None False fe80::2
+1.2.3.4 None
+(IPv4Address('65.54.227.120'), IPv4Address('192.0.2.45')) None
+192.0.2.4 None
+192.0.2.5/24 IPv4Interface('192.0.2.5/24') 192.0.2.5 192.0.2.0/24 255.255.255.0 0.0.0.255
+192.0.2.5/24 192.0.2.5/255.255.255.0 192.0.2.5/0.0.0.255 5/24.2.0.192.in-addr.arpa
+10.0.0.1/32 10.0.0.1/8
+10.0.0.1/16 192.0.2.6/32
+False True
+True
+2001:db8::5/64 IPv6Interface('2001:db8::5/64') 2001:db8::5 2001:db8::/64 ffff:ffff:ffff:ffff:: ::ffff:ffff:ffff:ffff
+2001:0db8:0000:0000:0000:0000:0000:0005/64 2001:db8::5/64 2001:db8::5/ffff:ffff:ffff:ffff:: 2001:db8::5/::ffff:ffff:ffff:ffff
+True False
+False
+NetmaskValueError '33' is not a valid netmask
+NetmaskValueError '255.0.255.0' is not a valid netmask
+NetmaskValueError '' is not a valid netmask
+AddressValueError Only one '/' permitted in '10.0.0.1/8/8'
+AddressValueError Expected 4 octets in '10.0.0'
+four b'\n\x00\x00\x01' 10.0.0.1
+six 2001:0db8:0000:0000:0000:0000:0000:0001 2001:db8::1
+'example' does not appear to be an IPv4 or IPv6 address
+0.0.0.5 ::100:0:0 IPv4Interface('10.1.1.1/16')
+'10.0.0.1/40' does not appear to be an IPv4 or IPv6 interface
+'::1/129' does not appear to be an IPv4 or IPv6 interface

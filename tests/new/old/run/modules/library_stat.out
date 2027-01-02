@@ -1,0 +1,9 @@
+-rw-r--r-- 420 32768 (True, False, False, False)
+drwxr-xr-x 493 16384 (False, True, False, False)
+lrwxrwxrwx 511 40960 (False, False, True, False)
+-rwsr-xr-x 2541 32768 (True, False, False, False)
+-rw-r-Sr-- 1444 32768 (True, False, False, False)
+drwxrwxrwt 1023 16384 (False, True, False, False)
+prw------- 384 4096 (False, False, False, True)
+384 1 6
+True False

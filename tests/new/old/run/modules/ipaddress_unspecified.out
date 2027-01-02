@@ -1,0 +1,9 @@
+0.0.0.0/32 False True True
+0.0.0.0/0 False True False
+0.0.0.0/32 False True True
+0.0.0.0/8 False True False
+0.0.0.1/8 False False False
+::/128 True True True
+::/64 False True False
+::1/128 False False False
+True False

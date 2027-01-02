@@ -468,6 +468,7 @@ run/control/endless_loop_return.py
 run/control/expression_statements.py
 run/control/files_and_locks_held_in_names.py
 run/control/finally_left_inside.py
+run/control/finally_with_definitions.py
 run/control/for_generator_expression.py
 run/control/guard_calls_main_with_result.py
 run/control/guard_calls_more.py
@@ -867,6 +868,7 @@ run/modules/argparse_shown_by_command.py
 run/modules/argparse_texts_like_hidden_names.py
 run/modules/argparse_type_error_shown.py
 run/modules/argparse_values.py
+run/modules/calendar_bad_month.py
 run/modules/changed_globals.py
 run/modules/class_named_json_value.py
 run/modules/class_named_like_a_module.py
@@ -891,6 +893,7 @@ run/modules/csv_line_num.py
 run/modules/csv_names.py
 run/modules/csv_rows_before_a_failure.py
 run/modules/csv_strict_and_tuples.py
+run/modules/difflib_beside_subprocess.py
 run/modules/environ_as_a_value.py
 run/modules/environ_name_with_equals.py
 run/modules/file_objects.py
@@ -909,6 +912,7 @@ run/modules/import_named_like_another.py
 run/modules/imported_members.py
 run/modules/io_buffer_loop_stopped.py
 run/modules/io_buffers.py
+run/modules/ipaddress_unspecified.py
 run/modules/itertools_checked_at_the_call.py
 run/modules/json_byte_order_mark.py
 run/modules/json_decoder.py
@@ -925,20 +929,29 @@ run/modules/library_counter.py
 run/modules/library_decimal_context.py
 run/modules/library_deque_remove_compares_once.py
 run/modules/library_deque_ring.py
+run/modules/library_difflib.py
 run/modules/library_functools_operator.py
 run/modules/library_heapq_any_items.py
 run/modules/library_heapq_bisect.py
+run/modules/library_html.py
+run/modules/library_html_parser.py
+run/modules/library_ipaddress.py
+run/modules/library_ipaddress_networks.py
 run/modules/library_itertools_more.py
 run/modules/library_lru_cache.py
 run/modules/library_partial_variables.py
 run/modules/library_product_of_call.py
 run/modules/library_product_repeat_once.py
 run/modules/library_renamed_imports.py
+run/modules/library_shlex.py
+run/modules/library_stat.py
 run/modules/library_statistics_string_textwrap.py
 run/modules/library_string_template.py
 run/modules/library_string_template_names.py
 run/modules/library_tempfile_files.py
 run/modules/library_textwrap_options.py
+run/modules/local_named_as_import.py
+run/modules/local_named_as_module.py
 run/modules/makedirs_dot.py
 run/modules/module_alias_asyncio.py
 run/modules/module_constants.py
@@ -948,6 +961,7 @@ run/modules/os_descriptors.py
 run/modules/os_environ.py
 run/modules/os_environ_constants.py
 run/modules/os_environ_copied.py
+run/modules/os_fchmod.py
 run/modules/os_files.py
 run/modules/os_links.py
 run/modules/os_path.py
@@ -1162,6 +1176,7 @@ run/optionals/union_member_calls.py
 run/optionals/union_member_passed.py
 run/optionals/union_members_equal_across_types.py
 run/optionals/union_present_on_every_path.py
+run/optionals/union_property.py
 run/optionals/union_truth.py
 run/optionals/unions.py
 run/optionals/unpack_into_optional.py
@@ -1211,6 +1226,7 @@ run/ownership/immutable_copies.py
 run/ownership/inferred_modes.py
 run/ownership/inout_changes_caller.py
 run/ownership/inout_temporary.py
+run/ownership/iterator_of_temporaries.py
 run/ownership/joined_copied_lists.py
 run/ownership/joined_lists_that_are_read.py
 run/ownership/joined_slices_that_are_only_read.py

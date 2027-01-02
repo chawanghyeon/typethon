@@ -111,6 +111,9 @@ impl FnCx<'_, '_> {
             };
             let Ast::Subscript(_, item) = exprs[bound].kind else { continue };
             let held = inside(&held).clone();
+            if binding.bind_base(self.world, bound, &held) {
+                continue;
+            }
             let local = self.hidden(held.clone(), span);
             let read = self.add(ExprKind::Local(local), held, span);
             let gives = self.object_source(read, span)?.gives;

@@ -113,12 +113,8 @@ impl FnCx<'_, '_> {
         }
         match (self.tree[made].kind.clone(), wanted) {
             (ExprKind::Make(parts), _) => {
-                let known = wanted.members().iter().find_map(|one| match one {
-                    Type::Tuple(all) if all.len() == parts.len() => Some(all.to_vec()),
-                    _ => None,
-                });
-                let known = known.unwrap_or_default();
-                let told = parts.iter().zip(&known).map(|(part, of)| self.learn_from(*part, of));
+                let known = wanted.only_tuple(parts.len()).unwrap_or_default();
+                let told = parts.iter().zip(known).map(|(part, of)| self.learn_from(*part, of));
                 told.fold(false, |any, one| any | one)
             }
             (ExprKind::Into(inner), _) => self.learn_from(inner, wanted),

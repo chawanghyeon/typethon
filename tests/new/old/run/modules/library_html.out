@@ -1,0 +1,40 @@
+
+ 
+True
+plain
+plain plain
+True
+&lt;a href=&quot;x&quot;&gt;it&#x27;s &amp; more&lt;/a&gt;
+&lt;a href="x"&gt;it's &amp; more&lt;/a&gt; &lt;a href="x"&gt;it's &amp; more&lt;/a&gt;
+True
+&amp;amp;
+&amp;amp; &amp;amp;
+True
+café 한글 &lt;b&gt;
+café 한글 &lt;b&gt; café 한글 &lt;b&gt;
+True
+'no reference'
+'&'
+'a & b && c'
+'<p> "x" \'y\''
+'\xa9 \xa9 \xe9\xe9'
+'\xacit; \u2209 \xacin'
+'&amp; &amp;'
+'&unknown; &unknown'
+'\u2242\u0338 =\u20e5 fj'
+'\u2233'
+'&abcdefghijklmnopqrstuvwxyzabcdefghijkl;'
+'\xa0'
+'\ud55c\u2665\uae00\u2026'
+'&;&#;&#x;&#xg;'
+'<'
+'a<b'
+'AB C'
+'AB C'
+'\ufffd\ufffd\r\r'
+'\u20ac\u2122\x81\u0178'
+'\ufffd\ufffd\ufffd\ufffd'
+'[]'
+'\t\n\x0c '
+'\U0001f600\ud55c'
+'Aa;Ag;'

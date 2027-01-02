@@ -173,6 +173,9 @@ difference is listed; no other expected output changes. The output of CPython is
 | `fractions` | written in typethon over `int` of 64 bits; a class with `__floor__`, `__ceil__` or `__trunc__` is taken by `math.floor`, `math.ceil` and `math.trunc` |
 | `tomllib` | written in typethon; the result is an `Any`, whose dates and times are values of `datetime` and enter a variable of that type |
 | `configparser` | written in typethon; `fallback=` may be of any type, so the result is `str \| T`; a section read with `cfg["name"]` is a copy, and a change is written to the parser; `ExtendedInterpolation`, `converters=` and `allow_no_value=` are missing |
+| `html`, `html.parser`, `shlex`, `stat`, `keyword`, `calendar` | written in typethon, with the tables of CPython 3.14 |
+| `ipaddress` | written in typethon over four words of 32 bits; `int()` of an address above 64 bits raises `OverflowError`; `ip_network(...)` is `IPv4Network \| IPv6Network`, so `in` works on it and a loop over its hosts needs the class by name |
+| `difflib` | written in typethon; `HtmlDiff` and `diff_bytes` are missing |
 | `zoneinfo` | zones are read from `PYTHONTZPATH` or the system, not from the package `tzdata`; `ZoneInfo.from_file`, `no_cache`, `clear_cache` and `reset_tzpath` are missing |
 | all | where versions of CPython differ, as `textwrap` with a width of one letter and `quantiles` of one point, a library does what the newest does |
 

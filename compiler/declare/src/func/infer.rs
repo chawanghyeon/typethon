@@ -130,6 +130,16 @@ impl Binding<'_> {
         }
     }
 
+    pub fn bind_base(&mut self, world: &World, bound: AstId, got: &Type) -> bool {
+        let exprs = &world.units[self.unit].module.exprs;
+        let Ast::Subscript(of, _) = exprs[bound].kind else { return false };
+        let is_above = exprs[of].name().is_some_and(|name| !self.args_of(world, name, got, 0).is_empty());
+        if is_above {
+            self.bind(world, bound, got);
+        }
+        is_above
+    }
+
     fn of_function(&mut self, world: &World, parts: &[AstId], func: &FuncType) {
         let exprs = &world.units[self.unit].module.exprs;
         if let [params, result] = parts

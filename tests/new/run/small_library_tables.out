@@ -1,0 +1,17 @@
+True True 35
+-rw-r--r-- drwxr-xr-t True 0o644
+29 False Monday Dec
+&lt;a href=&#x27;x&#x27;&gt; <café> €
+['cp', 'my file', 'to here'] 'a b' c
+--- old
++++ new
+@@ -1,2 +1,2 @@
+ a
+-b
++c
+0.75
+['apple', 'ape']
+['10.0.0.1', '10.0.0.2'] True
+[IPv4Network('10.0.0.0/24')]
+10.1.0.0/16
+a/1 x/y 3

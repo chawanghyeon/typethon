@@ -1,0 +1,106 @@
+'10.0.0.0/8' IPv4Network('10.0.0.0/8')
+'10.0.0.0/255.0.0.0' IPv4Network('10.0.0.0/8')
+'10.0.0.0/0.255.255.255' IPv4Network('10.0.0.0/8')
+'10.0.0.1' IPv4Network('10.0.0.1/32')
+'0.0.0.0/0' IPv4Network('0.0.0.0/0')
+'10.0.0.1/8' ValueError 10.0.0.1/8 has host bits set
+'10.0.0.0/33' NetmaskValueError '33' is not a valid netmask
+'10.0.0.0/255.0.0.1' NetmaskValueError '255.0.0.1' is not a valid netmask
+'10.0.0.0/8/8' AddressValueError Only one '/' permitted in '10.0.0.0/8/8'
+'10.0.0/8' AddressValueError Expected 4 octets in '10.0.0'
+'10.0.0.0/' NetmaskValueError '' is not a valid netmask
+'10.0.0.0/08' IPv4Network('10.0.0.0/8')
+'2001:db8::/32' IPv6Network('2001:db8::/32')
+'::1' IPv6Network('::1/128')
+'::/0' IPv6Network('::/0')
+'2001:db8::1/32' ValueError 2001:db8::1/32 has host bits set
+'::/129' NetmaskValueError '129' is not a valid netmask
+'::/ffff::' NetmaskValueError 'ffff::' is not a valid netmask
+10.0.0.0/8 10.1.0.0/16
+10.1.0.0/16
+192.168.1.0/32 2001:db8::/64 ::/64
+192.0.2.0/28 192.0.2.0 192.0.2.15 255.255.255.240 0.0.0.15 28
+16 4 32 192.0.2.0/28 192.0.2.0/28
+192.0.2.0/28 192.0.2.0/255.255.255.240 192.0.2.0/0.0.0.15 0/28.2.0.192.in-addr.arpa
+2001:db8::/96 2001:db8:: 2001:db8::ffff:ffff ffff:ffff:ffff:ffff:ffff:ffff:: ::ffff:ffff 96
+4294967296 6 128 2001:db8::/96 2001:0db8:0000:0000:0000:0000:0000:0000/96
+2001:db8::/96 2001:db8::/ffff:ffff:ffff:ffff:ffff:ffff:: 2001:db8::/::ffff:ffff
+192.0.2.0 192.0.2.7 192.0.2.7 192.0.2.0
+address out of range
+address out of range
+[IPv4Address('192.0.2.0'), IPv4Address('192.0.2.1'), IPv4Address('192.0.2.2'), IPv4Address('192.0.2.3'), IPv4Address('192.0.2.4'), IPv4Address('192.0.2.5'), IPv4Address('192.0.2.6'), IPv4Address('192.0.2.7')]
+[IPv4Address('192.0.2.1'), IPv4Address('192.0.2.2'), IPv4Address('192.0.2.3'), IPv4Address('192.0.2.4'), IPv4Address('192.0.2.5'), IPv4Address('192.0.2.6')]
+['192.0.2.0', '192.0.2.1'] [IPv4Address('192.0.2.1')]
+['2001:db8::1', '2001:db8::2', '2001:db8::3'] ['::2', '::3'] 2001:db8::3
+True False False
+True False
+2001:db8::100:0:0 2001:db8:ffff:ffff:ffff:ffff:ffff:ffff True
+[IPv4Network('192.0.2.0/25'), IPv4Network('192.0.2.128/25')] [IPv4Network('192.0.2.0/26'), IPv4Network('192.0.2.64/26'), IPv4Network('192.0.2.128/26'), IPv4Network('192.0.2.192/26')] 64
+192.0.2.0/23 192.0.0.0/21 192.0.0.0/8 0.0.0.0/0
+[IPv4Network('192.0.2.1/32')] [IPv6Network('2001:db8::/34'), IPv6Network('2001:db8:4000::/34'), IPv6Network('2001:db8:8000::/34'), IPv6Network('2001:db8:c000::/34')]
+new prefix must be longer
+new prefix must be shorter
+prefix length diff must be > 0
+192.0.2.0/24
+prefix length diff 33 is invalid for netblock 192.0.2.0/24
+192.0.0.0/15
+prefix length diff 49 is invalid for netblock 192.0.2.0/24
+current prefixlen is 24, cannot have a prefixlen_diff of 25
+cannot set prefixlen_diff and new_prefix
+True True False False
+True False True False
+-1 1 0
+10.0.0.0/8 and 2001:db8::/32 are not of the same version
+10.0.0.0/8 and 2001:db8::/32 are not of the same type
+10.0.0.0/8 and 2001:db8::/32 are not of the same version
+[IPv4Network('192.0.2.8/29'), IPv4Network('192.0.2.4/30'), IPv4Network('192.0.2.2/31'), IPv4Network('192.0.2.0/32')]
+[]
+[IPv6Network('2001:db8::/126'), IPv6Network('2001:db8::6/127')]
+11.0.0.0/8 not contained in 10.1.0.0/16
+True True True False True
+[IPv4Network('10.0.0.0/8'), IPv4Network('10.0.0.0/16'), IPv4Network('10.1.0.0/16'), IPv4Network('11.0.0.0/8')]
+narrow False 1
+10.0.0.0/8 True False False False False
+False False
+10.0.0.0/7 False True False False False
+False False
+100.64.0.0/10 False False False False False
+False False
+127.0.0.0/8 True False True False False
+False False
+169.254.0.0/16 True False False True False
+False False
+224.0.0.0/4 False True False False True
+False False
+8.8.8.0/24 False True False False False
+False False
+fe80::/10 True False False True False
+False False False
+fec0::/10 False True False False False
+False False True
+ff00::/8 False True False False True
+False False False
+fc00::/7 True False False False False
+False False False
+::1/128 True False True False False
+True False False
+::/128 True False False False False
+True True False
+2606:4700::/32 False True False False False
+False False False
+2001:db8::/32 True False False False False
+False False False
+[IPv4Network('192.0.2.0/25'), IPv4Network('192.0.2.128/31'), IPv4Network('192.0.2.130/32')]
+[IPv4Network('0.0.0.0/0')]
+[IPv6Network('2001:db8::1/128'), IPv6Network('2001:db8::2/127'), IPv6Network('2001:db8::4/126'), IPv6Network('2001:db8::8/127')]
+last IP address must be greater than first
+[IPv4Network('192.0.2.0/24')]
+[IPv6Network('2001:db8::/32')]
+[IPv4Network('192.0.2.0/31'), IPv4Network('192.0.2.2/32'), IPv4Network('192.0.2.5/32')]
+[IPv6Network('::2/127')]
+four 16777216 10.0.0.0/8
+six 2001:0db8:0000:0000:0000:0000:0000:0000/32 2001:db8::/32
+'10.0.0.0/40' does not appear to be an IPv4 or IPv6 network
+'nothing' does not appear to be an IPv4 or IPv6 network
+IPv4Network('10.0.0.0/8')
+10.1.1.1/8 has host bits set

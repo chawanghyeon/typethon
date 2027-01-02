@@ -1,0 +1,16 @@
+--- v1
++++ v2
+@@ -2 +2 @@
+-b
++c
+closed 2
+closed 4
+['1 a', '2 b'] ['1 a', '2 c', '3 a', '4 c']
+closed 2
+closed 0
+1 a 
+bad invalid literal for int() with base 10: 'x'
+6 1
+bbb
+['cccc']
+[('a', 'a'), ('b', 'c'), ('-', 'd')]

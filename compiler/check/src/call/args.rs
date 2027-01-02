@@ -207,7 +207,8 @@ impl FnCx<'_, '_> {
             return self.listed(how, &ones, wanted, span);
         }
         let stops_early = self.iterates.take_if(|of| *of == given).is_some();
-        self.iterates = matches!(self.exprs[given].kind, ast::ExprKind::Call(_)).then_some(given);
+        let is_named = matches!(self.exprs[given].kind, ast::ExprKind::Call(_) | ast::ExprKind::Name(_));
+        self.iterates = is_named.then_some(given);
         let made = self.expected(given, wanted)?;
         let got = self.of(made);
         if is_ordered {

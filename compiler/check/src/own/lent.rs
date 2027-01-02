@@ -127,19 +127,6 @@ impl FnCx<'_, '_> {
         if sides.iter().any(is_turned) { self.world.pointed(&joined) } else { joined }
     }
 
-    pub(crate) fn turned_parts(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
-        let (Type::Tuple(all), ExprKind::Make(parts)) = (wanted, &self.tree[made].kind) else {
-            return None;
-        };
-        if parts.len() != all.len() {
-            return None;
-        }
-        let (span, parts) = (self.tree[made].span, parts.clone());
-        let parts: Option<Vec<ExprId>> =
-            parts.into_iter().zip(all.iter()).map(|(part, of)| self.fitted(part, of)).collect();
-        Some(self.add(ExprKind::Make(parts?), wanted.clone(), span))
-    }
-
     pub(crate) fn kept_items(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
         let got = self.of(made);
         if !self.world.classes.borrows(&got) || self.world.classes.borrows(wanted) {

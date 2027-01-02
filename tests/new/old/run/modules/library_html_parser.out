@@ -1,0 +1,86 @@
+decl (1, 0) 'DOCTYPE html'
+data (1, 15) '\n'
+start (2, 0) html [('lang', 'en')]
+data (2, 16) '\n'
+start (3, 0) head []
+start (3, 6) title []
+data (3, 13) 'Fish & Chips'
+end (3, 29) title
+data (3, 37) '\n'
+start (4, 0) script [('type', 'text/javascript')]
+data (4, 31) 'if (a < b && c > d) { x = "<p>"; }'
+end (4, 65) script
+data (4, 74) '\n'
+end (5, 0) head
+data (5, 7) '\n'
+start (6, 0) body []
+data (6, 6) '\n'
+comment (7, 0) ' a comment '
+data (7, 18) '\n'
+start (8, 0) p [('class', 'big "red"'), ('hidden', None), ('data-n', '5')]
+data (8, 39) 'Café €9 <now>'
+end (8, 71) p
+data (8, 75) '\n'
+start (9, 0) img [('src', 'a.png'), ('alt', '')]
+end (9, 0) img
+start (9, 23) br []
+end (9, 23) br
+start (9, 28) br []
+data (9, 32) '\n'
+start (10, 0) a [('href', '/s?a=1&b=2'), ('href', 'x'), ('title', 'two\nlines')]
+data (12, 7) 'link'
+end (12, 11) a
+data (12, 16) '\n'
+pi (13, 0) 'php echo 1 ?'
+unknown (13, 15) 'CDATA[x < y'
+data (13, 32) '\n'
+comment (14, 0) ' odd'
+data (14, 10) '1 '
+data (14, 12) '<'
+data (14, 13) ' 2\n한글 '
+start (15, 3) b [('c', 'd'), ('e', None)]
+data (15, 13) 'text'
+end (15, 17) b
+data (15, 27) '\n'
+end (16, 0) body
+data (16, 7) '\n'
+end (17, 0) html
+data (17, 7) '\n'
+(18, 0) True b ''
+data (1, 0) 'a '
+entityref (1, 2) lt
+data (1, 6) ' b '
+charref (1, 9) 62
+charref (1, 14) x3E
+data (1, 20) ' '
+entityref (1, 21) nbsp
+data (1, 26) ' c '
+data (1, 29) '&'
+data (1, 30) ' d '
+start (1, 33) i [('title', '"q"')]
+data (1, 58) 'x'
+entityref (1, 59) amp
+data (1, 64) 'y'
+end (1, 65) i
+data (1, 69) '\n'
+entityref (2, 0) copy
+data (2, 6) '\n'
+(3, 0) False
+['/first', '/second'] ['hr 0 <hr/>'] 1 ['one', 'first', '& two']
+' tail &amp' '<hr/>'
+tail & '' (1, 85)
+(1, 0) ??? '' 2
+['/first', '/second', '/third'] ['hr 0 <hr/>', 'img 1 <img src=x />'] 1
+start (1, 0) style []
+data (1, 7) 'a > b { }'
+end (1, 16) style
+start (1, 25) script []
+script script
+data (1, 33) '1 </scripts> 2 3'
+end (1, 49) script
+data (1, 58) '>'
+start (1, 62) p []
+None
+code
+None
+(2, 12) <p class=x>

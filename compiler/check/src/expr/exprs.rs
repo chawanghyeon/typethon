@@ -194,10 +194,7 @@ impl FnCx<'_, '_> {
         if all.iter().any(|id| matches!(self.exprs[*id].kind, Ast::Star(_))) {
             return self.spread_tuple(all, wanted, span);
         }
-        let parts: Vec<Type> = match wanted {
-            Some(Type::Tuple(parts)) if parts.len() == all.len() => parts.to_vec(),
-            _ => Vec::new(),
-        };
+        let parts = wanted.and_then(|wanted| wanted.only_tuple(all.len())).unwrap_or_default();
         let mut made = Vec::new();
         for (at, id) in all.iter().enumerate() {
             let part = parts.get(at).filter(|part| !part.is_unknown());

@@ -268,9 +268,11 @@ impl FnCx<'_, '_> {
     ) -> Checked<Option<ExprId>> {
         let mut is_known = true;
         let made = self.unless_none(item, taken, span, |cx, item| {
-            let made = cx.sent_one(home, "__contains__", item, span)?;
-            is_known = made.is_some();
-            Ok(made.unwrap_or(item))
+            cx.by_member(home, span, |cx, one| {
+                let made = cx.sent_one(one, "__contains__", item, span)?;
+                is_known &= made.is_some();
+                made.map_or_else(|| cx.literal(&Literal::Bool(false), span), Ok)
+            })
         })?;
         Ok(is_known.then_some(made))
     }

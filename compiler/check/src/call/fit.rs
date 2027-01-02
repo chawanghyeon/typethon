@@ -117,7 +117,7 @@ impl FnCx<'_, '_> {
             let made = self.as_tuple(made);
             return self.fitted(made, wanted);
         }
-        self.turned_parts(made, wanted).or_else(|| {
+        self.turned_parts(made, wanted).or_else(|| self.turned_member(made, wanted)).or_else(|| {
             self.learn_from(made, wanted);
             self.kept_items(made, wanted)
         })
