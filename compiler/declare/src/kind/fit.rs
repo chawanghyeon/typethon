@@ -41,7 +41,7 @@ impl World<'_> {
 
     fn fits_by_kind(&self, got: &Type, wanted: &Type) -> bool {
         match (got, wanted) {
-            (Type::Lent(_) | Type::To(_), _) => false,
+            (Type::Lent(_) | Type::To(_), _) => wanted.members().contains(got),
             (Type::Union(all), _) => all.iter().all(|one| self.fits(one, wanted)),
             (_, Type::Union(all)) => all.iter().any(|one| self.fits(got, one)),
             (Type::Tuple(all), Type::Class(..) | Type::Bare(..)) => {

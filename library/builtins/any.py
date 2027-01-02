@@ -266,7 +266,7 @@ class Any:
         elif isinstance(self.value, Held[list[Any]]):
             del self.value.changed()[any_place(self, key)]
         else:
-            self.refuse("does not support item deletion")
+            self.refuse("doesn't support item deletion")
 
     @inner
     def __slice__(self, start: int | None, stop: int | None, step: int | None) -> Any:
@@ -301,10 +301,10 @@ class Any:
     def update(self: inout[Self], other: Any) -> None:
         self.table_changed("update").update(any_table(other))
 
-    def setdefault__1(self: inout[Self], key: str) -> Any:
+    def setdefault__1(self: inout[Self], key: str) -> borrow[Any]:
         return self.table_changed("setdefault").setdefault(key, Any(None))
 
-    def setdefault__2(self: inout[Self], key: str, default: own[Any]) -> Any:
+    def setdefault__2(self: inout[Self], key: str, default: own[Any]) -> borrow[Any]:
         return self.table_changed("setdefault").setdefault(key, default)
 
     def append(self: inout[Self], item: own[Any]) -> None:

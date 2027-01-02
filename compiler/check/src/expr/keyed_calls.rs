@@ -9,7 +9,7 @@ use crate::stmt::tests::Tested;
 use crate::{Checked, Failed};
 use declare::class::data::word;
 use declare::class::keyed::Keyed;
-use declare::name::names::{functions, methods};
+use declare::name::names::{classes, functions, methods};
 
 type Pairs = Vec<(ast::ExprId, usize, ast::ExprId)>;
 
@@ -23,7 +23,14 @@ impl FnCx<'_, '_> {
             return None;
         }
         let made = self.expr(of).ok()?;
-        let keyed = self.world.keyed(&self.of(made))?;
+        let kind = self.of(made);
+        if self.world.is_any(&kind) {
+            return Some(kind);
+        }
+        if let Some(item) = self.world.args_as(&kind, classes::DICT).and_then(|args| args.last()) {
+            return Some(item.clone()).filter(|item| self.world.is_any(item));
+        }
+        let keyed = self.world.keyed(&kind)?;
         keyed.at(&self.literal_text(key)?).map(|at| keyed.known(at))
     }
 

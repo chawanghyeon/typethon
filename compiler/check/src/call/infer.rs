@@ -4,7 +4,7 @@ use types::{ExprId, FuncType, Type};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
-use declare::func::funcs::Scope;
+use declare::func::funcs::{Scope, has};
 use declare::func::infer::Binding;
 use declare::func::lent::inside;
 use declare::kind::kinds::function_form;
@@ -81,17 +81,21 @@ impl FnCx<'_, '_> {
         let mut made = Vec::new();
         let (mut waiting, mut values) = (Vec::new(), Vec::new());
         let places: Vec<usize> = written.iter().map(|(at, _)| at + skipped).collect();
+        let mixes = has(&self.world.units[unit].module.exprs, &decl.decorators, "mixes");
+        let outer = std::mem::replace(&mut self.mixes, mixes.then_some(span));
         for (at, id) in written {
-            if let Some(inside) = self.callable_written(unit, decl.params[at + skipped].annotation, id) {
+            let annotation = decl.params[at + skipped].annotation;
+            if let Some(inside) = self.callable_written(unit, annotation, id) {
                 waiting.push((inside, id));
                 made.push(None);
                 continue;
             }
-            let annotation = decl.params[at + skipped].annotation;
-            let value = self.given_for(annotation, id, call, (&mut binding, &mut hoped))?;
+            let value = self.given_for(annotation, id, call, (&mut binding, &mut hoped));
+            let value = value.inspect_err(|_| self.mixes = outer)?;
             values.push((decl.params[at + skipped].name.clone(), self.of(value)));
             made.push(Some(value));
         }
+        self.mixes = outer;
         if let Some(class) = of {
             binding.found = self.world.told_by_fields(class, &values);
         }

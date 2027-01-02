@@ -29,6 +29,22 @@ const LISTING: [&str; 15] = [
     "reversed",
 ];
 
+const ANY_KINDS: [&str; 8] = ["None", "bool()", "int()", "float()", "str()", "list()", "dict()", "tuple()"];
+
+fn tried(cases: &[ast::Case]) -> Vec<&ast::Pattern> {
+    let plain = cases.iter().filter(|case| case.guard.is_none());
+    let mut waiting: Vec<&ast::Pattern> = plain.map(|case| &case.pattern).collect();
+    let mut found = Vec::new();
+    while let Some(pattern) = waiting.pop() {
+        match &pattern.kind {
+            PatternKind::Or(all) => waiting.extend(all),
+            PatternKind::Capture(_, Some(inner)) => waiting.push(inner),
+            _ => found.push(pattern),
+        }
+    }
+    found
+}
+
 impl<'a> FnCx<'_, 'a> {
     pub(crate) fn lists_members(&mut self, call: &ast::Call) {
         let is_listing = match &self.exprs[call.callee].kind {
@@ -265,7 +281,29 @@ impl<'a> FnCx<'_, 'a> {
         if self.is_row(of) {
             return crate::expr::sequences::lengths_left(cases);
         }
+        if self.world.is_any(of) {
+            return self.any_left(cases);
+        }
         of.class().and_then(|class| self.classes_left(cases, class))
+    }
+
+    fn any_left(&self, cases: &[ast::Case]) -> Option<Vec<String>> {
+        let mut left: Vec<&str> = ANY_KINDS.to_vec();
+        let is_whole = |one: &ast::Pattern| matches!(one.kind, PatternKind::Capture(_, None));
+        for pattern in tried(cases) {
+            let id = match &pattern.kind {
+                PatternKind::Value(id) => *id,
+                PatternKind::Class { class, args, named }
+                    if named.is_empty() && args.iter().all(is_whole) =>
+                {
+                    *class
+                }
+                _ => continue,
+            };
+            let shown = self.world.text(self.scope.unit, id);
+            left.retain(|one| one.trim_end_matches("()") != shown && !(shown == "int" && *one == "bool()"));
+        }
+        (left.len() < ANY_KINDS.len()).then(|| left.into_iter().map(str::to_owned).collect())
     }
 
     pub(crate) fn left_over(&mut self, cases: &'a [ast::Case], of: &Type) -> Option<Vec<String>> {
@@ -278,23 +316,15 @@ impl<'a> FnCx<'_, 'a> {
             None if *of == Type::Bool => vec!["True".to_owned(), "False".to_owned()],
             None => return self.kinds_left(cases, of),
         };
-        let mut waiting: Vec<&ast::Pattern> =
-            cases.iter().filter(|case| case.guard.is_none()).map(|case| &case.pattern).collect();
-        while let Some(pattern) = waiting.pop() {
-            match &pattern.kind {
-                PatternKind::Or(all) => waiting.extend(all),
-                PatternKind::Capture(_, Some(inner)) => waiting.push(inner),
-                PatternKind::Value(id) => {
-                    let mut shown = self.world.text(self.scope.unit, *id).to_owned();
-                    if let (Some(members), Ast::Attribute(_, name)) = (&members, &self.exprs[*id].kind)
-                        && let Some(at) = members.place(name)
-                    {
-                        shown = format!("{of}.{}", members.all[at].0);
-                    }
-                    left.retain(|one| *one != shown);
-                }
-                _ => {}
+        for pattern in tried(cases) {
+            let PatternKind::Value(id) = pattern.kind else { continue };
+            let mut shown = self.world.text(self.scope.unit, id).to_owned();
+            if let (Some(members), Ast::Attribute(_, name)) = (&members, &self.exprs[id].kind)
+                && let Some(at) = members.place(name)
+            {
+                shown = format!("{of}.{}", members.all[at].0);
             }
+            left.retain(|one| *one != shown);
         }
         Some(left)
     }

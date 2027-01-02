@@ -16,20 +16,12 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<ExprId> {
         if how == Many::Dict
-            && let Some(table) = self.table_of_any(items, span)
-        {
-            return Ok(table);
-        }
-        if how == Many::Dict
-            && let Some(table) = self.table_of_mapping(items, span)?
+            && let Some(table) = self.table_from(items, wanted, span)?
         {
             return Ok(table);
         }
         if wanted.is_some() && self.is_empty_display(items) {
             return self.listed(how, &[], wanted, span);
-        }
-        if how == Many::Dict && self.is_table(items) {
-            return self.listed(how, &[vec![items]], wanted, span);
         }
         let step = if self.is_handed(items) {
             let made = self.expr(items)?;
@@ -39,6 +31,30 @@ impl FnCx<'_, '_> {
             self.steps_over(items, span)?
         };
         self.gathered(how, step, wanted, span)
+    }
+
+    fn table_from(
+        &mut self,
+        items: ast::ExprId,
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        if let Some((of, view)) = self.viewed(items)
+            && &*view == "items"
+            && self.is_table(of)
+        {
+            return self.collected(Many::Dict, of, wanted, span).map(Some);
+        }
+        if let Some(table) = self.table_of_any(items, span) {
+            return Ok(Some(table));
+        }
+        if let Some(table) = self.table_of_mapping(items, span)? {
+            return Ok(Some(table));
+        }
+        if wanted.is_some() && self.is_empty_display(items) || !self.is_table(items) {
+            return Ok(None);
+        }
+        self.listed(Many::Dict, &[vec![items]], wanted, span).map(Some)
     }
 
     pub(crate) fn is_table(&mut self, items: ast::ExprId) -> bool {

@@ -289,6 +289,9 @@ impl<'a> FnCx<'_, 'a> {
 
     fn value_pattern(&mut self, value: ast::ExprId, subject: ExprId, span: Span) -> Checked<Matched> {
         let of = self.of(subject);
+        if self.world.is_any(&of) {
+            return self.any_value_pattern(value, subject, span);
+        }
         if self.is_none(value) {
             if !of.members().contains(&Type::None) {
                 return self.fail(Code::InvalidPattern, span, format!("`None` can never match {of}"));
@@ -321,6 +324,19 @@ impl<'a> FnCx<'_, 'a> {
         }
         let no = (!no.is_empty()).then_some(no);
         Ok(Matched { test: Some(test), yes, no, binds: Vec::new() })
+    }
+
+    fn any_value_pattern(&mut self, value: ast::ExprId, subject: ExprId, span: Span) -> Checked<Matched> {
+        if self.is_none(value) {
+            let (test, (yes, no)) = self.any_tested(subject, &[Type::None], span)?;
+            return Ok(Matched { test: Some(test), yes, no: Some(no), binds: Vec::new() });
+        }
+        let made = self.expr(value)?;
+        let test = match self.any_is_flag(subject, made, span)? {
+            Some(test) => test,
+            None => self.compared(Compare::Eq, subject, made, span)?,
+        };
+        Ok(Matched { test: Some(test), ..Matched::always(Vec::new()) })
     }
 
     pub(crate) fn told(&mut self, test: ExprId, subject: ExprId, holds: impl Fn(&Type) -> bool) -> Matched {
@@ -398,6 +414,9 @@ impl<'a> FnCx<'_, 'a> {
         let of = self.of(subject);
         let wanted = match self.member_written(class, &of) {
             Some(wanted) => wanted,
+            None if self.world.is_any(&of) => {
+                self.classes_tested(class, &of)?.first().cloned().ok_or(Failed)?
+            }
             None => declare::kind::kinds::annotated(self.world, &self.scope.clone(), class)?,
         };
         let mut whole = if of == wanted {

@@ -1,0 +1,19 @@
+nothing False False True
+yes False True True
+no False False False
+the word False False True
+large 10 False False True
+small 3 False False True
+plain 1.5 False False True
+plain go False False True
+1 items True False True
+k,l True False True
+a pair False False True
+False False True True True False False
+False True True False False False True
+True False False True True True False
+a,b 3 ["@all"] z 3 ["@all"] a,b 5 ["@all"]
+{'tools': [{'name': 'x', 'deep': {'a': [], 'b': 1}}], 'mixed': [1, 'two', {'three': 3.5}]}
+True False True
+{'extra': [1, 'two'], 'a': 1, 'b': [True, None], 'label': 'y'} {'a': 1, 'b': [True, None]}
+{'a': 1, 'b': 2} {'a': 1, 'b': 2}

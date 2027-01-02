@@ -1,0 +1,13 @@
+{'name': 'é pen', 'tags': ['a'], 'size': {'w': 1}, 'n': 3, 'price': 1.5, 'note': None}
+{'name': 'é pen', 'tags': ['a'], 'size': {'w': 1}, 'price': 1.5, 'note': None} 5
+red 2 ['name', 'tags', 'size', 'price', 'note', 'color']
+red none False
+['a', 'b', {'k': [1, 2]}] 3 ['a', 'b', {'k': [1, 2]}]
+{'three': 3.5}
+KeyError 'missing'
+IndexError list assignment index out of range
+AttributeError
+AttributeError
+{'extra': [1, 'two'], 'a': 1, 'b': [True, None], 'label': 'y'}
+[{'a': 1, 'c': 3}, {'b': 'two'}, [3, 4.5], {'id': 1, 'label': 'x'}] {"a": 1, "c": 3}
+['p', 'q', 'r']

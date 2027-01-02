@@ -7,7 +7,7 @@ use crate::name::names::classes;
 use crate::world::World;
 use crate::{Checked, Failed};
 
-pub const ANY: &str = "Any";
+const ANY: &str = "Any";
 
 impl World<'_> {
     pub fn any_type(&mut self) -> Checked<Type> {

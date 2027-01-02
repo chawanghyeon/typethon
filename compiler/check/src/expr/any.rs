@@ -4,7 +4,6 @@ use types::{ClassId, ExprId, ExprKind, LocalId, Mode, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
-use declare::kind::any::ANY;
 use declare::name::names::{Helper, classes, functions, methods};
 
 impl FnCx<'_, '_> {
@@ -346,7 +345,7 @@ impl FnCx<'_, '_> {
         Ok((self.is_member(opened, members, span), (yes, Vec::new())))
     }
 
-    pub(super) fn any_is_flag(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {
+    pub(crate) fn any_is_flag(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {
         let is_flag = |id: ExprId| matches!(self.tree[id].kind, ExprKind::Literal(Literal::Bool(_)));
         if !self.world.is_any(&self.of(left)) || !is_flag(right) {
             return Ok(None);
@@ -396,11 +395,10 @@ impl FnCx<'_, '_> {
     }
 
     pub(super) fn table_of_any(&mut self, id: ast::ExprId, span: Span) -> Option<ExprId> {
-        self.world.special(self.scope.unit, ANY)?;
-        let made = self.expr(id).ok()?;
-        if !self.world.is_any(&self.of(made)) {
-            return None;
-        }
+        let errors = self.world.errors.len();
+        let made = self.expr(id);
+        self.world.errors.truncate(errors);
+        let made = made.ok().filter(|made| self.world.is_any(&self.of(*made)))?;
         self.library(functions::ANY_TABLE, vec![made], span).ok()
     }
 

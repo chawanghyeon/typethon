@@ -6,7 +6,7 @@ use crate::call::given::{given_by, given_by_parts};
 use crate::context::FnCx;
 use crate::stmt::sources::{Around, Gives, Source, wrapped};
 use crate::{Checked, Failed};
-use declare::name::names::{display, methods};
+use declare::name::names::{display, functions, methods};
 use declare::read::given::names_in;
 
 pub(crate) struct Step {
@@ -61,7 +61,10 @@ impl FnCx<'_, '_> {
     }
 
     fn merged(&mut self, whole: ast::ExprId, span: Span) -> Checked<Step> {
-        let made = self.expr(whole)?;
+        let mut made = self.expr(whole)?;
+        if self.world.is_any(&self.of(made)) {
+            made = self.library(functions::ANY_TABLE, vec![made], span)?;
+        }
         if self.method_of(made, methods::VALUE_AT).is_none() {
             let text = format!("`**` takes a dict, got {}", self.of(made));
             return self.fail(Code::InvalidArgumentType, self.exprs[whole].span, text);
@@ -351,6 +354,14 @@ impl FnCx<'_, '_> {
         (takes == of).then(|| self.send(fill, read, vec![out], span))
     }
 
+    fn joined_item(&mut self, known: &Type, of: Type, span: Span) -> Checked<Type> {
+        match self.wider_items(known, &of) {
+            Some(wider) => Ok(wider),
+            None if self.mixes.is_some() => Ok(Type::union([known.clone(), of])),
+            None => self.one_type(known, &of, span),
+        }
+    }
+
     fn item_types(&mut self, how: Many, steps: &[Step], held: Vec<Type>, span: Span) -> Checked<Vec<Type>> {
         let count = if how == Many::Dict { 2 } else { 1 };
         let mut args = held;
@@ -364,10 +375,7 @@ impl FnCx<'_, '_> {
             for step in steps {
                 for (arg, made) in args.iter_mut().zip(&step.made) {
                     let of = self.of(*made);
-                    *arg = match self.wider_items(arg, &of) {
-                        Some(wider) => wider,
-                        None => self.one_type(arg, &of, span)?,
-                    };
+                    *arg = self.joined_item(arg, of, span)?;
                 }
             }
             args.iter_mut().filter(|arg| **arg == Type::Never).for_each(|arg| *arg = Type::Unknown);
@@ -384,11 +392,17 @@ impl FnCx<'_, '_> {
     pub(crate) fn filled(
         &mut self,
         how: Many,
-        steps: Vec<Step>,
+        mut steps: Vec<Step>,
         held: Vec<Type>,
         span: Span,
     ) -> Checked<ExprId> {
         let (name, adds) = display(how);
+        if let Some(area) = self.mixes.filter(|_| held.is_empty()) {
+            steps
+                .iter_mut()
+                .flat_map(|step| &mut step.made)
+                .for_each(|made| *made = self.only_lent(*made, area));
+        }
         let is_told = !held.is_empty();
         let args = self.item_types(how, &steps, held, span)?;
         let decl = self.world.library_class(name).ok_or(Failed)?;

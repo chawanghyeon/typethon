@@ -296,6 +296,7 @@ class Writer[H]:
         raw_visit(self, self.hook.answer(value))
 
 
+@mixes
 def dumps[T](
     obj: T,
     *,
@@ -314,6 +315,7 @@ def dumps[T](
     return writer.out.done()
 
 
+@mixes
 def dumps__default[T, R](
     obj: T,
     *,
@@ -332,6 +334,7 @@ def dumps__default[T, R](
     return writer.out.done()
 
 
+@mixes
 def dump[T, F](
     obj: T,
     fp: inout[F],
@@ -351,6 +354,7 @@ def dump[T, F](
     fp.write(writer.out.done())
 
 
+@mixes
 def dump__default[T, F, R](
     obj: T,
     fp: inout[F],

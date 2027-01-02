@@ -1,0 +1,8 @@
+error[non-exhaustive-match]: the cases do not cover `dict()`
+ --> any_kind_left.py:5:11
+  |
+5 |     match value:
+  |           ^^^^^
+  = help: add `case dict():` that raises (unsafe fix)
+
+1 error

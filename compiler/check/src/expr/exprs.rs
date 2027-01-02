@@ -424,8 +424,14 @@ impl FnCx<'_, '_> {
             return Err(Failed);
         };
         let watched = self.watch(first);
-        let is_display = matches!(self.exprs[*right].kind, Ast::Dict(_));
-        self.wanted = Some(self.of(first)).filter(|of| is_display && self.world.keyed(of).is_some());
+        let (is_dict, is_list) = (
+            matches!(self.exprs[*right].kind, Ast::Dict(_)),
+            matches!(self.exprs[*right].kind, Ast::List(_)),
+        );
+        let wants = |of: &Type| {
+            is_dict && self.world.keyed(of).is_some() || (is_dict || is_list) && self.world.is_any(of)
+        };
+        self.wanted = Some(self.of(first)).filter(wants);
         let right = self.keyed(*right);
         let is_kept = self.is_kept_since(watched);
         let right = right?;

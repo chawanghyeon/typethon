@@ -245,6 +245,7 @@ impl FnCx<'_, '_> {
     pub(crate) fn each_class(&self, id: ast::ExprId) -> Vec<ast::ExprId> {
         match &self.exprs[id].kind {
             Ast::Tuple(all) => all.iter().flat_map(|one| self.each_class(*one)).collect(),
+            Ast::Binary(ast::Binary::BitOr, a, b) => [self.each_class(*a), self.each_class(*b)].concat(),
             _ => self.second_name(id).map_or_else(|| vec![id], |of| self.each_class(of)),
         }
     }

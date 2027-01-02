@@ -1,0 +1,4 @@
+[None, 'n'] [None, 3] {'a': None, 'b': 'n'} [3, None] True ['n']
+[{'name': 'a'}, {'name': 'b'}]
+{'model': 'm', 'stream': False, 'tools': [{'name': 'a'}, {'name': 'b'}]}
+{'model': None, 'n': 3, 'tools': [1, 2]}

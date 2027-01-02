@@ -486,6 +486,12 @@ impl FnCx<'_, '_> {
             return self.keyword_table(param, std::mem::take(named), span);
         }
         let made = self.default(param.default.as_ref().ok_or(Failed)?, span)?;
-        self.passed_as(made, param).ok_or(Failed)
+        if let Some(passed) = self.passed_as(made, param) {
+            return Ok(passed);
+        }
+        let source = self.object_source(made, span)?;
+        let step = self.step_of(source, span);
+        let items = self.gathered(ast::Many::List, step, Some(&param.kind), span)?;
+        self.passed_as(items, param).ok_or(Failed)
     }
 }

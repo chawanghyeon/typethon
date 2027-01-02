@@ -5,6 +5,7 @@ use types::{ClassId, ExprId, ExprKind, FuncId, Hold, LocalId, Mode, ParamType, T
 use crate::context::FnCx;
 use crate::{Checked, Failed};
 use declare::func::lent::inside;
+use declare::kind::narrow::Start;
 use declare::name::names::methods;
 use declare::read::flow::each_stmt;
 
@@ -19,6 +20,39 @@ impl FnCx<'_, '_> {
             ExprKind::Member(raw) if self.of(raw) == lent => raw,
             _ => self.tree.add(ExprKind::Lend(made), lent, span),
         }
+    }
+
+    fn lent_member(&mut self, made: ExprId) -> Option<ExprId> {
+        let ExprKind::Member(raw) = self.tree[made].kind else {
+            return None;
+        };
+        let (Type::To(_), Type::Union(all)) = (self.of(raw), self.of(made)) else {
+            return None;
+        };
+        let whole = Type::union(all.iter().map(|one| self.world.lented(one)).collect::<Vec<_>>());
+        let span = self.tree[made].span;
+        let lent = self.by_member(made, span, |cx, one| {
+            let one = cx.lend(one);
+            cx.fitted(one, &whole).ok_or(Failed)
+        });
+        lent.ok()
+    }
+
+    pub(crate) fn only_lent(&mut self, made: ExprId, area: Span) -> ExprId {
+        if let Some(lent) = self.lent_member(made) {
+            return lent;
+        }
+        let is_call = matches!(self.tree[made].kind, ExprKind::Call(..) | ExprKind::Virtual(..));
+        let is_made_here = |local: LocalId| {
+            let local = &self.locals[large(local.0)];
+            local.hold == Hold::Own && area.start <= local.span.start && local.span.end <= area.end
+        };
+        let stays = match self.spot(made).map(|spot| spot.start) {
+            Some(Start::Local(local)) => !is_made_here(local),
+            Some(Start::Global(_)) => true,
+            None => is_call,
+        };
+        if stays && self.lends(made) { self.lend(made) } else { made }
     }
 
     pub(crate) fn point(&mut self, made: ExprId, wanted: &Type) -> ExprId {

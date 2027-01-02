@@ -238,6 +238,7 @@ run/collections/any_items_in_typed_list.py
 run/collections/any_items_sorted.py
 run/collections/any_items_twice.py
 run/collections/any_list_before_any.py
+run/collections/any_or_none_items.py
 run/collections/any_tested_twice.py
 run/collections/bare_containers_of_any.py
 run/collections/clear_nested.py
@@ -584,6 +585,7 @@ run/exceptions/unwind_frees_values.py
 run/functions/annotated_aliases.py
 run/functions/any_all_stop_generators.py
 run/functions/any_changed_inside.py
+run/functions/any_changes.py
 run/functions/any_flatten.py
 run/functions/any_format_specs.py
 run/functions/any_in_displays.py
@@ -593,11 +595,13 @@ run/functions/any_merge.py
 run/functions/any_pretty.py
 run/functions/any_returned_later.py
 run/functions/any_schema.py
+run/functions/any_setdefault.py
 run/functions/any_shared_table.py
 run/functions/any_sliced_and_converted.py
 run/functions/any_taken_out.py
 run/functions/any_tested.py
 run/functions/any_value.py
+run/functions/any_views.py
 run/functions/argument_order.py
 run/functions/async_augmented_once.py
 run/functions/async_basics.py
@@ -667,6 +671,7 @@ run/functions/coroutine_starts_itself.py
 run/functions/coroutine_value_cancelled.py
 run/functions/coroutine_value_nested.py
 run/functions/default_arguments.py
+run/functions/default_displays.py
 run/functions/empty_defaults.py
 run/functions/empty_list_arguments.py
 run/functions/ended_before_later_value.py
@@ -779,6 +784,7 @@ run/functions/views_as_iterables.py
 run/functions/walrus_in_generator_value.py
 run/functions/yield_from_added_to_module_value.py
 run/functions/yield_from_closed.py
+run/models/any_or_another.py
 run/models/any_rows_unpacked_in_a_loop.py
 run/models/json_dumps_unions.py
 run/models/json_layout_picked.py
@@ -876,6 +882,7 @@ run/optionals/any_or_none.py
 run/optionals/any_or_none_compared.py
 run/optionals/any_walrus_truth.py
 run/optionals/assert_narrows.py
+run/optionals/bool_identity.py
 run/optionals/borrowed_choice.py
 run/optionals/branch_reads_below_a_tested_name.py
 run/optionals/default_assigned.py
@@ -893,6 +900,7 @@ run/optionals/given_in_finally.py
 run/optionals/in_display_of_optionals.py
 run/optionals/in_works_out_the_container.py
 run/optionals/inout_union_after_none_test.py
+run/optionals/is_true_false.py
 run/optionals/isinstance_of_optional.py
 run/optionals/item_truth.py
 run/optionals/known_after_for_else.py

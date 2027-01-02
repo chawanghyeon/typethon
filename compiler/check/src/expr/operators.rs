@@ -241,6 +241,9 @@ impl FnCx<'_, '_> {
         if let Some(made) = self.any_is_flag(left, right, span)? {
             return Ok(if op == Compare::Is { made } else { self.not(made, span) });
         }
+        if let Some(made) = self.is_flag(left, right, span)? {
+            return Ok(if op == Compare::Is { made } else { self.not(made, span) });
+        }
         let (left, right) = (self.opened_any(left), self.opened_any(right));
         let (a, b) = (self.of(left), self.of(right));
         if self.has_member(left, right) || (self.is_named(&a) && self.is_named(&b)) {
@@ -248,6 +251,23 @@ impl FnCx<'_, '_> {
             return self.objects_compared(op, left, right, span);
         }
         self.none_compared(op, left, right, span)
+    }
+
+    fn is_flag(&mut self, left: ExprId, right: ExprId, span: Span) -> Checked<Option<ExprId>> {
+        let of = self.of(left);
+        let holds = of.members().iter().any(|one| *one.plain() == Type::Bool);
+        if !holds || !matches!(self.tree[right].kind, ExprKind::Literal(Literal::Bool(_))) {
+            return Ok(None);
+        }
+        if of.members().len() == 1 {
+            return self.compared(Compare::Eq, left, right, span).map(Some);
+        }
+        let (kept, read) = self.lent(left);
+        let is = self.is_member(read, vec![Type::Bool], span);
+        let seen = self.seen_as(read, Type::Bool);
+        let same = self.compared(Compare::Eq, seen, right, span)?;
+        let both = self.add(ExprKind::And(is, same), Type::Bool, span);
+        Ok(Some(self.add(ExprKind::Set(kept, left, both), Type::Bool, span)))
     }
 
     fn none_compared(&mut self, op: Compare, left: ExprId, right: ExprId, span: Span) -> Checked<ExprId> {

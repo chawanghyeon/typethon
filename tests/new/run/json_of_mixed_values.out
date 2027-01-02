@@ -1,0 +1,35 @@
+['{"name": "a", "tags": ["x"], "extra": {"k": 1}, "count": 1}', '{"name": "b", "tags": [], "extra": {}, "count": 0}']
+[{"name": "a", "tags": ["x"]}, {"name": "b", "tags": []}]
+{"n": 1, "rows": [[1], [2]], "all": [1, 2]} [1, 2]
+{"a": [1], "b": "x", "c": null, "d": ["a"]} {'a': [1]}
+{
+  "u": [
+    "x"
+  ],
+  "ok": true
+}
+{
+  "u": [],
+  "ok": false
+}
+[User(name='a', tags=['x', 'z'], extra={'k': 1}), User(name='b', tags=['z'], extra={})]
+{"tags": ["a", "b"], "n": 1, "more": {"x": 1.5, "y": [null, [], {}]}, "none": null} ['a', 'b']
+[
+ 1,
+ "two",
+ {
+  "three": 3.5
+ },
+ [
+  1,
+  2
+ ],
+ []
+]
+{"price": 5, "rows": [1, 2]}
+{"ok": true, "items": [{"id": 0, "tags": ["a", "b"]}, {"id": 1, "tags": ["a", "b"]}]}
+{"tags": ["a", "b"], "n": 1} ['a', 'b']
+{"tags": ["a", "b"], "n": ["c"]} ['a', 'b']
+[{"tags": ["a", "b"]}, {"tags": ["a", "b"]}] ['a', 'b']
+[{"id": 0, "tags": ["a", "b"]}, {"id": 1, "tags": ["a", "b"]}] ['a', 'b']
+{"ok": {"tags": ["a", "b"]}} ['a', 'b']
