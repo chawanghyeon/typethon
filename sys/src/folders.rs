@@ -5,7 +5,7 @@ use std::os::unix::fs::{self as unix, DirBuilderExt, FileTypeExt, MetadataExt, P
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use crate::files::told;
+use crate::files::{lent, told};
 use crate::state::{State, Str, Text};
 
 const HERE: c_int = if cfg!(target_os = "macos") { -2 } else { -100 };
@@ -84,6 +84,11 @@ fn put(known: &Metadata, into: *mut i64) {
 unsafe extern "C" fn tt_path_stat(_state: &mut State, path: Text, follow: bool, into: *mut i64) -> i64 {
     let known = if follow { fs::metadata(path.read()) } else { fs::symlink_metadata(path.read()) };
     told(known.map(|known| put(&known, into)).map(|()| 0))
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_file_stat(_state: &mut State, file: i64, into: *mut i64) -> i64 {
+    told(lent(file).metadata().map(|known| put(&known, into)).map(|()| 0))
 }
 
 #[unsafe(no_mangle)]

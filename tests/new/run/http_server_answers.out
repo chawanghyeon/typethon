@@ -1,0 +1,67 @@
+127.0.0.1 True
+> "GET /a HTTP/1.1" 200 -
+HTTP/1.1 200 OK
+Server: api
+Date: now
+Content-Length: 10
+
+GET /a 1 1
+> "GET /a HTTP/1.0" 200 -
+HTTP/1.1 200 OK
+Server: api
+Date: now
+Content-Length: 10
+
+GET /a 2 -
+> "GET /b HTTP/1.1" 200 -
+HTTP/1.1 200 OK
+Server: api
+Date: now
+Content-Length: 10
+
+GET /b 3 -
+> "POST /b HTTP/1.1" 201 -
+HTTP/1.1 201 Created
+Server: api
+Date: now
+Content-Length: 8
+
+{"a": 8}
+> "POST /b HTTP/1.1" 400 -
+HTTP/1.1 400 Bad Request
+Server: api
+Date: now
+Content-Length: 75
+
+Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+> code 501, message Unsupported method ('PUT')
+> "PUT /<b> HTTP/1.1" 501 -
+HTTP/1.1 501 Unsupported method ('PUT')
+Server: api
+Date: now
+Connection: close
+Content-Type: text/html;charset=utf-8
+Content-Length: 70
+
+501 Unsupported method ('PUT'): Server does not support this operation
+> "GET //double" 200 -
+GET /double 4 -
+> code 431, message Too many headers
+> "GET /b HTTP/1.1" 431 -
+HTTP/1.1 431 Too many headers
+Server: api
+Date: now
+Connection: close
+Content-Type: text/html;charset=utf-8
+Content-Length: 47
+
+431 Too many headers: got more than 100 headers
+
+> "GET /after HTTP/1.1" 200 -
+HTTP/1.1 200 OK
+Server: api
+Date: now
+Content-Length: 14
+
+GET /after 6 -
+-1

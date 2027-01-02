@@ -249,7 +249,7 @@ impl<'a> FnCx<'_, 'a> {
         self.slots_filled(func, slots, span)
     }
 
-    fn takes_self(&self, func: FuncId) -> bool {
+    pub(super) fn takes_self(&self, func: FuncId) -> bool {
         let info = self.world.func(func);
         info.home.is_some() && &*info.name != "__init__"
     }

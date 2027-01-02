@@ -1,0 +1,6 @@
+invalid URL can't contain control characters. '/a b' (found at least ' ')
+invalid URL can't contain control characters. 'local host' (found at least ' ')
+invalid URL can't contain control characters. '/a?x=1 2' (found at least ' ')
+invalid URL can't contain control characters. '/a\tb' (found at least '\t')
+refused
+invalid URL can't contain control characters. '/a\x7f' (found at least '\x7f')

@@ -1,0 +1,10 @@
+b'X-Plain: 0' [('X-Before', '1'), ('X-Plain', '0'), ('X-After', '2'), ('Content-Length', '2')] b'he'
+b': nameless\r\n more' [('X-Before', '1'), ('X-After', '2'), ('Content-Length', '2')] b'he'
+b'From someone' [('X-Before', '1'), ('X-After', '2'), ('Content-Length', '2')] b'he'
+b'From : x\r\n\ty' [('X-Before', '1'), ('X-After', '2'), ('Content-Length', '2')] b'he'
+b'no colon' [('X-Before', '1')] b'hello'
+[('X-Plain', '0'), ('X-After', '2')]
+[('X-After', '2')]
+[('X-After', '2')]
+[('X-After', '2')]
+[]

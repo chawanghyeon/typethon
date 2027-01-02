@@ -39,6 +39,7 @@ impl FnCx<'_, '_> {
             (Builtin::Show, [value, maker]) => self.shows(*value, *maker, span),
             (Builtin::Visit, [visitor, value]) => self.visits(*visitor, *value, span),
             (Builtin::Fields, [visitor, value]) => self.visits_fields(*visitor, *value, span),
+            (Builtin::CallNamed, [own, start, name]) => self.call_named(*own, (*start, *name), span),
             (Builtin::Take, [reader, holder]) => self.raw_taken(*reader, *holder, span),
             (Builtin::Read, _) => self.raw_read(&made),
             (Builtin::Object, [value]) => self.package_shown(*value).ok_or(Failed),

@@ -7,7 +7,8 @@ use crate::tree::{Class, ExprId, ExprKind, Name, Stmt, StmtKind};
 
 type Places = BTreeSet<(Name, Name)>;
 
-const PLAIN_BASES: [&str; 2] = ["ABC", "Generic"];
+const KINDS: [&str; 8] =
+    ["Enum", "IntEnum", "StrEnum", "Flag", "IntFlag", "NamedTuple", "TypedDict", "Protocol"];
 
 struct Stored {
     class: Name,
@@ -70,20 +71,27 @@ impl Reader<'_> {
     fn plain_classes(&self, body: &[Stmt]) -> BTreeSet<Name> {
         let mut plain = BTreeSet::new();
         for stmt in body {
-            if let StmtKind::Class(class) = &stmt.kind {
-                let is_plain = |id: &ExprId| match &self.exprs[*id].kind {
-                    ExprKind::Name(name) => plain.contains(name) || PLAIN_BASES.contains(&&**name),
-                    ExprKind::Subscript(of, _) => self.exprs[*of]
-                        .name()
-                        .is_some_and(|name| plain.contains(name) || PLAIN_BASES.contains(&&**name)),
-                    _ => false,
-                };
-                if class.bases.iter().all(is_plain) {
+            match &stmt.kind {
+                StmtKind::Import(import) if import.from.is_some() => {
+                    let taken = import.names.iter().filter(|one| !KINDS.contains(&&*one.name));
+                    plain.extend(taken.map(|one| one.bound.as_ref().unwrap_or(&one.name).clone()));
+                }
+                StmtKind::Class(class) if class.bases.iter().all(|id| self.is_plain(*id, &plain)) => {
                     plain.insert(class.name.clone());
                 }
+                _ => {}
             }
         }
         plain
+    }
+
+    fn is_plain(&self, base: ExprId, plain: &BTreeSet<Name>) -> bool {
+        match &self.exprs[base].kind {
+            ExprKind::Name(name) => plain.contains(name),
+            ExprKind::Attribute(_, name) => !KINDS.contains(&&**name),
+            ExprKind::Subscript(of, _) => self.is_plain(*of, plain),
+            _ => false,
+        }
     }
 
     fn attribute(&self, id: ExprId) -> Option<(&Name, &Name)> {

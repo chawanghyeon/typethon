@@ -6,6 +6,10 @@ from typethon import inout
 
 __all__ = [
     "Place",
+    "SSLCertVerificationError",
+    "SSLError",
+    "SocketFile",
+    "TlsClient",
     "Wire",
     "default_limit",
     "limit_told",
@@ -67,6 +71,62 @@ def file_blocks(file: int, blocks: bool) -> int: ...
 def monotonic() -> float: ...
 
 
+def tls_client(verifies: bool, trusted: str) -> int: ...
+
+
+def tls_client_end(client: int) -> None: ...
+
+
+def tls_start(client: int, file: int, host: str, names: bool) -> int: ...
+
+
+def tls_shake(session: int) -> int: ...
+
+
+def tls_read(session: int, into: str, at: int, room: int) -> int: ...
+
+
+def tls_write(session: int, data: str, at: int, count: int) -> int: ...
+
+
+def tls_said(session: int, is_untrusted: bool) -> str: ...
+
+
+def tls_end(session: int) -> None: ...
+
+
+CUT = "[SSL: UNEXPECTED_EOF_WHILE_READING]"
+
+
+class SSLError(OSError):
+    @property
+    def reason(self) -> str:
+        return (self.strerror or "").partition("[SSL: ")[2].partition("]")[0]
+
+    def __str__(self) -> str:
+        return self.strerror or super().__str__()
+
+
+class SSLCertVerificationError(SSLError, ValueError):
+    @property
+    def verify_message(self) -> str:
+        return (self.strerror or "").partition("certificate verify failed: ")[2].partition(" (_ssl.c")[0]
+
+
+class TlsClient:
+    def __init__(self, verifies: bool, trusted: str) -> None:
+        self.number: int = tls_client(verifies, trusted)
+        if self.number == 0:
+            raise SSLError(1, "[SSL] TLS needs OpenSSL, and its libssl library could not be loaded")
+        if self.number < 0:
+            self.number = 0
+            raise SSLError(1, "[X509: NO_CERTIFICATE_OR_CRL_FOUND] no certificate or crl found (_ssl.c:4149)")
+
+    def __del__(self: inout[Self]) -> None:
+        if self.number != 0:
+            tls_client_end(self.number)
+
+
 class Defaults:
     def __init__(self) -> None:
         self.limit: float | None = None
@@ -124,12 +184,65 @@ class Link:
     def __init__(self, file: int, limit: float | None) -> None:
         self.file: int = file
         self.limit: float | None = None
-        self.start: str = ""
+        self.tls: int = 0
         self.set_limit(limit)
 
     def __del__(self: inout[Self]) -> None:
+        self.unsecure()
         if self.file >= 0:
             file_close(self.file)
+
+    def unsecure(self: inout[Self]) -> None:
+        tls, self.tls = self.tls, 0
+        if tls != 0:
+            tls_end(tls)
+
+    def refused(self, code: int, writes: bool, until: float) -> bool:
+        if code <= -1000:
+            done(code + 1000)
+        if code == -4:
+            return False
+        if code > -3:
+            self.again(-EAGAIN, code == -2, until)
+            return True
+        said = tls_said(self.tls, code == -5)
+        if code == -5:
+            raise SSLCertVerificationError(1, said)
+        if said.startswith(CUT) and not writes:
+            return False
+        raise SSLError(1, said)
+
+    def secure(self: inout[Self], client: TlsClient, host: str, names: bool) -> None:
+        self.tls = tls_start(client.number, self.file, host, names)
+        if self.tls == 0:
+            raise SSLError(1, "[SSL] the TLS session could not be created")
+        until = self.until()
+        while True:
+            code = tls_shake(self.tls)
+            if code > 0:
+                return
+            if code == 0 or not self.refused(code, True, until):
+                raise SSLError(8, "[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1081)")
+
+    def read(self, into: str, at: int, room: int, until: float) -> int:
+        while True:
+            code = file_read(self.file, into, at, room) if self.tls == 0 else tls_read(self.tls, into, at, room)
+            if code >= 0:
+                return code
+            if self.tls == 0:
+                self.again(code, False, until)
+            elif not self.refused(code, False, until):
+                return 0
+
+    def write(self, data: str, at: int, size: int, until: float) -> int:
+        while True:
+            code = net_give(self.file, data, at, size) if self.tls == 0 else tls_write(self.tls, data, at, size)
+            if code > 0 or size == 0:
+                return code
+            if self.tls == 0:
+                self.again(code, True, until)
+            elif not self.refused(min(code, -1), True, until):
+                raise SSLError(8, "EOF occurred in violation of protocol (_ssl.c:2406)")
 
     def set_limit(self: inout[Self], limit: float | None) -> None:
         if (limit is None) != (self.limit is None):
@@ -174,17 +287,20 @@ class Wire:
         self.__link.at().set_limit(limit)
 
     def let_go(self) -> int:
+        self.__link.at().unsecure()
         file = self.__link.at().file
         self.__link.at().file = -1
         return file
 
+    @property
+    def is_secure(self) -> bool:
+        return self.__link.at().tls != 0
+
+    def secure(self, client: TlsClient, host: str, names: bool) -> None:
+        self.__link.at().secure(client, host, names)
+
     def pull(self, into: str, at: int, room: int) -> int:
-        until = self.__link.at().until()
-        while True:
-            count = file_read(self.file, into, at, room)
-            if count >= 0:
-                return count
-            self.__link.at().again(count, False, until)
+        return self.__link.at().read(into, at, room, self.until())
 
     def pull_from(self, into: str, room: int, flags: int) -> tuple[int, Place]:
         until = self.__link.at().until()
@@ -200,11 +316,7 @@ class Wire:
             self.__link.at().again(count, False, until)
 
     def push(self, data: str, at: int, size: int, until: float) -> int:
-        while True:
-            count = net_give(self.file, data, at, size)
-            if count >= 0:
-                return count
-            self.__link.at().again(count, True, until)
+        return self.__link.at().write(data, at, size, until)
 
     def until(self) -> float:
         return self.__link.at().until()
@@ -242,3 +354,44 @@ def wire_over(file: int, limit: float | None) -> Wire:
     return Wire(cell(Link(file, limit)))
 
 
+class SocketFile(OpenFile):
+    def __init__(self, wire: Wire, how: str, buffering: int) -> None:
+        super().__init__(None, how, buffering, False)
+        self.is_closed = False
+        self.wire: Wire | None = wire
+        self.is_late: bool = False
+        self.name = f"{wire.file}"
+        self.shown = self.name
+
+    def must_wire(self) -> Wire:
+        wire = self.wire
+        if wire is None:
+            raise ValueError("I/O operation on closed file.")
+        return wire
+
+    def pull(self: inout[Self], into: str, at: int, room: int) -> int:
+        if self.is_late:
+            raise OSError("cannot read from timed out object")
+        try:
+            return self.must_wire().pull(into, at, room)
+        except TimeoutError:
+            self.is_late = True
+            raise
+
+    def push(self: inout[Self], data: str, at: int, count: int) -> int:
+        wire = self.must_wire()
+        return wire.push(data, at, count, wire.until())
+
+    def move(self: inout[Self], by: int, whence: int) -> int:
+        return -29
+
+    def rest(self: inout[Self]) -> int:
+        return 0
+
+    def end(self: inout[Self]) -> int:
+        self.wire = None
+        return 0
+
+    def number(self) -> int:
+        wire = self.wire
+        return -1 if wire is None else wire.file

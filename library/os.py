@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from typing import NamedTuple, NoReturn, Self
 
 from _environ import Environ, environ
-from _system import FILE, FOLDER, LINK, checked, done, done_to, fdopen, here, is_kind, list_folder, small, stat_parts, target
+from _system import FILE, FOLDER, LINK, checked, done, done_to, fdopen, here, is_kind, list_folder, small, stat_of, stat_parts, target
 from _walk import Walk
 from typethon import Raw, borrow, inout, own
 
@@ -60,7 +60,9 @@ __all__ = [
     "fchmod",
     "fdopen",
     "fspath",
+    "fstat",
     "fsync",
+    "ftruncate",
     "get_terminal_size",
     "getcwd",
     "getegid",
@@ -589,6 +591,10 @@ def fchmod(fd: int, mode: int) -> None:
     done(file_mode(small(fd), small(mode)))
 
 
+def ftruncate(fd: int, length: int) -> None:
+    done(file_truncate(small(fd), length))
+
+
 def isatty(fd: int) -> bool:
     return file_is_terminal(small(fd))
 
@@ -669,6 +675,12 @@ class stat_result:
 def stat(path: AnyPath, *, follow_symlinks: bool = True) -> stat_result:
     parts = stat_parts(checked(path, "stat"), follow_symlinks)
     done(parts[0], path)
+    return stat_result(parts)
+
+
+def fstat(fd: int) -> stat_result:
+    parts = stat_of(small(fd))
+    done(parts[0])
     return stat_result(parts)
 
 

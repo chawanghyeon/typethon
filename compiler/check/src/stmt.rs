@@ -24,6 +24,7 @@ pub(crate) mod stmts;
 pub(crate) mod stopped;
 pub(crate) mod stores;
 pub(crate) mod tests;
+pub(crate) mod truth;
 pub(crate) mod turns;
 pub(crate) mod unpack;
 pub(crate) mod walks;

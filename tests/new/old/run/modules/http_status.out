@@ -1,0 +1,5 @@
+404 <HTTPStatus.NOT_FOUND: 404> 404 NOT_FOUND Not Found Nothing matches the given URI True True
+Service Unavailable 200 200 I'm a Teapot ?
+999 is not a valid HTTPStatus
+HTTPException bad 500
+62

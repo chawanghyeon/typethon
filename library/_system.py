@@ -14,6 +14,7 @@ __all__ = [
     "owner_name",
     "owner_number",
     "small",
+    "stat_of",
     "stat_parts",
     "target",
 ]
@@ -26,6 +27,9 @@ fdopen = open
 
 
 def path_stat(path: str, follow: bool, into: Raw[int]) -> int: ...
+
+
+def file_stat(file: int, into: Raw[int]) -> int: ...
 
 
 def path_target(path: str, wrong: Raw[int]) -> str: ...
@@ -70,10 +74,18 @@ def small(number: int) -> int:
 
 
 def stat_parts(path: str, follow: bool) -> list[int]:
+    return stat_told(path, -1, follow) if path else [-2]
+
+
+def stat_of(file: int) -> list[int]:
+    return stat_told("", file, True)
+
+
+def stat_told(path: str, file: int, follow: bool) -> list[int]:
     into: Raw[int] = raw_new(18)
     for at in range(18):
         raw_put(into, at, 0)
-    found = path_stat(path, follow, into)
+    found = path_stat(path, follow, into) if path else file_stat(file, into)
     parts = [raw_at(into, at) for at in range(18)]
     raw_free(into)
     return parts if found >= 0 else [found]

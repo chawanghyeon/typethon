@@ -39,7 +39,7 @@ error[invalid-arguments]: `add` has no parameter `d` left to bind
 30 |     print(partial(add, d=1))
    |                        ^^^
 
-error[lent-function]: a builtin or a class takes no bound keyword here
+error[lent-function]: a builtin or a class without `__init__` takes no bound keyword here
   --> functions_kept_and_bound.py:31:11
    |
 31 |     print(partial(round, ndigits=1)(2.25))

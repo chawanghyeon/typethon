@@ -1,0 +1,6 @@
+URLError('gone') ('gone',) <urlopen error gone> gone URLError('gone') <urlopen error gone>
+Offline("no 'net'") <urlopen error no 'net'> Offline("no 'net'") <urlopen error no 'net'>
+URLError('unknown url type: foo') ('unknown url type: foo',)
+<urlopen error unknown url type: foo>
+URLError('no host given') ('no host given',)
+<urlopen error no host given>

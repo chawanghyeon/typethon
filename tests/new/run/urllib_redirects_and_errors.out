@@ -1,0 +1,34 @@
+200 OK /plain?a=1#part GET /plain?a=1 ['Accept-Encoding: identity', 'Connection: close'] b''
+- True
+200 OK /form POST /form ['Accept-Encoding: identity', 'Connection: close', 'Content-Length: 5', 'Content-Type: application/x-www-form-urlencoded'] b'a=b+c'
+- True
+200 OK /new?a=b%20c GET /new?a=b%20c ['Accept-Encoding: identity', 'Connection: close'] b''
+- True
+200 OK /new?a=b%20c GET /new?a=b%20c ['Accept-Encoding: identity', 'Connection: close'] b''
+- True
+200 OK /new?a=b%20c GET /new?a=b%20c ['Accept-Encoding: identity', 'Connection: close'] b''
+- True
+200 OK /new?a=b%20c GET /new?a=b%20c ['Accept-Encoding: identity', 'Connection: close'] b''
+- True
+HTTP Error 302: The HTTP server returned a redirect error that would lead to an infinite loop.
+The last 30x error message was:
+Found 302 b"GET /loop ['" None
+The HTTP server returned a redirect error that would lead to an infinite loop.
+The last 30x error message was:
+Found
+HTTP Error 302: Found - Redirection to url 'file:///etc/passwd' is not allowed 302 b"GET /file ['" None
+Found - Redirection to url 'file:///etc/passwd' is not allowed
+HTTP Error 404: Not Found 404 b'no such page' gone
+Not Found
+200 OK /new?a=b%20c GET /new?a=b%20c ['Accept-Encoding: identity', 'Connection: close'] b''
+- True
+HTTP Error 307: Moved 307 b'POST /move/3' None
+Moved
+PUT http /echo part [('X-one', '1'), ('Accept', 'text/*'), ('Content-type', 'application/json')]
+PUT /echo ['Accept-Encoding: identity', 'Accept: text/*', 'Connection: close', 'Content-Length: 8', 'Content-Type: application/json', 'X-One: 1'] b'{"a": 1}'
+GET /echo ['Accept-Encoding: identity', 'Connection: close', 'X-Mine: yes'] b''
+ConnectionRefusedError True
+unknown url type: 'plain'
+str True
+str True
+RemoteDisconnected

@@ -4,6 +4,7 @@ pub(crate) mod args;
 mod bound;
 pub(crate) mod builtins;
 pub(crate) mod calls;
+mod chosen;
 mod families;
 pub(crate) mod fit;
 mod frames;

@@ -48,6 +48,7 @@ mod streams;
 mod strings;
 mod terminal;
 mod text;
+mod tls;
 mod traces;
 mod trees;
 mod waits;

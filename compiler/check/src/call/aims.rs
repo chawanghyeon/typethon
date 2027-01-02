@@ -154,7 +154,7 @@ impl<'a> FnCx<'_, 'a> {
         let Some(func) = self.function_aimed(aim) else {
             return Ok(None);
         };
-        let result = self.result_of(func, span)?;
+        let result = declare::kind::kinds::boxed(&self.result_of(func, span)?);
         let own = self
             .left_params(aim)
             .ok_or(Failed)?

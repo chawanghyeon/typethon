@@ -34,11 +34,12 @@ pub enum Builtin {
     Member,
     Shares,
     Orders,
+    CallNamed,
     Fields,
     Lacks,
 }
 
-pub const NAMED: [(&str, Builtin); 40] = [
+pub const NAMED: [(&str, Builtin); 41] = [
     ("print", Builtin::Print),
     ("range", Builtin::Range),
     ("int", Builtin::Int),
@@ -77,6 +78,7 @@ pub const NAMED: [(&str, Builtin); 40] = [
     ("raw_member", Builtin::Member),
     ("raw_shares", Builtin::Shares),
     ("raw_orders", Builtin::Orders),
+    ("raw_call_named", Builtin::CallNamed),
     ("raw_fields", Builtin::Fields),
     ("raw_lacks", Builtin::Lacks),
 ];

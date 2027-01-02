@@ -5,6 +5,7 @@ from typing import Self
 
 from _sockets import (
     Place,
+    SocketFile,
     Wire,
     default_limit,
     limit_told,
@@ -150,6 +151,7 @@ __all__ = [
     "socket",
     "socketpair",
     "timeout",
+    "connected",
 ]
 __lacks__ = {
     "fromfd": "write `socket.socket(fileno=os.dup(fd))`",
@@ -508,42 +510,6 @@ def pair_of(place: Place, caller: str) -> tuple[str, int]:
     return place.host, place.at(1)
 
 
-class SocketFile(OpenFile):
-    def __init__(self, wire: Wire, how: str, buffering: int) -> None:
-        super().__init__(None, how, buffering, False)
-        self.is_closed = False
-        self.wire: Wire | None = wire
-        self.name = f"{wire.file}"
-        self.shown = self.name
-
-    def must_wire(self) -> Wire:
-        wire = self.wire
-        if wire is None:
-            raise ValueError("I/O operation on closed file.")
-        return wire
-
-    def pull(self: inout[Self], into: str, at: int, room: int) -> int:
-        return self.must_wire().pull(into, at, room)
-
-    def push(self: inout[Self], data: str, at: int, count: int) -> int:
-        wire = self.must_wire()
-        return wire.push(data, at, count, wire.until())
-
-    def move(self: inout[Self], by: int, whence: int) -> int:
-        return -29
-
-    def rest(self: inout[Self]) -> int:
-        return 0
-
-    def end(self: inout[Self]) -> int:
-        self.wire = None
-        return 0
-
-    def number(self) -> int:
-        wire = self.wire
-        return -1 if wire is None else wire.file
-
-
 class socket:
     def __init__(self, wire: Wire, family: int, kind: int, proto: int) -> None:
         self.__wire: Wire | None = wire
@@ -558,6 +524,12 @@ class socket:
             done(-9)
             raise ValueError
         return wire
+
+    @inner
+    def handed(self: inout[Self]) -> socket:
+        made = socket(self.wire(), self.__family, self.__kind, self.__proto)
+        self.__wire = None
+        return made
 
     @property
     def family(self) -> AddressFamily:

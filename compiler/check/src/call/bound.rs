@@ -135,28 +135,47 @@ impl<'a> FnCx<'_, 'a> {
         if self.is_open_function(*func) {
             return self.aim_open(*func, (call, args), given, span);
         }
-        let aim = match self.aimed_at(*func, None)? {
-            Some(aim) => aim,
-            None => {
-                let made = self.expr(*func)?;
-                Aim { target: Target::Method(CALLS.into()), front: vec![(made, Mode::Read)] }
-            }
-        };
+        let (aim, is_class) = self.aim_to_bind(*func)?;
         let params = self.left_params(&aim).unwrap_or_default();
         let func = self.function_aimed(&aim);
         let mut front = aim.front;
         for (at, arg) in args.iter().enumerate() {
             front.push(self.bound_value(params.get(at), *arg)?);
         }
-        if call.keywords.is_empty() {
+        if call.keywords.is_empty() && !is_class {
             return Ok(Some(Aim { target: aim.target, front }));
         }
         let Some(func) = func else {
-            let text = "a builtin or a class takes no bound keyword here";
+            let text = "a builtin or a class without `__init__` takes no bound keyword here";
             let help = Fix::help("write a lambda or a `def` that calls it with the keyword");
             return self.fail_with(Code::LentFunction, span, text, help);
         };
         self.aim_by_name(func, (&call.keywords, front), span).map(Some)
+    }
+
+    fn aim_to_bind(&mut self, func: ast::ExprId) -> Checked<(Aim, bool)> {
+        let Some(aim) = self.aimed_at(func, None)? else {
+            let made = self.expr(func)?;
+            return Ok((
+                Aim { target: Target::Method(CALLS.into()), front: vec![(made, Mode::Read)] },
+                false,
+            ));
+        };
+        Ok(match self.maker_of(&aim.target) {
+            Some(func) => (Aim { target: Target::Function(func), front: aim.front }, true),
+            None => (aim, false),
+        })
+    }
+
+    fn maker_of(&mut self, target: &Target) -> Option<FuncId> {
+        let class = match target {
+            Target::Class(decl) if self.world.class_vars(*decl).is_empty() => {
+                self.world.class(*decl, Vec::new())
+            }
+            Target::Filled(class) => *class,
+            _ => return None,
+        };
+        self.world.method(class, "__init__")
     }
 
     fn aim_by_name(
@@ -281,7 +300,7 @@ impl<'a> FnCx<'_, 'a> {
             return self.miscounted(&name, args.len(), span);
         }
         let mut args = self.slots_filled(func, slots, span)?;
-        if self.world.func(func).home.is_some() && front > 0 && !self.is_free(func) {
+        if self.takes_self(func) && front > 0 && !self.is_free(func) {
             let own = args.remove(0);
             return self.send(func, own, args, span);
         }

@@ -1,0 +1,7 @@
+ValueError unknown url type: 'llm-server/v1/messages'
+ValueError unknown url type: '/tools'
+ValueError unknown url type: ''
+URLError <urlopen error unknown url type: gopher> unknown url type: gopher
+URLError <urlopen error unknown url type: localhost> unknown url type: localhost
+URLError <urlopen error unknown url type: mailto> unknown url type: mailto
+unknown url type: 'no scheme'

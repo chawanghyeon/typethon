@@ -1,0 +1,7 @@
+taken
+no invalid value for verify_mode
+no invalid value for verify_mode
+no 
+no Cannot set verify_mode to CERT_NONE when check_hostname is enabled.
+True True
+True

@@ -1,0 +1,3 @@
+[A(1, -, True), A(2, -, True)]
+[B(1, t, False), B(2, t, False)]
+A(3, -, False)

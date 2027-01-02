@@ -1,0 +1,4 @@
+/srv/b/c /srv/x/y /a
+b.txt ('b.tar', '.gz') False
+Not Found True
+/tmp

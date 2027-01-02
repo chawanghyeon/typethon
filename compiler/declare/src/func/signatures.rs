@@ -249,10 +249,10 @@ fn receiver(
     Ok(ParamType { name: param.name.clone(), kind: own.clone(), mode, passing: param.passing, default: None })
 }
 
-fn packs(world: &mut World, param: &ast::Param, kind: Type) -> Checked<ParamType> {
+fn packs(world: &mut World, param: &ast::Param, (told, kind): (Mode, Type)) -> Checked<ParamType> {
     let (name, mode, args) = match param.passing {
         Passing::Named => ("dict", Mode::Keep, vec![Type::Str, kind]),
-        _ => ("tuple", Mode::Read, vec![kind]),
+        _ => ("tuple", if told == Mode::Keep { told } else { Mode::Read }, vec![kind]),
     };
     let decl = world.library_class(name).ok_or(Failed)?;
     let kind = world.class_type(decl, args);
@@ -285,7 +285,7 @@ pub fn parameter(
     }
     let (mode, kind) = kind.unwrap_or(Err(Failed))?;
     if matches!(param.passing, Passing::Rest | Passing::Named) {
-        return packs(world, param, kind);
+        return packs(world, param, (mode, kind));
     }
     default_fits(world, scope.unit, param, (&kind, default.as_ref()));
     made_once(world, (scope.unit, at.0), param.default.filter(|_| is_made(&default)), (mode, &kind))?;

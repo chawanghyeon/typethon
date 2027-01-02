@@ -1,0 +1,6 @@
+/short IncompleteRead b'abc' 7
+/cut IncompleteRead b'abc' None
+/bad IncompleteRead b'' None
+/garbage BadStatusLine
+HTTPException Remote end closed connection without response
+0

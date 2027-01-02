@@ -1,0 +1,13 @@
+200 b'hello'
+read length must be non-negative or -1
+IncompleteRead
+IncompleteRead
+IncompleteRead
+IncompleteRead
+IncompleteRead
+200 b'a\n'
+BadStatusLine
+200 b'hello'
+200 b'hello'
+IncompleteRead
+200 b'hello'

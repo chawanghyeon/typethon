@@ -1,0 +1,6 @@
+[('Content-length', '2'), ('X-kept', '1')] POST
+True
+[('X-kept', '1')] b'abcd'
+[('X-kept', '1')] GET
+TimeoutError
+['Content-Length: 6']

@@ -1,0 +1,12 @@
+b'a\n'
+b'bcd\n' b''
+b''
+b'' b''
+b'a\n'
+b'bc' b''
+b'abc'
+b'' b''
+IncompleteRead IncompleteRead(0 bytes read)
+IncompleteRead IncompleteRead(0 bytes read)
+b''
+b'' b''

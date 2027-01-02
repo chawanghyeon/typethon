@@ -1,0 +1,22 @@
+'' check_hostname requires server_hostname
+'' server_hostname cannot be an empty string or start with a leading dot.
+'.x' UnicodeError
+b''
+'.x' UnicodeError
+b''
+'a..b' UnicodeError
+b''
+'a..b' UnicodeError
+b''
+'aaaaaaaa' UnicodeError
+b''
+'aaaaaaaa' UnicodeError
+b''
+'aaaaaaaa' UnicodeError
+b''
+'aaaaaaaa' UnicodeError
+b''
+'x.aaaaaa' UnicodeError
+b''
+'x.aaaaaa' UnicodeError
+b''
