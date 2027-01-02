@@ -110,9 +110,9 @@ impl Loans<'_> {
         at: (&Live, Span),
     ) {
         let given = self.known.given_new(called);
-        let holders = at.0.iter().filter(|local| self.is_waiting(**local));
+        let holders = at.0.iter().filter(|local| self.is_waiting(*local));
         let places: Vec<Place> =
-            holders.filter_map(|local| now.get(local)).flat_map(|held| held.places.clone()).collect();
+            holders.filter_map(|local| now.get(&local)).flat_map(|held| held.places.clone()).collect();
         for place in places {
             let is_param = |(number, arg): (usize, &Operand)| match arg {
                 Operand::Refer(other, Mode::Change) if given.contains(&Slot::Param(number)) => {
@@ -133,8 +133,8 @@ impl Loans<'_> {
 
     pub(crate) fn told_filled(&mut self, into: &Place, now: &State, at: (&Live, Span)) {
         let base = self.base(into, now);
-        let holders = at.0.iter().filter(|local| self.is_waiting(**local) && !base.through.contains(local));
-        let mut places = holders.filter_map(|local| now.get(local)).flat_map(|held| held.places.iter());
+        let holders = at.0.iter().filter(|local| self.is_waiting(*local) && !base.through.contains(local));
+        let mut places = holders.filter_map(|local| now.get(&local)).flat_map(|held| held.places.iter());
         let is_it = |place: &&Place| base.places.iter().any(|of| starts(place, of));
         if let Some(place) = places.find(is_it).cloned() {
             self.told_other(&place, at.1);
@@ -181,8 +181,8 @@ impl Loans<'_> {
                 Operand::Refer(one, _) => is_it(&self.base(one, now)),
                 _ => false,
             });
-            let live = at.0.iter().filter(|one| !self.is_waiting(**one));
-            if is_lent || live.filter_map(|one| now.get(one)).any(is_it) {
+            let live = at.0.iter().filter(|one| !self.is_waiting(*one));
+            if is_lent || live.filter_map(|one| now.get(&one)).any(is_it) {
                 let name = &self.program.values[changed].name;
                 let text =
                     format!("this call changes the module-level `{name}` while it is still borrowed here");

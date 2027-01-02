@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 const MOST: u64 = 256 << 20;
+const FILES: usize = 8192;
 
 pub struct Store {
     folder: PathBuf,
@@ -46,6 +47,15 @@ impl Store {
         Ok(path)
     }
 
+    pub fn told(&self, key: &str) -> Option<String> {
+        fs::read_to_string(self.find(key)?).ok()
+    }
+
+    pub fn tell(&self, key: &str, text: &str) -> io::Result<()> {
+        fs::write(self.unfinished(key), text)?;
+        self.keep(key).map(|_| ())
+    }
+
     fn trim(&self) -> io::Result<()> {
         let mut files = Vec::new();
         for entry in fs::read_dir(&self.folder)? {
@@ -56,11 +66,13 @@ impl Store {
         }
         files.sort();
         let mut size: u64 = files.iter().map(|(_, size, _)| size).sum();
+        let mut count = files.len();
         for (_, long, path) in files {
-            if size <= MOST {
+            if size <= MOST && count <= FILES {
                 break;
             }
             size -= long;
+            count -= 1;
             let _ = fs::remove_file(path);
         }
         Ok(())

@@ -4,10 +4,9 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::thread;
 
-use codegen::{Entry, Unit, chooser, emit};
+use codegen::{Entry, Unit, emit};
 use store::{Store, key};
 
-use crate::joined::joined;
 use crate::units::units;
 use crate::{Checked, Home, Kind};
 
@@ -29,12 +28,12 @@ pub enum Effort {
 }
 
 impl Effort {
-    fn option(self) -> &'static str {
+    pub(crate) fn option(self) -> &'static str {
         if self == Self::Shipped { "-O2" } else { "-O0" }
     }
 }
 
-fn run(command: &mut Command) -> io::Result<()> {
+pub(crate) fn run(command: &mut Command) -> io::Result<()> {
     let done = command.output()?;
     if done.status.success() {
         return Ok(());
@@ -44,11 +43,11 @@ fn run(command: &mut Command) -> io::Result<()> {
     Err(io::Error::other(format!("{name} failed:\n{told}")))
 }
 
-fn compiler() -> String {
+pub(crate) fn compiler() -> String {
     std::env::var("CC").unwrap_or_else(|_| "clang".to_owned())
 }
 
-fn edition(name: &str) -> String {
+pub(crate) fn edition(name: &str) -> String {
     const REAL: &str = "/Library/Developer/CommandLineTools/usr/bin/clang";
     let folders = std::env::var_os("PATH").unwrap_or_default();
     let found = std::env::split_paths(&folders).map(|folder| folder.join(name)).find(|path| path.is_file());
@@ -59,7 +58,7 @@ fn edition(name: &str) -> String {
     format!("{:?} {:?}", found.as_deref().and_then(about), about(Path::new(REAL)))
 }
 
-fn object(store: &Store, code: &str, effort: Effort) -> io::Result<PathBuf> {
+pub(crate) fn object(store: &Store, code: &str, effort: Effort) -> io::Result<PathBuf> {
     let clang = compiler();
     let name = key(&[&edition(&clang), effort.option(), &OPTIONS.join(" "), code]);
     if let Some(path) = store.find(&name) {
@@ -96,9 +95,9 @@ fn objects(store: &Store, codes: &[String]) -> io::Result<Vec<PathBuf>> {
     Ok(made.into_iter().map(|(_, path)| path).collect())
 }
 
-fn link(home: &Home, objects: &[PathBuf], out: &Path, kind: Kind) -> io::Result<()> {
+pub(crate) fn link(runtime: &Path, objects: &[PathBuf], out: &Path, kind: Kind) -> io::Result<()> {
     let mut command = Command::new(compiler());
-    command.args(objects).arg(&home.runtime).arg("-o").arg(out);
+    command.args(objects).arg(runtime).arg("-o").arg(out);
     let is_mac = cfg!(target_os = "macos");
     command.arg(if is_mac { "-Wl,-dead_strip" } else { "-Wl,--gc-sections" });
     match (kind, is_mac) {
@@ -116,44 +115,50 @@ fn link(home: &Home, objects: &[PathBuf], out: &Path, kind: Kind) -> io::Result<
     run(&mut command)
 }
 
-fn unit(checked: &Checked) -> Unit<'_> {
-    Unit { program: &checked.program, bodies: &checked.bodies, sources: &checked.sources }
+pub(crate) fn unit<'a>(home: &Home, checked: &'a Checked) -> io::Result<Unit<'a>> {
+    let made = checked.made(home)?;
+    Ok(Unit { program: &made.program, bodies: &made.bodies, sources: &checked.sources })
+}
+
+pub(crate) fn unless_made(
+    home: &Home,
+    of: &[&str],
+    out: &Path,
+    make: impl FnOnce(&Store) -> io::Result<()>,
+) -> io::Result<()> {
+    let store = home.store()?;
+    let about = || {
+        let about = std::fs::metadata(out)?;
+        Ok::<_, io::Error>(format!("{} {} {:?}", key(of), about.len(), about.modified()?))
+    };
+    let note = key(&["made", &std::path::absolute(out)?.display().to_string()]);
+    if about().is_ok_and(|now| store.told(&note).is_some_and(|told| told == now)) {
+        return Ok(());
+    }
+    make(store)?;
+    store.tell(&note, &about()?)
+}
+
+pub(crate) fn runtime_edition(home: &Home) -> io::Result<String> {
+    Ok(format!("{} {:?}", home.runtime.display(), std::fs::metadata(&home.runtime)?.modified()?))
 }
 
 pub fn build(home: &Home, checked: &Checked, out: &Path, kind: Kind) -> io::Result<()> {
-    let missing = if kind == Kind::Module { checked.program.offered.left.clone() } else { Vec::new() };
-    if !missing.is_empty() {
+    let of = [checked.key.as_str(), &edition(&compiler()), &runtime_edition(home)?];
+    unless_made(home, &of, out, |store| made(home, store, checked, (out, kind)))
+}
+
+fn made(home: &Home, store: &Store, checked: &Checked, (out, kind): (&Path, Kind)) -> io::Result<()> {
+    let left = &checked.made(home)?.program.offered.left;
+    if kind == Kind::Module && !left.is_empty() {
         let text = format!(
             "Python cannot be given `{}` yet: a module offers functions, generators, `async` functions, classes, enums, named tuples and exceptions whose parameters, results and fields are numbers, texts, `bytes`, `None`, `Any`, functions, such classes, or lists, tuples, dicts and sets of them; start the name of any other with `_`",
-            missing.join("`, `")
+            left.join("`, `")
         );
         return Err(io::Error::other(text));
     }
-    let store = Store::open(&home.cache)?;
     let file = out.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
     let name = file.split('.').next().unwrap_or_default().to_owned();
     let entry = if kind == Kind::Program { Entry::Main } else { Entry::Module(&name) };
-    link(home, &objects(&store, &units(emit(&unit(checked), &entry)))?, out, kind)
-}
-
-pub fn build_together(home: &Home, programs: &[&Checked], out: &Path, effort: Effort) -> io::Result<()> {
-    let store = Store::open(&home.cache)?;
-    let mut names = Vec::new();
-    let mut codes = Vec::new();
-    for program in programs {
-        let text = program.sources.0.first().map_or("", |source| source.text.as_str());
-        let name = format!("main_{}", key(&[text]));
-        codes.push(emit(&unit(program), &Entry::Named(&name)));
-        names.push(name);
-    }
-    let objects = [object(&store, &joined(&codes), effort)?, object(&store, &chooser(&names), effort)?];
-    let shown: Vec<String> = objects.iter().map(|path| path.display().to_string()).collect();
-    let runtime = std::fs::metadata(&home.runtime)?.modified()?;
-    let made_of = format!("{} {runtime:?}", shown.join(" "));
-    let note = out.with_extension("made");
-    if out.exists() && std::fs::read_to_string(&note).is_ok_and(|text| text == made_of) {
-        return Ok(());
-    }
-    link(home, &objects, out, Kind::Program)?;
-    std::fs::write(note, made_of)
+    link(&home.runtime, &objects(store, &units(emit(&unit(home, checked)?, &entry)))?, out, kind)
 }

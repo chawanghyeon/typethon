@@ -3,6 +3,7 @@ mod branches;
 mod build;
 mod drops;
 mod last;
+mod locals;
 mod order;
 mod owners;
 mod places;
@@ -18,6 +19,7 @@ pub use body::{
 };
 pub use build::build;
 pub use drops::elaborate;
+pub use locals::{Locals, backward};
 pub use state::{
     Assigned, Effect, GONE, HELD, MOVED, Path, Paths, after, assigned, of_end, of_step, operands,
 };

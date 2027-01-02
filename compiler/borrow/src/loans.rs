@@ -357,6 +357,9 @@ impl Loans<'_> {
     }
 
     fn read(&mut self, place: &Place, now: &State, (live, span): (&Live, Span)) {
+        if now.values().all(|held| held.changed.is_empty()) {
+            return;
+        }
         let base = self.base(place, now);
         let is_it = |one: &Place| {
             matches!(one.root, Root::Local(_)) && base.places.iter().any(|place| overlap(place, one))
@@ -383,9 +386,12 @@ impl Loans<'_> {
     }
 
     fn write(&mut self, place: &Place, how: &str, now: &State, (live, span): (&Live, Span)) {
+        if now.is_empty() {
+            return;
+        }
         let base = self.base(place, now);
         let closing = now.iter().filter(|(_, held)| held.closes).map(|(local, _)| *local);
-        let mut holders: Vec<LocalId> = live.iter().copied().chain(closing).collect();
+        let mut holders: Vec<LocalId> = live.iter().chain(closing).collect();
         holders.retain(|one| {
             !base.through.contains(one) && !self.is_waiting(*one) && Some(*one) != self.body.answer
         });
@@ -435,7 +441,7 @@ impl Loans<'_> {
         };
         let own = place.whole_local();
         let mut others = live.clone();
-        others.retain(|one| Some(*one) != own && !held.through.contains(one));
+        own.iter().chain(&held.through).for_each(|one| others.remove(*one));
         let mut rest = now.clone();
         own.and_then(|own| rest.remove(&own));
         for changed in &held.changed {
@@ -463,8 +469,8 @@ impl Loans<'_> {
                 Operand::Refer(one, _) => is_it(&self.base(one, now)),
                 _ => false,
             });
-            let live = at.0.iter().filter(|one| !self.is_waiting(**one));
-            if is_lent || live.filter_map(|one| now.get(one)).any(is_it) {
+            let live = at.0.iter().filter(|one| !self.is_waiting(*one));
+            if is_lent || live.filter_map(|one| now.get(&one)).any(is_it) {
                 let (name, by) = (&self.body.locals[number].name, &signature.name);
                 let text = format!(
                     "this can run `{by}` again, which changes `{name}` while it is still borrowed here"

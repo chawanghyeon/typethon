@@ -1,12 +1,8 @@
-use std::collections::BTreeSet;
-
 use types::syntax::diagnostics::{large, small};
 use types::{Classes, Hold, LocalId, Mode, Type, Value as Global};
 
 use crate::state::{Effect, of_end, of_step, operands};
-use crate::{Block, Body, End, Operand, Place, Root, StepKind};
-
-type Locals = BTreeSet<LocalId>;
+use crate::{Block, Body, End, Locals, Operand, Place, Root, StepKind, backward};
 
 struct Last<'a> {
     classes: &'a Classes,
@@ -16,12 +12,13 @@ struct Last<'a> {
 
 pub(crate) fn hand_over(body: &mut Body, classes: &Classes, globals: &[Global]) {
     let owned = (0..body.locals.len()).filter(|at| is_counted(body, classes, *at));
-    let mut last = Last { classes, globals, owned: owned.map(|at| LocalId(small(at))).collect() };
+    let mut last = Last { classes, globals, owned: Locals::default() };
+    owned.for_each(|at| last.owned.insert(LocalId(small(at))));
     last.keep_unseen(body);
     if last.owned.is_empty() {
         return;
     }
-    let starts = last.starts(body);
+    let starts = backward(body, |at, starts| last.before(&body.blocks[at], last.after(body, at, starts)));
     for at in 0..body.blocks.len() {
         let mut now = last.after(body, at, &starts);
         let block = &mut body.blocks[at];
@@ -80,7 +77,7 @@ fn filled(effect: &Effect, now: &mut Locals) {
     if let Effect::Fill(place) = effect
         && let Some(local) = place.whole_local()
     {
-        now.remove(&local);
+        now.remove(local);
     }
 }
 
@@ -93,7 +90,7 @@ impl Last<'_> {
 
     fn lose(&mut self, place: &Place) {
         if let Some(local) = root(place) {
-            self.owned.remove(&local);
+            self.owned.remove(local);
         }
     }
 
@@ -135,16 +132,19 @@ impl Last<'_> {
             Effect::Fill(place) => (place, !place.path.is_empty()),
             Effect::End(_) => return,
         };
-        if let Some(local) = root(place).filter(|local| counts && self.owned.contains(local)) {
+        if let Some(local) = root(place).filter(|local| counts && self.owned.contains(*local)) {
             now.insert(local);
         }
     }
 
     fn after(&self, body: &Body, at: usize, starts: &[Locals]) -> Locals {
         let block = &body.blocks[at];
-        let mut now: Locals = block.next().iter().flat_map(|next| &starts[large(next.0)]).copied().collect();
+        let mut now = Locals::default();
+        for next in block.next() {
+            now.join(&starts[large(next.0)]);
+        }
         if let End::Return = block.end {
-            now.extend(body.answer);
+            body.answer.iter().for_each(|answer| now.insert(*answer));
         }
         now
     }
@@ -158,29 +158,13 @@ impl Last<'_> {
         now
     }
 
-    fn starts(&self, body: &Body) -> Vec<Locals> {
-        let mut starts = vec![Locals::new(); body.blocks.len()];
-        let mut changed = true;
-        while changed {
-            changed = false;
-            for at in (0..body.blocks.len()).rev() {
-                let start = self.before(&body.blocks[at], self.after(body, at, &starts));
-                if start.len() > starts[at].len() {
-                    starts[at] = start;
-                    changed = true;
-                }
-            }
-        }
-        starts
-    }
-
     fn moved(&self, mut operands: Vec<&mut Operand>, now: &Locals) {
         let roots: Vec<_> = operands.iter().map(|of| place_of(of).and_then(root)).collect();
         for of in &mut operands {
             if let Operand::Copy(place) = &**of
                 && let Some(local) = place.whole_local()
-                && self.owned.contains(&local)
-                && !now.contains(&local)
+                && self.owned.contains(local)
+                && !now.contains(local)
                 && roots.iter().filter(|root| **root == Some(local)).count() == 1
             {
                 **of = Operand::Move(place.clone());

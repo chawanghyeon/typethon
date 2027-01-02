@@ -1,6 +1,9 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use store::{Store, key};
 
 use diagnostics::{Diagnostic, Source, Sources};
 use syntax::{Module, Name};
@@ -9,9 +12,12 @@ type Imported = Vec<(Name, Module)>;
 
 pub struct Home {
     pub(crate) runtime: PathBuf,
-    pub(crate) cache: PathBuf,
+    cache: PathBuf,
     pub(crate) library: Vec<Module>,
     pub(crate) sources: Vec<(String, String)>,
+    pub(crate) shared: OnceLock<Result<PathBuf, String>>,
+    store: OnceLock<Option<Store>>,
+    edition: OnceLock<String>,
     folder: PathBuf,
 }
 
@@ -33,7 +39,16 @@ impl Home {
         let cache =
             std::env::var_os("TYPETHON_CACHE").map_or(home.join(".cache/typethon/rust"), PathBuf::from);
         let folder = library.clone();
-        let mut found = Self { runtime, cache, library: Vec::new(), sources: Vec::new(), folder };
+        let mut found = Self {
+            runtime,
+            cache,
+            library: Vec::new(),
+            sources: Vec::new(),
+            shared: OnceLock::new(),
+            store: OnceLock::new(),
+            edition: OnceLock::new(),
+            folder,
+        };
         let mut paths = Vec::new();
         for entry in fs::read_dir(library.join("builtins"))? {
             paths.push(entry?.path());
@@ -43,6 +58,21 @@ impl Home {
             found.read(&path)?;
         }
         Ok(found)
+    }
+
+    pub(crate) fn store(&self) -> io::Result<&Store> {
+        let store = self.store.get_or_init(|| Store::open(&self.cache).ok()).as_ref();
+        store.ok_or_else(|| io::Error::other(format!("cannot write to {}", self.cache.display())))
+    }
+
+    pub(crate) fn edition(&self) -> &str {
+        self.edition.get_or_init(|| {
+            let about = std::env::current_exe().and_then(fs::metadata);
+            let compiler = about.and_then(|about| Ok(format!("{} {:?}", about.len(), about.modified()?)));
+            let texts = self.sources.iter().flat_map(|(path, text)| [path.as_str(), text.as_str()]);
+            let parts: Vec<&str> = compiler.as_deref().into_iter().chain(texts).collect();
+            key(&parts)
+        })
     }
 
     fn read(&mut self, path: &Path) -> io::Result<()> {

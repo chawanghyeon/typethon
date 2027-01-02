@@ -26,7 +26,7 @@ impl Loans<'_> {
         }
         let given = self.known.all_given();
         let mut shared = BTreeSet::new();
-        for (local, held) in live.iter().filter_map(|local| Some((local, now.get(local)?))) {
+        for (local, held) in live.iter().filter_map(|local| Some((local, now.get(&local)?))) {
             let of = &self.body.locals[large(local.0)].kind;
             let is_closure = self.program.classes.is_closure(of);
             let in_danger = |place: &&Place| (held.is_part && !is_closure) || self.is_given(&given, place);
