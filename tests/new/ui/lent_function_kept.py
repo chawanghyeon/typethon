@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from typing import Self
 
-from typethon import inout
+from typethon import inout, own
 
 
 class Keeper:
@@ -25,7 +25,7 @@ def wrapped(f: Callable[[int], int]) -> Callable[[int], int]:
     return lambda x: f(x) + 1
 
 
-def maybe(f: Callable[[int], int] | None = None) -> Callable[[int], int] | None:
+def maybe(f: own[Callable[[int], int] | None] = None) -> Callable[[int], int] | None:
     return f
 
 

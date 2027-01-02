@@ -1,0 +1,33 @@
+1 validation error for Row
+parts
+  Field required [type=missing, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+5 validation errors for Row
+more
+  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/extra_forbidden
+name
+  Input should be a valid string [type=string_type, input_value=3, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/string_type
+parts
+0
+n
+  Field required [type=missing, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+parts
+0
+note
+  Input should be a valid string [type=string_type, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/string_type
+parts
+1
+x
+  Extra inputs are not permitted [type=extra_forbidden, input_value=2, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/extra_forbidden
+1 validation error for Row
+  Input should be a valid dictionary [type=dict_type, input_value=[], input_type=list]
+    For further information visit https://errors.pydantic.dev/2.14/v/dict_type
+1 validation error for Row
+parts
+  Input should be a valid list [type=list_type, input_value={'a': 1}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/list_type

@@ -30,12 +30,6 @@ error[unsupported-syntax]: typethon has no `random.getstate`: keep a `random.Ran
 14 |     print(random.getstate())
    |           ^^^^^^^^^^^^^^^^^
 
-error[invalid-argument-type]: `weights` of `random.choices` must be an Iterable, got None
-  --> random_refused.py:15:42
-   |
-15 |     print(random.choices([1, 2], weights=None))
-   |                                          ^^^^
-
 error[invalid-argument-type]: `x` of `random.shuffle` must be a list, got tuple[int, int]
   --> random_refused.py:16:20
    |
@@ -48,4 +42,4 @@ error[invalid-argument-type]: argument 1 of `triangular` must be int | float | N
 17 |     print(random.triangular(mode="x"))
    |                                  ^^^
 
-8 errors
+7 errors

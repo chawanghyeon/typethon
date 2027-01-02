@@ -1,5 +1,5 @@
 import asyncio
-import json
+import tkinter
 from contextlib import contextmanager
 
 
@@ -36,12 +36,12 @@ def padded(text: str, by: tuple[str, str] = ()) -> str:
 
 
 async def drained(queue: asyncio.Queue[int]) -> None:
-    while (item := json.loads("1")) is not None:
+    while (item := tkinter.loads("1")) is not None:
         print(item)
 
 
 async def main():
-    data: dict[str, int] = json.loads("{}")
+    data: dict[str, int] = tkinter.loads("{}")
     print(data, asyncio)
     with seeded(3):
         print(await fetch_all(3), list(picked(2)))

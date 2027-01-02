@@ -19,6 +19,8 @@ pub enum Builtin {
     Hash,
     Copy,
     Show,
+    Visit,
+    Take,
     Same,
     ClassName,
     Callable,
@@ -34,7 +36,7 @@ pub enum Builtin {
     Lacks,
 }
 
-pub const NAMED: [(&str, Builtin); 36] = [
+pub const NAMED: [(&str, Builtin); 38] = [
     ("print", Builtin::Print),
     ("range", Builtin::Range),
     ("int", Builtin::Int),
@@ -61,6 +63,8 @@ pub const NAMED: [(&str, Builtin); 36] = [
     ("hash", Builtin::Hash),
     ("raw_copy", Builtin::Copy),
     ("raw_show", Builtin::Show),
+    ("raw_visit", Builtin::Visit),
+    ("raw_take_as", Builtin::Take),
     ("raw_same", Builtin::Same),
     ("callable", Builtin::Callable),
     ("raw_name", Builtin::ClassName),

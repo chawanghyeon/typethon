@@ -238,7 +238,7 @@ class Random:
         return made
 
     @shares
-    def choices[T](self: inout[Self], population: Sequence[T], *, k: int = 1) -> list[Lent[T]]:
+    def choices[T](self: inout[Self], population: Sequence[T], *, weights: None = None, cum_weights: None = None, k: int = 1) -> list[Lent[T]]:
         count = float(len(population))
         return [population[int(self.random() * count)] for _ in range(k)]
 
@@ -393,7 +393,7 @@ def sample[T](population: Sequence[T], k: int) -> list[Lent[T]]:
 
 
 @shares
-def choices[T](population: Sequence[T], *, k: int = 1) -> list[Lent[T]]:
+def choices[T](population: Sequence[T], *, weights: None = None, cum_weights: None = None, k: int = 1) -> list[Lent[T]]:
     global SHARED
     return SHARED.choices(population, k=k)
 

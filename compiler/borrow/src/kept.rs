@@ -13,7 +13,7 @@ struct Kept<'a> {
 pub(crate) fn check(body: &Body, program: &Program) -> Vec<Diagnostic> {
     let is_lent = |at: &usize| {
         let kind = &body.locals[*at].kind;
-        body.params[*at] == Mode::Read && program.classes.is_closure(kind)
+        body.params[*at] == Mode::Read && program.classes.may_be_closure(kind)
     };
     let lent: BTreeMap<LocalId, LocalId> =
         (0..body.params.len()).filter(is_lent).map(|at| (LocalId(small(at)), LocalId(small(at)))).collect();
@@ -47,7 +47,8 @@ impl Kept<'_> {
     }
 
     fn lent_by(&self, place: &Place) -> Option<LocalId> {
-        let is_whole = place.path.iter().all(|step| matches!(step, Inside::Deref | Inside::Lent));
+        let is_whole =
+            place.path.iter().all(|step| matches!(step, Inside::Deref | Inside::Lent | Inside::Member(_)));
         match place.root {
             Root::Local(local) if is_whole => self.lent.get(&local).copied(),
             _ => None,

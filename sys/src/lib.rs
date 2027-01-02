@@ -9,6 +9,7 @@ mod files;
 mod formats;
 mod frames;
 mod heap;
+mod json;
 mod letters;
 mod marks;
 mod math;

@@ -387,7 +387,8 @@ impl FnCx<'_, '_> {
         };
         self.all_shared(&others, "update", span)?;
         let other = self.key_kept(other, &mut out);
-        out.extend(self.each_key(other, &others, span, |cx, at| {
+        let order = self.key_place(other, &others, 0, span);
+        out.extend(self.each_key(order, &others, span, |cx, at| {
             let name = &others.fields[at].name;
             let Some(into) = keyed.at(name) else {
                 let text = format!("`{}` has no key `{name}`.", keyed.name);
@@ -419,7 +420,8 @@ impl FnCx<'_, '_> {
         let list = self.filled(Many::List, Vec::new(), vec![of], span)?;
         let (local, listed) = self.kept(list);
         out.push(StmtKind::Set(local, list));
-        out.extend(self.each_key(read, &keyed, span, |cx, at| {
+        let order = self.key_place(read, &keyed, 0, span);
+        out.extend(self.each_key(order, &keyed, span, |cx, at| {
             let part = cx.key_copy((read, at), &keyed, span);
             let value = cx.fitted(part, &held).ok_or(Failed)?;
             let item = if name == "values" {

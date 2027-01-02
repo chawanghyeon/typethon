@@ -1,0 +1,6 @@
+Text      |  Text|  Text   |
+3         |     3|    3    |
+4         |     4|    4    |
+00003 3.00 Te
+unsupported format string passed to dict.__format__
+unsupported format string passed to NoneType.__format__

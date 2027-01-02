@@ -155,6 +155,7 @@ difference is listed; no other expected output changes. The output of CPython is
 | `random` | the numbers are those of CPython for the same seed; a seed is an `int`; `SystemRandom`, `getstate` and a class that extends `Random` are missing |
 | `sys`, `input` | `stdin`, `stdout` and `stderr` are read as handles of one shared buffer, as `std::io::stdout()` of Rust, so a program stores them and hands them over but never replaces them; `buffer` keeps the order of the program; `version_info` is that of CPython 3.14; `exc_info`, `modules`, `path`, `executable` and `setrecursionlimit` are missing |
 | `time` | `struct_time` is a class of nine numbers, not a tuple, so it is read by name, position and loop and has no slices; `strptime` knows the directives of CPython 3.14; the clocks of `clock_gettime` are missing; `sleep` in an extension module holds the lock of the interpreter |
+| `json` | a value that JSON has no form for is refused when the program is compiled, unless `default=` takes it; text read into a typed variable, also of a `TypedDict`, is checked as it is read, and the error lists every place that does not fit; `cls=` and `JSONEncoder` are refused with what to write; an integer past 64 bits raises `OverflowError`; `partial(json.dumps, ...)` is refused |
 | all | where versions of CPython differ, as `textwrap` with a width of one letter and `quantiles` of one point, a library does what the newest does |
 
 ### Stage 3

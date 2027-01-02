@@ -1,0 +1,48 @@
+error[unresolved-import]: typethon has no `json.JSONEncoder`: call `json.dumps` with `default=`, a function that gives a JSON value for any other object
+  --> json_refused.py:10:15
+   |
+10 | class Encoder(json.JSONEncoder):
+   |               ^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: `Point` is no JSON value
+  --> json_refused.py:15:11
+   |
+15 |     print(json.dumps(Point()))
+   |           ^^^^^^^^^^^^^^^^^^^
+   = help: pass `default=`, a function that gives a JSON value for it, as `default=str`, or write its fields as a dict
+
+error[unsupported-syntax]: `set[int]` is no JSON value
+  --> json_refused.py:16:11
+   |
+16 |     print(json.dumps({"a": {1, 2}}))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: pass `default=`, a function that gives a JSON value for it, as `default=str`, or write its fields as a dict
+
+error[unsupported-syntax]: `bytes` is no JSON value
+  --> json_refused.py:18:11
+   |
+18 |     print(json.dumps([b"a"]))
+   |           ^^^^^^^^^^^^^^^^^^
+   = help: pass `default=`, a function that gives a JSON value for it, as `default=str`, or write its fields as a dict
+
+error[invalid-argument-type]: argument 1 of `loads` must be str | bytes | bytearray, got int
+  --> json_refused.py:19:22
+   |
+19 |     print(json.loads(3))
+   |                      ^
+
+error[invalid-assignment]: cannot assign Any to `count` of type bytes
+  --> json_refused.py:20:20
+   |
+20 |     count: bytes = json.loads("1")
+   |                    ^^^^^^^^^^^^^^^
+   = help: annotate `count: Any`, or give it a value of type bytes
+
+error[lent-function]: the types of this function are known only where it is called
+  --> json_refused.py:22:12
+   |
+22 |     dump = partial(json.dumps, indent=2)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write a `def` whose parameters have types, and bind that
+
+7 errors

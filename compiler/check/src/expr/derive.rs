@@ -31,6 +31,7 @@ impl FnCx<'_, '_> {
             Derive::Offer => self.offer_body(&of, span),
             Derive::Fits | Derive::Sends | Derive::Reads => self.error_body(how, &of, span),
             Derive::Family => self.family_body(&of, span),
+            Derive::Checked => self.checked_body(&of, span),
             Derive::Call => self.never_body(span),
             Derive::Label | Derive::Value | Derive::Named | Derive::Find => self.enum_body(how, &of, span),
             Derive::Part(at) => self.part_body(at, &of, span),
@@ -247,7 +248,8 @@ impl FnCx<'_, '_> {
         span: Span,
     ) -> Checked<Vec<StmtKind>> {
         let mut out = vec![self.says("{", maker, span)?];
-        out.extend(self.each_key(value, keyed, span, |cx, at| {
+        let order = self.key_place(value, keyed, 0, span);
+        out.extend(self.each_key(order, keyed, span, |cx, at| {
             let order = cx.key_place(value, keyed, 0, span);
             let key = cx.text_literal(&keyed.fields[at].name, span);
             let label = cx.library(functions::KEY_SHOWN, vec![order, key], span)?;

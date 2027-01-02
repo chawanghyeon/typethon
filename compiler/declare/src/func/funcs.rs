@@ -36,6 +36,7 @@ pub enum Derive {
     Value,
     Named,
     Find,
+    Checked,
     Offer,
     Family,
     Fits,
@@ -301,7 +302,12 @@ impl<'a> World<'a> {
             Derive::Equal | Derive::Less | Derive::LessEq => params.push(param("right", of, Mode::Read)),
             Derive::Call => params = self.call_params(self.classes.bare(of), of).0,
             Derive::Show | Derive::Text => {
-                params.extend(self.maker().map(|maker| param("out", &maker, Mode::Change)))
+                let maker = self.library_type(classes::TEXT_MAKER);
+                params.extend(maker.map(|maker| param("out", &maker, Mode::Change)));
+            }
+            Derive::Checked => {
+                params
+                    .extend(self.library_type(classes::FAULTS).map(|of| param("faults", &of, Mode::Change)));
             }
             _ => {}
         }
@@ -320,8 +326,8 @@ impl<'a> World<'a> {
         id
     }
 
-    pub fn maker(&mut self) -> Option<Type> {
-        let decl = self.library_class(classes::TEXT_MAKER)?;
+    fn library_type(&mut self, name: &str) -> Option<Type> {
+        let decl = self.library_class(name)?;
         Some(self.class_type(decl, Vec::new()))
     }
 

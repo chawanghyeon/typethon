@@ -310,6 +310,7 @@ fn form(world: &mut World, scope: &Scope, (name, id): (&Name, ExprId), inside: E
     match &*what {
         "Unlent" if !scope.in_program() => annotated(world, scope, inside).map(|of| world.unlent(&of)),
         "Lent" if !scope.in_program() => annotated(world, scope, inside).map(|of| world.lented(&of)),
+        "Beyond" if !scope.in_program() => annotated(world, scope, inside).map(|of| world.beyond_json(&of)),
         "To" if !scope.in_program() => annotated(world, scope, inside).map(|of| world.pointed(&of)),
         "Raw" if !scope.in_program() => Ok(Type::Raw(annotated(world, scope, inside)?.into())),
         "Optional" => Ok(Type::union([annotated(world, scope, inside)?, Type::None])),

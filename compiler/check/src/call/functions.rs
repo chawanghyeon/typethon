@@ -43,7 +43,6 @@ impl<'a> FnCx<'_, 'a> {
         let span = exprs[id].span;
         self.fits_place(&aim, &func, id)?;
         self.gives_nothing(&aim, &func, id)?;
-        let lends = lends && (!self.scope.in_program() || *wanted == of);
         let (fields, parts, pointed) = self.parts_held(&aim, id, lends)?;
         self.keeps_unchanged(&aim, &func, (id, lends))?;
         let name = match &exprs[id].kind {

@@ -1,0 +1,6 @@
+True False
+{'a': [1, 2.5]} [] ['x']
+['{"a": 1}', '{}']
+3 3 (3,) True
+b'' b'ab'
+defaultdict(<class 'bytes'>, {'a': b'xy\xc3\xa9', 'b': b''}) 2

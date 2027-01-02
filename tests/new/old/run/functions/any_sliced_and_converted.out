@@ -1,0 +1,10 @@
+[[2, 'r'], [1, 'q']] ex xt Tx [[2, 'r']] Tex True
+ValueError could not convert string to float: 'Text'
+ValueError invalid literal for int() with base 10: 'Text'
+TypeError float() argument must be a string or a real number, not 'NoneType'
+TypeError int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+TypeError float() argument must be a string or a real number, not 'dict'
+TypeError int() argument must be a string, a bytes-like object or a real number, not 'dict'
+6 4.0 1 -7
+True False True True
+1 1

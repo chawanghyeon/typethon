@@ -159,12 +159,12 @@ impl FnCx<'_, '_> {
 
     pub(super) fn each_key(
         &mut self,
-        read: ExprId,
+        order: ExprId,
         keyed: &Keyed,
         span: Span,
         mut does: impl FnMut(&mut Self, usize) -> Checked<Vec<StmtKind>>,
     ) -> Checked<Vec<StmtKind>> {
-        let keys = self.key_told(read, functions::KEY_LIST, span)?.ok_or(Failed)?;
+        let keys = self.library(functions::KEY_LIST, vec![order], span)?;
         let mut source = self.object_source(keys, span)?;
         let Gives::One(item) = source.taken() else {
             return Err(Failed);

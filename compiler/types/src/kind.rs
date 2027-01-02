@@ -258,6 +258,10 @@ impl Classes {
         of.class().is_some_and(|class| is_it(class) || self[class].base.is_some_and(is_it))
     }
 
+    pub fn may_be_closure(&self, of: &Type) -> bool {
+        of.members().iter().any(|one| self.is_closure(one))
+    }
+
     pub fn is_shared(&self, of: &Type) -> bool {
         match of {
             Type::Bare(id, _) => self[*id].is_shared && self[*id].counts.is_none(),

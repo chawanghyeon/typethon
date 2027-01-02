@@ -1,0 +1,5 @@
+0 []
+7 ['$.id: expected integer, got bool', "$.name: shorter than 2: 'a'", '$.score: expected number, got str', '$.tags[1]: expected string, got int', '$.tags[2]: expected string, got NoneType', '$.on: expected boolean, got int', '$.owner: mail is missing']
+4 ['$: id is missing', '$.name: expected string, got NoneType', '$.tags: expected array, got dict', '$.owner: expected object, got list']
+1 ['$: expected object, got list']
+1 ['$: expected object, got float']

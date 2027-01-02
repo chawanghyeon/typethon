@@ -5,7 +5,7 @@ use types::{ClassId, ExprId, ExprKind, Field, Type};
 use crate::context::FnCx;
 use crate::expr::displays::Step;
 use crate::{Checked, Failed};
-use declare::name::names::classes;
+use declare::name::names::{classes, functions};
 
 const TOLD: &str = "DataField";
 
@@ -168,13 +168,19 @@ impl FnCx<'_, '_> {
         };
         let found = match table {
             Some(table) => self.any_from(table),
-            None if self.is_plain_tree(&of) => self.any_from(made),
+            None if self.is_plain_tree(&of) => self.plain_tree(made, span),
             None => None,
         };
         match found {
             Some(found) => Ok(found),
             None => self.no_tree_of(class, &of, span),
         }
+    }
+
+    fn plain_tree(&mut self, made: ExprId, span: Span) -> Option<ExprId> {
+        let of = self.of(made);
+        let tree = if self.world.is_any(&of) { made } else { self.any_from(made)? };
+        self.library(functions::ANY_APART, vec![tree], span).ok()
     }
 
     fn no_tree_of(&mut self, class: ClassId, of: &Type, span: Span) -> Checked<ExprId> {

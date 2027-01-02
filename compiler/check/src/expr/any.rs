@@ -99,8 +99,13 @@ impl FnCx<'_, '_> {
 
     pub(crate) fn read_as(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
         let span = self.tree[made].span;
-        if !self.is_readable(wanted) {
-            return None;
+        if !self.is_readable(wanted, &mut Vec::new()) {
+            let known = self.readable_members(wanted)?;
+            let read = self.read_as(made, &known)?;
+            return self.fitted(read, wanted);
+        }
+        if let Some(read) = self.read_at_once(made, wanted) {
+            return Some(read);
         }
         let start = self.library(functions::NEW_FAULTS, Vec::new(), span).ok()?;
         let (faults, faults_read) = self.kept(start);
@@ -119,22 +124,30 @@ impl FnCx<'_, '_> {
         Some(self.blocked(before, out, span))
     }
 
-    fn is_readable(&self, of: &Type) -> bool {
+    fn readable_members(&self, of: &Type) -> Option<Type> {
+        let Type::Union(all) = of else {
+            return None;
+        };
+        let known = of.without(|one| !self.is_readable(one, &mut Vec::new()));
+        all.iter().any(|one| known.members().contains(one)).then_some(known)
+    }
+
+    pub(super) fn is_readable(&self, of: &Type, seen: &mut Vec<Type>) -> bool {
         match of {
             Type::None | Type::Bool | Type::Int | Type::Float | Type::Str => true,
-            Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.is_readable(one)),
-            _ if self.world.is_any(of) => true,
+            Type::Tuple(all) | Type::Union(all) => all.iter().all(|one| self.is_readable(one, seen)),
+            _ if self.world.is_any(of) || self.reads_keys(of, seen) => true,
             _ => {
                 let names = ["list", "set", "tuple", "dict"];
                 match names.iter().find_map(|name| self.world.args_as(of, name)) {
-                    Some([item] | [Type::Str, item]) => self.is_readable(item),
+                    Some([item] | [Type::Str, item]) => self.is_readable(item, seen),
                     _ => false,
                 }
             }
         }
     }
 
-    fn read_any(&mut self, made: ExprId, faults: ExprId, wanted: &Type) -> Option<ExprId> {
+    pub(super) fn read_any(&mut self, made: ExprId, faults: ExprId, wanted: &Type) -> Option<ExprId> {
         let span = self.tree[made].span;
         let name = match wanted {
             Type::None => functions::TO_NONE,
@@ -144,23 +157,30 @@ impl FnCx<'_, '_> {
             Type::Str => functions::TO_STR,
             Type::Tuple(all) => return self.parts_read(made, faults, all),
             Type::Union(all) => return self.member_read(made, faults, (wanted, all)),
-            _ if self.world.is_any(wanted) => return Some(made),
-            _ => {
-                let names = [
-                    ("list", functions::TO_LIST),
-                    ("set", functions::TO_SET),
-                    ("tuple", functions::TO_MANY),
-                    ("dict", functions::TO_DICT),
-                ];
-                let known = names.iter().find(|(name, _)| self.world.args_as(wanted, name).is_some())?;
-                let item = self.world.args_as(wanted, known.0)?.last()?.clone();
-                return self.made_by(known.1, vec![item], vec![made, faults], span);
-            }
+            _ => return self.class_read(made, faults, wanted),
         };
         self.library(name, vec![made, faults], span).ok()
     }
 
-    fn part_read(
+    fn class_read(&mut self, made: ExprId, faults: ExprId, wanted: &Type) -> Option<ExprId> {
+        if self.world.is_any(wanted) {
+            return Some(made);
+        }
+        if let Some(read) = self.keys_read(made, faults, wanted) {
+            return Some(read);
+        }
+        let names = [
+            ("list", functions::TO_LIST),
+            ("set", functions::TO_SET),
+            ("tuple", functions::TO_MANY),
+            ("dict", functions::TO_DICT),
+        ];
+        let known = names.iter().find(|(name, _)| self.world.args_as(wanted, name).is_some())?;
+        let item = self.world.args_as(wanted, known.0)?.last()?.clone();
+        self.made_by(known.1, vec![item], vec![made, faults], self.tree[made].span)
+    }
+
+    pub(super) fn part_read(
         &mut self,
         faults: ExprId,
         name: &str,
@@ -224,7 +244,7 @@ impl FnCx<'_, '_> {
         })
     }
 
-    fn kind_name(&self, of: &Type) -> String {
+    pub(super) fn kind_name(&self, of: &Type) -> String {
         let shown = of.to_string();
         let name = shown.split('[').next().unwrap_or_default();
         if *of == Type::None { "NoneType".to_owned() } else { name.to_owned() }
@@ -255,7 +275,7 @@ impl FnCx<'_, '_> {
         Some(out)
     }
 
-    fn faults_counted(&mut self, faults: ExprId, span: Span) -> Option<(LocalId, ExprId, ExprId)> {
+    pub(super) fn faults_counted(&mut self, faults: ExprId, span: Span) -> Option<(LocalId, ExprId, ExprId)> {
         let count = self.library(functions::COUNT_FAULTS, vec![faults], span).ok()?;
         let (local, read) = self.kept(count);
         Some((local, count, read))

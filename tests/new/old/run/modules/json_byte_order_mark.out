@@ -1,0 +1,11 @@
+'\ufeff{}' Unexpected UTF-8 BOM (decode using utf-8-sig) 0 Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)
+Expecting value: line 1 column 1 (char 0)
+'\ufeff' Unexpected UTF-8 BOM (decode using utf-8-sig) 0 Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)
+Expecting value: line 1 column 1 (char 0)
+' \ufeff{}' Expecting value 1 Expecting value: line 1 column 2 (char 1)
+Expecting value: line 1 column 2 (char 1)
+'[\ufeff]' Expecting value 1 Expecting value: line 1 column 2 (char 1)
+Expecting value: line 1 column 2 (char 1)
+'"\ufeff"' 1
+1
+[1]

@@ -120,7 +120,8 @@ writes. `program.rs` runs the checks of a program in order.
 | `displays.rs`, `spreads.rs`, `spread_copies.rs`, `sequences.rs`, `columns.rs`, `trimmed.rs`, `backwards.rs` | displays and comprehensions, `*`, slices, patterns of sequences, `zip(*rows)`, a list filtered into its own name, `reversed` |
 | `texts.rs`, `templates.rs`, `percents.rs`, `prints.rs`, `shown.rs`, `byte_values.rs` | f-strings, `format`, `%`, `print`, `bytes` |
 | `packages.rs` | an object of a Python package: what a value becomes when it is given, and the check when it gets a type |
-| `any.rs`, `refined.rs`, `type_of.rs` | `Any` read as a type, literals and new types, `type(x)` |
+| `any.rs`, `keyed_reads.rs`, `refined.rs`, `type_of.rs` | `Any` read as a type, also as a `TypedDict`, literals and new types, `type(x)` |
+| `visits.rs` | a library walks a value by its type, as `serde` does: `raw_visit(visitor, value)` calls `on_int`, `on_list` and so on of a class of the library, or `on_other` for what has none, and `raw_take_as(reader, holder)` calls `take_int`, `take_list` for the type that the holder keeps; a call of `f` whose result goes into a typed place calls `f__typed[T]` where the library has one |
 | `constants.rs`, `values.rs`, `enums.rs`, `enum_parts.rs`, `flags.rs`, `records.rs`, `data.rs`, `keyed.rs`, `keyed_calls.rs`, `named.rs`, `makers.rs` | constants, values of a module, and the calls and reads of each special kind of class |
 
 ### `call/`: calls
@@ -203,4 +204,4 @@ Linked into every program, and the only place with `unsafe`. `python.rs` declare
 `package_values.rs` and `package_errors.rs` call packages. `heap.rs`, `copy.rs` and
 `deep.rs` memory, `small.rs` a short text on the stack, `output.rs`, `files.rs`, `clock.rs` and `start.rs` the system, `state.rs`, `strings.rs`, `text.rs`, `bytes.rs`, `letters.rs`, `casing.rs`,
 `marks.rs`, `seek.rs` texts, and `numbers.rs`, `digits.rs`, `shortest.rs`, `parse.rs`, `formats.rs`, `specs.rs` and `ranks.rs` numbers as texts
-and their order.
+and their order, `json.rs` a text in JSON form.

@@ -1,0 +1,30 @@
+{'a': 1, 'b': {'c': [1.5, -2000.0, True, None, 'x']}}
+[]
+{}
+catalog duplicate key 'a'
+catalog no number: NaN
+catalog no number: -Infinity
+catalog no number: 1e999
+catalog no number: 1e999
+catalog duplicate key 'b'
+{'é': 'é\n', 'k"': '😀'}
+syntax Expecting value: line 1 column 1 (char 0)
+syntax Expecting ':' delimiter: line 1 column 6 (char 5)
+syntax Expecting ',' delimiter: line 1 column 4 (char 3)
+syntax Unterminated string starting at: line 1 column 1 (char 0)
+syntax Invalid \escape: line 1 column 7 (char 6)
+syntax Expecting ',' delimiter: line 1 column 8 (char 7)
+syntax Expecting value: line 1 column 1 (char 0)
+syntax Expecting value: line 1 column 1 (char 0)
+syntax Expecting ',' delimiter: line 1 column 13 (char 12)
+syntax Extra data: line 1 column 4 (char 3)
+{'a': 4, 'b': [2.5, {'c': 3, 'fields': 1}], 'fields': 2}
+<a,b,a>
+3
+{'a': 4.0, 'b': ['2.50', {'c': 3.0}]}
+['nan', 1]
+{'a': 1}
+{'a': 'n4', 'b': ['n2.50', {'c': 'n3'}]}
+['1.10', '2.00']
+{'a': {'tags': ['x']}}
+400

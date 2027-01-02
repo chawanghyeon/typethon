@@ -157,7 +157,7 @@ impl<'a> World<'a> {
             let lent = params.filter(|(at, param)| {
                 let is_self = *at == 0 && func.home.is_some();
                 param.mode != Mode::Keep
-                    && (!self.classes.is_shared(&param.kind) || self.classes.is_closure(&param.kind))
+                    && (!self.classes.is_shared(&param.kind) || self.classes.may_be_closure(&param.kind))
                     && (param.mode == Mode::Read || !is_self)
             });
             for (at, param) in lent.filter(|_| func.scope.in_program() && !func.is_broken) {

@@ -1,0 +1,16 @@
+{
+  name: 'pen'
+  price: 1.5
+  count: 3
+  on: yes
+  off: no
+  note: -
+  empty: {}
+  rows: [[1, 2], [3.0, 'é']]
+  size: {
+    w: {
+      cm: 1
+    }
+  }
+}
+- [] 'text' -1e+20

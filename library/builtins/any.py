@@ -5,6 +5,7 @@ from typethon import borrow, inout, own
 
 __all__ = []
 
+DEEP_COPIES = 0
 VISIT = "For further information visit https://errors.pydantic.dev/2.14/v/"
 SHARED = (
     "an item of an `Any` is changed in place: "
@@ -20,6 +21,8 @@ class Held[T]:
 
     @inner
     def __share__(self) -> Held[T]:
+        if DEEP_COPIES > 0:
+            return hold(raw_copy(self.read()))
         raw_put(self.holders, 0, raw_at(self.holders, 0) + 1)
         return Held(self.item, self.holders)
 
@@ -528,8 +531,11 @@ class Faults:
     def passes(self: inout[Self], before: int, start: int) -> bool:
         if len(self.lines) > before:
             return False
-        del self.lines[start:]
+        self.cut(start)
         return True
+
+    def cut(self: inout[Self], start: int) -> None:
+        del self.lines[start:]
 
     def finish(self, title: str) -> None:
         count = len(self.lines)
@@ -709,3 +715,52 @@ def to_parts(x: Any, count: int, faults: inout[Faults]) -> list[Any]:
     while len(parts) < count:
         parts.append(None)
     return parts
+
+
+def keys_read(x: Any, known: str, faults: inout[Faults]) -> str:
+    value = x.value
+    if not isinstance(value, Held[dict[str, Any]]):
+        faults.add(x, "Input should be a valid dictionary", "dict_type")
+        return "?"
+    order = ""
+    names = key_list(known)
+    for key, item in value.read().items():
+        order += key + ";"
+        if key not in names:
+            faults.enter(key)
+            faults.add(item, "Extra inputs are not permitted", "extra_forbidden")
+            faults.leave()
+    return order
+
+
+def key_read(x: Any, key: str) -> Any:
+    value = x.value
+    if isinstance(value, Held[dict[str, Any]]) and key in value.read():
+        return value.read()[key]
+    return Any(None)
+
+
+def key_there(order: str, key: str) -> bool:
+    return key in key_list(order)
+
+
+def key_checked(order: str, key: str, faults: inout[Faults], before: int) -> None:
+    if not key_there(order, key):
+        faults.cut(before)
+        if order == "?":
+            return
+        faults.enter(key)
+        faults.add(Any(None), "Field required", "missing")
+        faults.leave()
+
+
+def copies_deep(by: int) -> None:
+    global DEEP_COPIES
+    DEEP_COPIES += by
+
+
+def any_apart(x: Any) -> Any:
+    copies_deep(1)
+    made = raw_copy(x)
+    copies_deep(-1)
+    return made

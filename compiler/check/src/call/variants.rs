@@ -33,15 +33,26 @@ impl FnCx<'_, '_> {
         let only = is_only.then(|| format!("{name}__only"));
         let last = if is_only { "_only" } else { "" };
         let count = is_plain.then(|| format!("{name}__{}{last}", call.args.len()));
-        let words = || call.keywords.iter().filter_map(|word| word.name.as_ref());
+        let is_none = |id: ast::ExprId| matches!(self.exprs[id].kind, Ast::Literal(ast::Literal::None));
+        let takes = |word: &ast::Name| match found.bound(name) {
+            Some(Bound::Function(at)) => {
+                found.functions[*at].0.params.iter().any(|param| param.name == *word)
+            }
+            _ => false,
+        };
+        let is_left = |word: &&ast::Name, value| is_none(value) && takes(word);
+        let words = || {
+            let named = call.keywords.iter().filter_map(|word| Some((word.name.as_ref()?, word.value)));
+            named.filter(|(word, value)| !is_left(word, *value)).map(|(word, _)| word)
+        };
         let mut known = words()
             .map(|word| format!("{name}__{}_{word}", call.args.len()))
             .chain(words().map(|word| format!("{name}__{word}")))
             .chain(count)
             .chain(only)
             .filter(|_| !in_program(unit));
-        known.find_map(|name| match found.bound(&name) {
-            Some(Bound::Function(at)) => Some(*at),
+        known.find_map(|name| match found.bound(&name).and_then(|_| self.world.bound(unit, &name)) {
+            Some((home, Bound::Function(at))) if home == unit => Some(at),
             _ => None,
         })
     }

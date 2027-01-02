@@ -1,0 +1,3 @@
+{"name": "a", "data": {"k": [1, 2]}, "more": {"z": null}} {'name': 'a', 'data': {'k': [1, 2]}, 'more': {'z': None}}
+[] 3
+[1, 2] [] {}

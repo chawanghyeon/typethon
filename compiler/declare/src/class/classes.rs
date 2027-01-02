@@ -364,7 +364,7 @@ impl<'a> World<'a> {
         func.scope.vars.iter().skip(skipped).map(|(_, kind)| kind.clone()).collect()
     }
 
-    pub(super) fn method_with(&mut self, id: ClassId, name: &str, args: Vec<Type>) -> Option<FuncId> {
+    pub fn method_with(&mut self, id: ClassId, name: &str, args: Vec<Type>) -> Option<FuncId> {
         let told =
             [(SHOWS, Derive::Show), (NAMES, Derive::Name), (NUMBERS, Derive::Number), (EQUALS, Derive::Same)];
         if let (EQUALS, [Type::Class(within, _)]) = (name, args.as_slice()) {

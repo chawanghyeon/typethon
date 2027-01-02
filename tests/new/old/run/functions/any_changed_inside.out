@@ -1,0 +1,12 @@
+0 KeyError 'nope'
+1 IndexError list index out of range
+2 TypeError 'str' object does not support item assignment
+3 TypeError 'int' object does not support item assignment
+4 AttributeError 'dict' object has no attribute 'append'
+5 IndexError pop index out of range
+6 KeyError 'q'
+7 ValueError list.remove(x): x not in list
+{'a': {'b': [1, 2, {'c': 'T'}]}, 'n': 3, 's': 'Text', 'z': None, 'p': [[1, 'q'], [2, 'r']], 'f': '4'}
+'no'
+1 None [1, 'q']
+{'a': {'b': [2, 'm', {'deep': [1, 'p', 2.5]}], 'new': ['z'], 'u': 1}, 'n': 3, 's': 'Text', 'z': None, 'p': [], 'f': '4'}

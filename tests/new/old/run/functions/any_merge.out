@@ -1,0 +1,4 @@
+{'db': {'host': 'a', 'port': 2, 'opts': {'tls': True, 'ca': None}}, 'tags': [3], 'name': 'x', 'debug': {'on': 1}}
+{'db': {'host': 'a', 'port': 1, 'opts': {'tls': False}}, 'tags': [1, 2], 'name': 'x'} {'db': {'port': 2, 'opts': {'tls': True, 'ca': None}}, 'tags': [3], 'debug': {'on': 1}}
+{'db': 1, 'tags': [3], 'name': 'x', 'debug': {'on': 1}} {'db': {'host': 'a', 'port': 2, 'opts': {'tls': True}}, 'tags': [3], 'name': 'x', 'debug': {'on': 1}}
+[1, [{'b': 'c'}], 2.5, True]

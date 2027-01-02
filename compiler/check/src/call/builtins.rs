@@ -37,6 +37,8 @@ impl FnCx<'_, '_> {
             (Builtin::Int | Builtin::Float | Builtin::Str | Builtin::Bool, []) => self.emptied(known, span),
             (Builtin::Same, [left, right]) => self.same_or_equal(*left, *right, span),
             (Builtin::Show, [value, maker]) => self.shows(*value, *maker, span),
+            (Builtin::Visit, [visitor, value]) => self.visits(*visitor, *value, span),
+            (Builtin::Take, [reader, holder]) => self.raw_taken(*reader, *holder, span),
             (Builtin::Read, _) => self.raw_read(&made),
             (Builtin::Object, [value]) => self.package_shown(*value).ok_or(Failed),
             (Builtin::Typed, _) => self.raw_typed(&made),
@@ -75,7 +77,7 @@ impl FnCx<'_, '_> {
     fn by_library(&mut self, known: Builtin, args: &[ast::ExprId], span: Span) -> Option<Checked<ExprId>> {
         match (known, args) {
             (Builtin::Shares, [items]) => Some(self.shares_items(*items, span)),
-            (Builtin::Lacks, [text, help]) => Some(self.lacks(*text, *help, span)),
+            (Builtin::Lacks, [text, help, of @ ..]) => Some(self.lacks((*text, *help), of.first(), span)),
             _ => None,
         }
     }
@@ -86,8 +88,20 @@ impl FnCx<'_, '_> {
         Ok(self.truth_of(self.world.classes.is_shared(&of), span))
     }
 
-    fn lacks(&mut self, text: ast::ExprId, help: ast::ExprId, span: Span) -> Checked<ExprId> {
-        let text = self.literal_text(text).unwrap_or_default().to_owned();
+    fn lacks(
+        &mut self,
+        (text, help): (ast::ExprId, ast::ExprId),
+        of: Option<&ast::ExprId>,
+        span: Span,
+    ) -> Checked<ExprId> {
+        let mut text = self.literal_text(text).unwrap_or_default().to_owned();
+        if let Some(of) = of {
+            let made = self.expr(*of)?;
+            if self.of(made) == Type::Never {
+                return self.literal(&ast::Literal::None, span);
+            }
+            text = text.replace("{}", &self.of(made).to_string());
+        }
         let help = self.literal_text(help).unwrap_or_default().to_owned();
         self.fail_with(Code::UnsupportedSyntax, span, text, Fix::help(help))
     }
