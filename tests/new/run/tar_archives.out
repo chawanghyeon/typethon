@@ -1,0 +1,310 @@
+0 10240 4126861901
+'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/a.txt' 700 1700000000 644 b'0' '' 501 0 'me' 'us' 512 1024 0 0 4406 {} 1986638985
+'dir/longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong/namenamenamenamenamenamenamenamenamenamenamenamenamenamenamenamenamenamenamename' 5 0 644 b'0' '' 0 0 '' '' 2048 2560 0 0 24708 {} 907060870
+'link' 0 0 644 b'2' 'dir/a.txt' 0 0 '' '' 3072 3584 0 0 4330 {} 1986638985
+'hard' 0 0 644 b'1' 'dir/a.txt' 0 0 '' '' 3584 4096 0 0 4314 {} 1986638985
+'dev' 0 0 644 b'3' '' 0 0 '' '' 4096 4608 3 9 4036 {} None
+0 0 1866357872 ReadError bad checksum
+0 331 1866357872 ReadError bad checksum
+0 662 104897815 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+0 993 104897815 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+0 1324 3598081260 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 1655 1424170283 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 1986 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 2317 2695942787 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 2648 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 2979 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 3310 654910659 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 3641 2242801503 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 3972 2242801503 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 4303 1692173791 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 4634 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 4965 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 5296 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 5627 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 5958 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 6289 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 6620 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 6951 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 7282 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 7613 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 7944 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 8275 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 8606 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 8937 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 9268 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 9599 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 9930 360689922 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None
+'dir/
+0 cut 0 ['ReadError empty file']
+0 cut 909 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None"]
+0 cut 1818 ['ReadError unexpected end of data']
+0 cut 2727 ['ReadError unexpected end of data']
+0 cut 3636 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None", "'dir/a.txt' 700 1700000000 644 b'0'"]
+0 cut 4545 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None", "'dir/a.txt' 700 1700000000 644 b'0'"]
+0 cut 5454 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None", "'dir/a.txt' 700 1700000000 644 b'0'"]
+0 cut 6363 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None", "'dir/a.txt' 700 1700000000 644 b'0'"]
+0 cut 7272 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None", "'dir/a.txt' 700 1700000000 644 b'0'"]
+0 cut 8181 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None", "'dir/a.txt' 700 1700000000 644 b'0'"]
+0 cut 9090 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None", "'dir/a.txt' 700 1700000000 644 b'0'"]
+0 cut 9999 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3411 {} None", "'dir/a.txt' 700 1700000000 644 b'0'"]
+1 10240 1420207556
+KeyError "linkname 'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll' not found"
+1 0 1866357872 ReadError bad checksum
+1 331 1866357872 ReadError bad checksum
+1 662 2579323595 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3379 {} None
+1 993 2579323595 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3379 {} None
+1 1324 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 1655 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 1986 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 2317 2990121658 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3379 {} None
+'dir/
+1 2648 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 2979 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 3310 1866357872 ReadError bad checksum
+1 3641 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 3972 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 4303 3720803054 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3379 {} None
+'dir/
+1 4634 3712637178 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3379 {} None
+'dir/
+1 4965 3712637178 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3379 {} None
+'dir/
+1 5296 2590587852 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3379 {} None
+'dir/
+1 5627 2590587852 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3379 {} None
+'dir/
+1 5958 1553928189 'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3379 {} None
+'dir/
+1 6289 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 6620 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 6951 1866357872 ReadError bad checksum
+1 7282 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 7613 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 7944 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 8275 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 8606 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 8937 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 9268 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 9599 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 9930 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+1 cut 0 ['ReadError empty file']
+1 cut 909 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3379 {} None"]
+1 cut 1818 ['ReadError unexpected end of data']
+1 cut 2727 ['ReadError empty header']
+1 cut 3636 ['ReadError unexpected end of data']
+1 cut 4545 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3379 {} None", "'dir/a.txt' 700 1700000000 644 b'0'"]
+1 cut 5454 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 0 512 0 0 3379 {} None", "'dir/a.txt' 700 1700000000 644 b'0'"]
+1 cut 6363 ['ReadError empty header']
+1 cut 7272 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+1 cut 8181 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+1 cut 9090 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+1 cut 9999 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+2 20480 43990467
+KeyError "linkname 'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll' not found"
+2 0 1866357872 ReadError bad checksum
+2 331 1866357872 ReadError bad checksum
+2 662 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 993 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 1324 1866357872 ReadError bad checksum
+2 1655 2283833637 'dir' 0 0 755 b'5' '' 0 0 '' '' 1024 1536 0 0 3411 {'comment
+2 1986 2283833637 'dir' 0 0 755 b'5' '' 0 0 '' '' 1024 1536 0 0 3411 {'comment
+2 2317 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 2648 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 2979 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 3310 3451007959 'dir' 0 0 755 b'5' '' 0 0 '' '' 1024 1536 0 0 3411 {'comment
+2 3641 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 3972 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 4303 1866357872 ReadError bad checksum
+2 4634 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 4965 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 5296 1500293265 'dir' 0 0 755 b'5' '' 0 0 '' '' 1024 1536 0 0 3411 {'comment
+2 5627 1500293265 'dir' 0 0 755 b'5' '' 0 0 '' '' 1024 1536 0 0 3411 {'comment
+2 5958 1106371923 'dir' 0 0 755 b'5' '' 0 0 '' '' 1024 1536 0 0 3411 {'comment
+2 6289 2062341792 'dir' 0 0 755 b'5' '' 0 0 '' '' 1024 1536 0 0 3411 {'comment
+2 6620 2062341792 'dir' 0 0 755 b'5' '' 0 0 '' '' 1024 1536 0 0 3411 {'comment
+2 6951 554909640 'dir' 0 0 755 b'5' '' 0 0 '' '' 1024 1536 0 0 3411 {'comment
+2 7282 636817022 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 7613 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 7944 1866357872 ReadError bad checksum
+2 8275 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 8606 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 8937 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 9268 1866357872 ReadError bad checksum
+2 9599 1866357872 ReadError bad checksum
+2 9930 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 10261 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 10592 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 10923 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 11254 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 11585 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 11916 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 12247 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 12578 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 12909 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 13240 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 13571 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 13902 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 14233 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 14564 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 14895 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 15226 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 15557 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 15888 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 16219 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 16550 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 16881 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 17212 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 17543 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 17874 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 18205 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 18536 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 18867 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 19198 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 19529 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 19860 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 20191 2175789249 KeyError "linkname 'llllllllllllllllllllllllllllllllllllllll
+2 cut 0 ['ReadError empty file']
+2 cut 909 ['ReadError empty header']
+2 cut 1818 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 1024 1536 0 0 3411 {'comment': 'hi'} None"]
+2 cut 2727 ['ReadError unexpected end of data']
+2 cut 3636 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 1024 1536 0 0 3411 {'comment': 'hi'} None", "'dir/a.txt' 700 "]
+2 cut 4545 ['ReadError truncated header']
+2 cut 5454 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 1024 1536 0 0 3411 {'comment': 'hi'} None", "'dir/a.txt' 700 "]
+2 cut 6363 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 1024 1536 0 0 3411 {'comment': 'hi'} None", "'dir/a.txt' 700 "]
+2 cut 7272 ["'dir' 0 0 755 b'5' '' 0 0 '' '' 1024 1536 0 0 3411 {'comment': 'hi'} None", "'dir/a.txt' 700 "]
+2 cut 8181 ['ReadError truncated header']
+2 cut 9090 ['ReadError empty header']
+2 cut 9999 ['ReadError unexpected end of data']
+2 cut 10908 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+2 cut 11817 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+2 cut 12726 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+2 cut 13635 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+2 cut 14544 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+2 cut 15453 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+2 cut 16362 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+2 cut 17271 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+2 cut 18180 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+2 cut 19089 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+2 cut 19998 ['KeyError "linkname \'llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll']
+0 name is too long
+1 859273918
+2 1121489905
+7 invalid format
+0 overflow in number field
+1 1214787118
+2 4133954142
+7 invalid format
+0 linkname is too long
+1 179367303
+2 3791709691
+7 invalid format
+['top', 'top/a.txt', 'top/s', 'top/sub', 'top/sub/b.txt', 'top/sub/deep', 'top/z'] w True
+r [('top', 0, b'5', '', '0o755'), ('top/a.txt', 5000, b'0', '', '0o755'), ('top/s', 0, b'2', 'sub/b.txt', '0o755'), ('top/sub', 0, b'5', '', '0o755'), ('top/sub/b.txt', 4, b'0', '', '0o644'), ('top/sub/deep', 0, b'5', '', '0o755'), ('top/z', 0, b'1', 'top/a.txt', '0o755')]
+r:* [('top', 0, b'5', '', '0o755'), ('top/a.txt', 5000, b'0', '', '0o755'), ('top/s', 0, b'2', 'sub/b.txt', '0o755'), ('top/sub', 0, b'5', '', '0o755'), ('top/sub/b.txt', 4, b'0', '', '0o644'), ('top/sub/deep', 0, b'5', '', '0o755'), ('top/z', 0, b'1', 'top/a.txt', '0o755')]
+r|* [('top', 0, b'5', '', '0o755'), ('top/a.txt', 5000, b'0', '', '0o755'), ('top/s', 0, b'2', 'sub/b.txt', '0o755'), ('top/sub', 0, b'5', '', '0o755'), ('top/sub/b.txt', 4, b'0', '', '0o644'), ('top/sub/deep', 0, b'5', '', '0o755'), ('top/z', 0, b'1', 'top/a.txt', '0o755')]
+top 0o40755 0 0
+top/a.txt 0o100755 2 1600000000
+top/s 0o120755 1 0
+top/sub 0o40755 0 0
+top/z 0o100755 2 0
+top/sub/b.txt 0o100644 1 0
+top/sub/deep 0o40755 0 0
+['top', 'top/a.txt', 'top/s', 'top/sub', 'top/sub/b.txt', 'top/sub/deep', 'top/z'] w True
+r [('top', 0, b'5', '', '0o755'), ('top/a.txt', 5000, b'0', '', '0o755'), ('top/s', 0, b'2', 'sub/b.txt', '0o755'), ('top/sub', 0, b'5', '', '0o755'), ('top/sub/b.txt', 4, b'0', '', '0o644'), ('top/sub/deep', 0, b'5', '', '0o755'), ('top/z', 0, b'1', 'top/a.txt', '0o755')]
+r:* [('top', 0, b'5', '', '0o755'), ('top/a.txt', 5000, b'0', '', '0o755'), ('top/s', 0, b'2', 'sub/b.txt', '0o755'), ('top/sub', 0, b'5', '', '0o755'), ('top/sub/b.txt', 4, b'0', '', '0o644'), ('top/sub/deep', 0, b'5', '', '0o755'), ('top/z', 0, b'1', 'top/a.txt', '0o755')]
+r|* [('top', 0, b'5', '', '0o755'), ('top/a.txt', 5000, b'0', '', '0o755'), ('top/s', 0, b'2', 'sub/b.txt', '0o755'), ('top/sub', 0, b'5', '', '0o755'), ('top/sub/b.txt', 4, b'0', '', '0o644'), ('top/sub/deep', 0, b'5', '', '0o755'), ('top/z', 0, b'1', 'top/a.txt', '0o755')]
+top 0o40755 0 0
+top/a.txt 0o100755 2 1600000000
+top/s 0o120755 1 0
+top/sub 0o40755 0 0
+top/z 0o100755 2 0
+top/sub/b.txt 0o100644 1 0
+top/sub/deep 0o40755 0 0
+['top', 'top/a.txt', 'top/s', 'top/sub', 'top/sub/b.txt', 'top/sub/deep', 'top/z'] w True
+r [('top', 0, b'5', '', '0o755'), ('top/a.txt', 5000, b'0', '', '0o755'), ('top/s', 0, b'2', 'sub/b.txt', '0o755'), ('top/sub', 0, b'5', '', '0o755'), ('top/sub/b.txt', 4, b'0', '', '0o644'), ('top/sub/deep', 0, b'5', '', '0o755'), ('top/z', 0, b'1', 'top/a.txt', '0o755')]
+r:* [('top', 0, b'5', '', '0o755'), ('top/a.txt', 5000, b'0', '', '0o755'), ('top/s', 0, b'2', 'sub/b.txt', '0o755'), ('top/sub', 0, b'5', '', '0o755'), ('top/sub/b.txt', 4, b'0', '', '0o644'), ('top/sub/deep', 0, b'5', '', '0o755'), ('top/z', 0, b'1', 'top/a.txt', '0o755')]
+r|* [('top', 0, b'5', '', '0o755'), ('top/a.txt', 5000, b'0', '', '0o755'), ('top/s', 0, b'2', 'sub/b.txt', '0o755'), ('top/sub', 0, b'5', '', '0o755'), ('top/sub/b.txt', 4, b'0', '', '0o644'), ('top/sub/deep', 0, b'5', '', '0o755'), ('top/z', 0, b'1', 'top/a.txt', '0o755')]
+top 0o40755 0 0
+top/a.txt 0o100755 2 1600000000
+top/s 0o120755 1 0
+top/sub 0o40755 0 0
+top/z 0o100755 2 0
+top/sub/b.txt 0o100644 1 0
+top/sub/deep 0o40755 0 0
+['top', 'top/a.txt', 'top/s', 'top/sub', 'top/sub/b.txt', 'top/sub/deep', 'top/z'] w True
+r [('top', 0, b'5', '', '0o755'), ('top/a.txt', 5000, b'0', '', '0o755'), ('top/s', 0, b'2', 'sub/b.txt', '0o755'), ('top/sub', 0, b'5', '', '0o755'), ('top/sub/b.txt', 4, b'0', '', '0o644'), ('top/sub/deep', 0, b'5', '', '0o755'), ('top/z', 0, b'1', 'top/a.txt', '0o755')]
+r:* [('top', 0, b'5', '', '0o755'), ('top/a.txt', 5000, b'0', '', '0o755'), ('top/s', 0, b'2', 'sub/b.txt', '0o755'), ('top/sub', 0, b'5', '', '0o755'), ('top/sub/b.txt', 4, b'0', '', '0o644'), ('top/sub/deep', 0, b'5', '', '0o755'), ('top/z', 0, b'1', 'top/a.txt', '0o755')]
+r|* [('top', 0, b'5', '', '0o755'), ('top/a.txt', 5000, b'0', '', '0o755'), ('top/s', 0, b'2', 'sub/b.txt', '0o755'), ('top/sub', 0, b'5', '', '0o755'), ('top/sub/b.txt', 4, b'0', '', '0o644'), ('top/sub/deep', 0, b'5', '', '0o755'), ('top/z', 0, b'1', 'top/a.txt', '0o755')]
+top 0o40755 0 0
+top/a.txt 0o100755 2 1600000000
+top/s 0o120755 1 0
+top/sub 0o40755 0 0
+top/z 0o100755 2 0
+top/sub/b.txt 0o100644 1 0
+top/sub/deep 0o40755 0 0
+b'la' 2 0 b'late' True
+b'beta'
+None
+tar 0o100755
+fully_trusted 0o100755
+data 0o100755
+"filename 'none' not found"
+filter 'odd' not found
+0 data OutsideDestinationError '../up' would be extracted to 'F/up', which is outside the destination
+0 tar OutsideDestinationError '../up' would be extracted to 'F/up', which is outside the destination
+1 data ['abs']
+1 tar ['abs']
+2 data LinkOutsideDestinationError 'l' would link to '/private/var/folders/yn/rs853vqn5s9b69f_y5m12py00000gn/T/x', which is outside the destination
+2 tar ['l']
+3 data AbsoluteLinkError 'l' is a link to an absolute path
+3 tar ['l']
+4 data LinkOutsideDestinationError 'h' would link to 'F/x', which is outside the destination
+4 tar KeyError "linkname '../x' not found"
+5 data KeyError "linkname 'none' not found"
+5 tar KeyError "linkname 'none' not found"
+6 data SpecialFileError 'd' is a special file
+6 tar PermissionError [Errno 1] Operation not permitted
+7 data OutsideDestinationError 'a/../../b' would be extracted to 'F/b', which is outside the destination
+7 tar OutsideDestinationError 'a/../../b' would be extracted to 'F/b', which is outside the destination
+8 data SpecialFileError 'p' is a special file
+8 tar ['p']
+9 data OutsideDestinationError '.' would be extracted to 'F/e9data', which is outside the destination
+9 tar RecursionError maximum recursion depth exceeded
+True False
+dir/ 
+dir/a.txt 
+dir/longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong/namenamenamenamenamenamenamenamenamenamenamenamenamenamenamenamenamenamenamename 
+link 
+hard 
+dev 
+big-uid 
+가나.txt 
+dir {'comment': 'hi'} True

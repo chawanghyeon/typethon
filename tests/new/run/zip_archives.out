@@ -1,0 +1,274 @@
+<ZipInfo filename='가나.txt' filemode='?rw-r--r--' file_size=6> 271261893 0 6
+"There is no item named 'big' in the archive"
+['가나.txt', 'é.txt', 'big', 'dir/'] True
+1500 1587139073 True False
+b'whole' None [<ZipInfo filename='가나.txt' filemode='?rw-r--r--' file_size=6>, <ZipInfo filename='é.txt' compress_type=deflate filemode='?rw-------' file_size=3000 compress_size=23>, <ZipInfo filename='big' filemode='?rw-------' file_size=1090>, <ZipInfo filename='dir/' filemode='drwxrwxrwx' external_attr=0x10>]
+File Name                                             Modified             Size
+가나.txt                                         2024-05-06 07:08:10            6
+é.txt                                          2001-02-03 04:05:06         3000
+big                                            1999-12-31 23:59:58         1090
+dir/                                           1980-01-01 00:00:00            0
+b'abcab' 2990 b'cabcabcabc' 1 b'bcab' 5 2997 b'abc' True
+b'0\n' 40 b'\n17' 0 300
+44850
+"There is no item named 'none' in the archive"
+0 BadZipFile Bad magic number for file header
+7 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+14 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+21 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+28 BadZipFile Overlapped entries: '가나.txt' (possible zip bomb)
+35 BadZipFile File name in directory '가나.txt' and header b'\xea\xb0\x80\xeb\x82\xb9.txt' differ.
+42 BadZipFile Bad CRC-32 for file '가나.txt'
+49 BadZipFile Bad magic number for file header
+56 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+63 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+70 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+77 BadZipFile File name in directory 'é.txt' and header b'\xc3\x88.txt' differ.
+84 error Error -3 while decompressing data: invalid code lengths set
+91 error Error -3 while decompressing data: invalid bit length repeat
+98 error Error -3 while decompressing data: invalid bit length repeat
+105 BadZipFile Bad magic number for file header
+112 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+119 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+126 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+133 BadZipFile Overlapped entries: 'big' (possible zip bomb)
+140 BadZipFile Bad CRC-32 for file 'big'
+147 BadZipFile Bad CRC-32 for file 'big'
+154 BadZipFile Bad CRC-32 for file 'big'
+161 BadZipFile Bad CRC-32 for file 'big'
+168 BadZipFile Bad CRC-32 for file 'big'
+175 BadZipFile Bad CRC-32 for file 'big'
+182 BadZipFile Bad CRC-32 for file 'big'
+189 BadZipFile Bad CRC-32 for file 'big'
+196 BadZipFile Bad CRC-32 for file 'big'
+203 BadZipFile Bad CRC-32 for file 'big'
+210 BadZipFile Bad CRC-32 for file 'big'
+217 BadZipFile Bad CRC-32 for file 'big'
+224 BadZipFile Bad CRC-32 for file 'big'
+231 BadZipFile Bad CRC-32 for file 'big'
+238 BadZipFile Bad CRC-32 for file 'big'
+245 BadZipFile Bad CRC-32 for file 'big'
+252 BadZipFile Bad CRC-32 for file 'big'
+259 BadZipFile Bad CRC-32 for file 'big'
+266 BadZipFile Bad CRC-32 for file 'big'
+273 BadZipFile Bad CRC-32 for file 'big'
+280 BadZipFile Bad CRC-32 for file 'big'
+287 BadZipFile Bad CRC-32 for file 'big'
+294 BadZipFile Bad CRC-32 for file 'big'
+301 BadZipFile Bad CRC-32 for file 'big'
+308 BadZipFile Bad CRC-32 for file 'big'
+315 BadZipFile Bad CRC-32 for file 'big'
+322 BadZipFile Bad CRC-32 for file 'big'
+329 BadZipFile Bad CRC-32 for file 'big'
+336 BadZipFile Bad CRC-32 for file 'big'
+343 BadZipFile Bad CRC-32 for file 'big'
+350 BadZipFile Bad CRC-32 for file 'big'
+357 BadZipFile Bad CRC-32 for file 'big'
+364 BadZipFile Bad CRC-32 for file 'big'
+371 BadZipFile Bad CRC-32 for file 'big'
+378 BadZipFile Bad CRC-32 for file 'big'
+385 BadZipFile Bad CRC-32 for file 'big'
+392 BadZipFile Bad CRC-32 for file 'big'
+399 BadZipFile Bad CRC-32 for file 'big'
+406 BadZipFile Bad CRC-32 for file 'big'
+413 BadZipFile Bad CRC-32 for file 'big'
+420 BadZipFile Bad CRC-32 for file 'big'
+427 BadZipFile Bad CRC-32 for file 'big'
+434 BadZipFile Bad CRC-32 for file 'big'
+441 BadZipFile Bad CRC-32 for file 'big'
+448 BadZipFile Bad CRC-32 for file 'big'
+455 BadZipFile Bad CRC-32 for file 'big'
+462 BadZipFile Bad CRC-32 for file 'big'
+469 BadZipFile Bad CRC-32 for file 'big'
+476 BadZipFile Bad CRC-32 for file 'big'
+483 BadZipFile Bad CRC-32 for file 'big'
+490 BadZipFile Bad CRC-32 for file 'big'
+497 BadZipFile Bad CRC-32 for file 'big'
+504 BadZipFile Bad CRC-32 for file 'big'
+511 BadZipFile Bad CRC-32 for file 'big'
+518 BadZipFile Bad CRC-32 for file 'big'
+525 BadZipFile Bad CRC-32 for file 'big'
+532 BadZipFile Bad CRC-32 for file 'big'
+539 BadZipFile Bad CRC-32 for file 'big'
+546 BadZipFile Bad CRC-32 for file 'big'
+553 BadZipFile Bad CRC-32 for file 'big'
+560 BadZipFile Bad CRC-32 for file 'big'
+567 BadZipFile Bad CRC-32 for file 'big'
+574 BadZipFile Bad CRC-32 for file 'big'
+581 BadZipFile Bad CRC-32 for file 'big'
+588 BadZipFile Bad CRC-32 for file 'big'
+595 BadZipFile Bad CRC-32 for file 'big'
+602 BadZipFile Bad CRC-32 for file 'big'
+609 BadZipFile Bad CRC-32 for file 'big'
+616 BadZipFile Bad CRC-32 for file 'big'
+623 BadZipFile Bad CRC-32 for file 'big'
+630 BadZipFile Bad CRC-32 for file 'big'
+637 BadZipFile Bad CRC-32 for file 'big'
+644 BadZipFile Bad CRC-32 for file 'big'
+651 BadZipFile Bad CRC-32 for file 'big'
+658 BadZipFile Bad CRC-32 for file 'big'
+665 BadZipFile Bad CRC-32 for file 'big'
+672 BadZipFile Bad CRC-32 for file 'big'
+679 BadZipFile Bad CRC-32 for file 'big'
+686 BadZipFile Bad CRC-32 for file 'big'
+693 BadZipFile Bad CRC-32 for file 'big'
+700 BadZipFile Bad CRC-32 for file 'big'
+707 BadZipFile Bad CRC-32 for file 'big'
+714 BadZipFile Bad CRC-32 for file 'big'
+721 BadZipFile Bad CRC-32 for file 'big'
+728 BadZipFile Bad CRC-32 for file 'big'
+735 BadZipFile Bad CRC-32 for file 'big'
+742 BadZipFile Bad CRC-32 for file 'big'
+749 BadZipFile Bad CRC-32 for file 'big'
+756 BadZipFile Bad CRC-32 for file 'big'
+763 BadZipFile Bad CRC-32 for file 'big'
+770 BadZipFile Bad CRC-32 for file 'big'
+777 BadZipFile Bad CRC-32 for file 'big'
+784 BadZipFile Bad CRC-32 for file 'big'
+791 BadZipFile Bad CRC-32 for file 'big'
+798 BadZipFile Bad CRC-32 for file 'big'
+805 BadZipFile Bad CRC-32 for file 'big'
+812 BadZipFile Bad CRC-32 for file 'big'
+819 BadZipFile Bad CRC-32 for file 'big'
+826 BadZipFile Bad CRC-32 for file 'big'
+833 BadZipFile Bad CRC-32 for file 'big'
+840 BadZipFile Bad CRC-32 for file 'big'
+847 BadZipFile Bad CRC-32 for file 'big'
+854 BadZipFile Bad CRC-32 for file 'big'
+861 BadZipFile Bad CRC-32 for file 'big'
+868 BadZipFile Bad CRC-32 for file 'big'
+875 BadZipFile Bad CRC-32 for file 'big'
+882 BadZipFile Bad CRC-32 for file 'big'
+889 BadZipFile Bad CRC-32 for file 'big'
+896 BadZipFile Bad CRC-32 for file 'big'
+903 BadZipFile Bad CRC-32 for file 'big'
+910 BadZipFile Bad CRC-32 for file 'big'
+917 BadZipFile Bad CRC-32 for file 'big'
+924 BadZipFile Bad CRC-32 for file 'big'
+931 BadZipFile Bad CRC-32 for file 'big'
+938 BadZipFile Bad CRC-32 for file 'big'
+945 BadZipFile Bad CRC-32 for file 'big'
+952 BadZipFile Bad CRC-32 for file 'big'
+959 BadZipFile Bad CRC-32 for file 'big'
+966 BadZipFile Bad CRC-32 for file 'big'
+973 BadZipFile Bad CRC-32 for file 'big'
+980 BadZipFile Bad CRC-32 for file 'big'
+987 BadZipFile Bad CRC-32 for file 'big'
+994 BadZipFile Bad CRC-32 for file 'big'
+1001 BadZipFile Bad CRC-32 for file 'big'
+1008 BadZipFile Bad CRC-32 for file 'big'
+1015 BadZipFile Bad CRC-32 for file 'big'
+1022 BadZipFile Bad CRC-32 for file 'big'
+1029 BadZipFile Bad CRC-32 for file 'big'
+1036 BadZipFile Bad CRC-32 for file 'big'
+1043 BadZipFile Bad CRC-32 for file 'big'
+1050 BadZipFile Bad CRC-32 for file 'big'
+1057 BadZipFile Bad CRC-32 for file 'big'
+1064 BadZipFile Bad CRC-32 for file 'big'
+1071 BadZipFile Bad CRC-32 for file 'big'
+1078 BadZipFile Bad CRC-32 for file 'big'
+1085 BadZipFile Bad CRC-32 for file 'big'
+1092 BadZipFile Bad CRC-32 for file 'big'
+1099 BadZipFile Bad CRC-32 for file 'big'
+1106 BadZipFile Bad CRC-32 for file 'big'
+1113 BadZipFile Bad CRC-32 for file 'big'
+1120 BadZipFile Bad CRC-32 for file 'big'
+1127 BadZipFile Bad CRC-32 for file 'big'
+1134 BadZipFile Bad CRC-32 for file 'big'
+1141 BadZipFile Bad CRC-32 for file 'big'
+1148 BadZipFile Bad CRC-32 for file 'big'
+1155 BadZipFile Bad CRC-32 for file 'big'
+1162 BadZipFile Bad CRC-32 for file 'big'
+1169 BadZipFile Bad CRC-32 for file 'big'
+1176 BadZipFile Bad CRC-32 for file 'big'
+1183 BadZipFile Bad CRC-32 for file 'big'
+1190 BadZipFile Bad CRC-32 for file 'big'
+1197 BadZipFile Bad CRC-32 for file 'big'
+1204 BadZipFile Bad CRC-32 for file 'big'
+1211 BadZipFile Bad CRC-32 for file 'big'
+1218 BadZipFile Bad CRC-32 for file 'big'
+1225 BadZipFile Bad CRC-32 for file 'big'
+1232 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1239 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1246 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1253 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1260 BadZipFile File name in directory 'dir/' and header b'diS/' differ.
+1267 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1274 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1281 BadZipFile Bad CRC-32 for file '가나.txt'
+1288 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1295 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9')]
+1302 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1309 BadZipFile File name in directory 'ꑀ나.txt' and header b'\xea\xb0\x80\xeb\x82\x98.txt' differ.
+1316 BadZipFile File name in directory '가나.tYt' and header b'\xea\xb0\x80\xeb\x82\x98.txt' differ.
+1323 BadZipFile Bad magic number for central directory
+1330 NotImplementedError compressed patched data (flag bit 5)
+1337 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1344 BadZipFile Overlapped entries: 'é.txt' (possible zip bomb)
+1351 UnicodeDecodeError 'utf-8' codec can't decode byte 0xbf in position 19: invalid start byte
+1358 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1365 BadZipFile Truncated file header
+1372 BadZipFile File name in directory 'é.tYt' and header b'\xc3\xa9.txt' differ.
+1379 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1386 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1393 BadZipFile Bad CRC-32 for file 'big'
+1400 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1407 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1414 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1421 BadZipFile File name in directory 'bHg' and header b'big' differ.
+1428 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1435 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1442 BadZipFile Bad CRC-32 for file 'dir/'
+1449 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1456 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1463 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1470 BadZipFile File name in directory 'dHr/' and header b'dir/' differ.
+1477 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1484 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+1491 ValueError negative seek value -2162688
+1498 [('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca
+0 BadZipFile File is not a zip file
+41 BadZipFile File is not a zip file
+82 BadZipFile File is not a zip file
+123 BadZipFile File is not a zip file
+164 BadZipFile File is not a zip file
+205 BadZipFile File is not a zip file
+246 BadZipFile File is not a zip file
+287 BadZipFile File is not a zip file
+328 BadZipFile File is not a zip file
+369 BadZipFile File is not a zip file
+410 BadZipFile File is not a zip file
+451 BadZipFile File is not a zip file
+492 BadZipFile File is not a zip file
+533 BadZipFile File is not a zip file
+574 BadZipFile File is not a zip file
+615 BadZipFile File is not a zip file
+656 BadZipFile File is not a zip file
+697 BadZipFile File is not a zip file
+738 BadZipFile File is not a zip file
+779 BadZipFile File is not a zip file
+820 BadZipFile File is not a zip file
+861 BadZipFile File is not a zip file
+902 BadZipFile File is not a zip file
+943 BadZipFile File is not a zip file
+984 BadZipFile File is not a zip file
+1025 BadZipFile File is not a zip file
+1066 BadZipFile File is not a zip file
+1107 BadZipFile File is not a zip file
+1148 BadZipFile File is not a zip file
+1189 BadZipFile File is not a zip file
+1230 BadZipFile File is not a zip file
+1271 BadZipFile File is not a zip file
+1312 BadZipFile File is not a zip file
+1353 BadZipFile File is not a zip file
+1394 BadZipFile File is not a zip file
+1435 BadZipFile File is not a zip file
+1476 BadZipFile File is not a zip file
+[('가나.txt', b'\xeb\x82\xb4\xec\x9a\xa9'), ('é.txt', b'abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcab
+b'late' a
+[('sub/x.txt', 100, 6, 8), ('folder/', 0, 0, 0), ('../up.txt', 2, 4, 8), ('late.txt', 4, 4, 0)]
+True
+/out ['late.txt', 'up.txt']
+/out/folder []
+/out/sub ['x.txt']
+Attempt to use ZIP archive that was already closed

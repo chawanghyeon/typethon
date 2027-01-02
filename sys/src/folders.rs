@@ -75,7 +75,7 @@ fn put(known: &Metadata, into: *mut i64) {
     let sizes = [i64::from(known.uid()), i64::from(known.gid()), number(known.size())];
     let read = [known.atime(), known.atime_nsec(), known.mtime(), known.mtime_nsec()];
     let changed = [known.ctime(), known.ctime_nsec(), number(born.as_secs()), i64::from(born.subsec_nanos())];
-    let blocks = [number(known.blocks()), number(known.blksize())];
+    let blocks = [number(known.blocks()), number(known.blksize()), number(known.rdev())];
     let all = owners.into_iter().chain(sizes).chain(read).chain(changed).chain(blocks);
     all.enumerate().for_each(|(at, part)| unsafe { into.add(at).write(part) });
 }

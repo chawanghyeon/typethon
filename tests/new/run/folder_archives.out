@@ -1,0 +1,16 @@
+T/out/tar0.tar ['a.txt', 'sub', 'sub/b.txt']
+T/out/tar4.tar ['tree', 'tree/a.txt', 'tree/sub', 'tree/sub/b.txt']
+T/out/tar8.tar ['tree', 'tree/sub', 'tree/sub/b.txt']
+T/out/gztar0.tar.gz ['a.txt', 'sub', 'sub/b.txt']
+T/out/gztar4.tar.gz ['tree', 'tree/a.txt', 'tree/sub', 'tree/sub/b.txt']
+T/out/gztar8.tar.gz ['tree', 'tree/sub', 'tree/sub/b.txt']
+T/out/zip0.zip ['a.txt', 'sub', 'sub/b.txt']
+T/out/zip4.zip ['tree', 'tree/a.txt', 'tree/sub', 'tree/sub/b.txt']
+T/out/zip8.zip ['tree', 'tree/sub', 'tree/sub/b.txt']
+['.', './a.txt', './sub', './sub/b.txt']
+here.zip dry.tar False
+ValueError Unknown unpack format 'rar'
+ReadError T/tree/a.txt is not a zip file
+Unknown archive format 'T/x.odd'
+Unknown archive format 'T/tree/a.txt'
+unknown archive format 'odd'

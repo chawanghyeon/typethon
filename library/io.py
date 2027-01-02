@@ -315,10 +315,10 @@ class MemoryFile(OpenFile):
     def move(self: inout[Self], by: int, whence: int) -> int:
         memory = self.memory.at()
         place = by + (memory.place if whence == 1 else len(memory.made) if whence == 2 else 0)
-        if place < 0:
-            return -22
-        memory.place = place
-        return place
+        if place < 0 and whence == 0:
+            raise ValueError(f"negative seek value {by}")
+        memory.place = max(place, 0)
+        return memory.place
 
     def rest(self: inout[Self]) -> int:
         memory = self.memory.at()

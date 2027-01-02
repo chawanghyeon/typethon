@@ -1,0 +1,21 @@
+l1 False T/a
+l1 True T/a
+l2/up/../.. False T
+l2/up/../.. True [Errno 2] No such file or directory: 'T/a/l2'
+abs/./x//y False T/a/b/x/y
+abs/./x//y True [Errno 2] No such file or directory: 'T/a/b/x'
+loop1/z False T/loop1/z
+loop1/z True [Errno 62] Too many levels of symbolic links: 'T/loop1'
+gone/../a False T/none/a
+gone/../a True [Errno 2] No such file or directory: 'T/none'
+self False T/self
+self True [Errno 62] Too many levels of symbolic links: 'T/self'
+self/../a False T/a
+self/../a True [Errno 62] Too many levels of symbolic links: 'T/self'
+nope/../l2 False T/a/b
+nope/../l2 True [Errno 2] No such file or directory: 'T/nope'
+a/b/up/up/up False T/a/l2/up/up
+a/b/up/up/up True [Errno 2] No such file or directory: 'T/a/l2'
+l1/l1 False T/a/l1
+l1/l1 True [Errno 2] No such file or directory: 'T/a/l1'
+T/a/b / T /

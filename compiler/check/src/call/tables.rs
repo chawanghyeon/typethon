@@ -31,7 +31,7 @@ impl FnCx<'_, '_> {
         {
             return self.made_of_table((unit, table), given, span).map(Some);
         }
-        let usual = || self.usual_form((unit, &name)).filter(|_| self.scope.in_program());
+        let usual = || self.usual_form((unit, &name)).filter(|_| self.scope.unit != unit);
         match self.variant_named((unit, &name), call, false).or_else(usual) {
             Some(maker) => self.function((unit, maker), call, wanted, span).map(Some),
             None => Ok(None),

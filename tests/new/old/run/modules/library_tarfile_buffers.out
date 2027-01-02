@@ -1,0 +1,7 @@
+10240 b'a.txt' b'ustar\x0000' b'006721\x00 ' b'alpha'
+True True
+True False
+['nothing'] one.tar.gz
+8 b'one.tar\x00'
+given
+None

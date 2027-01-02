@@ -1,0 +1,22 @@
+504b03041400000000000000212ababdba4f090000000900000005000000612e747874736f6d652074657874504b010214031400000000000000212ababdba4f0900000009000000050000000000000000000000800100000000612e747874504b05060000000001000100330000002c0000000000 True False
+None
+b'some text'
+a.txt
+BadZipFile Bad CRC-32 for file 'a.txt'
+['a.txt', 'b.txt'] b'some text' b'more'
+FileNotFoundError
+ValueError ZipFile requires mode 'r', 'w', 'x', or 'a'
+[]
+FileExistsError
+[]
+BadZipFile File is not a zip file
+[]
+[]
+KeyError "There is no item named 'missing' in the archive"
+NotImplementedError That compression method is not supported
+<zipfile.ZipFile [closed]>
+ValueError Attempt to write to ZIP archive that was already closed
+ValueError Attempt to use ZIP archive that was already closed
+ValueError write() requires mode 'w', 'x', or 'a'
+ValueError read from closed file.
+ValueError ZIP does not support timestamps before 1980

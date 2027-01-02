@@ -181,6 +181,8 @@ difference is listed; no other expected output changes. The output of CPython is
 | `uuid` | written in typethon over four words of 32 bits; `.int` raises `OverflowError` above 63 bits; `uuid1` and `uuid6` use a random node |
 | `struct` | written in typethon; a format may be any text, and its layout is kept as CPython keeps it; the written type decides what `unpack` gives, as `row: tuple[int, bytes] = struct.unpack("<I4s", data)`, and without one each value is an `Any`; an unsigned number above 63 bits raises `OverflowError` |
 | `zlib`, `gzip` | over the zlib of the system, which every program links and only those that use it load; a file is a counted stream, so `GzipFile(fileobj=buffer)` shares the buffer as CPython does, and a gzip file is read and written in pieces; `io.TextIOWrapper` takes any binary file |
+| `zipfile`, `shutil` archives | written in typethon; stored and deflated members; a class cannot extend `ZipFile` with its public signature; `Path`, `PyZipFile` and the warnings are missing |
+| `tarfile` | written in typethon; plain and gzip archives, read and written in pieces; `members=` takes a list; bzip2, xz and zstd raise `NotImplementedError` |
 | `zoneinfo` | zones are read from `PYTHONTZPATH` or the system, not from the package `tzdata`; `ZoneInfo.from_file`, `no_cache`, `clear_cache` and `reset_tzpath` are missing |
 | all | where versions of CPython differ, as `textwrap` with a width of one letter and `quantiles` of one point, a library does what the newest does |
 

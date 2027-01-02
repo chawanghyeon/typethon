@@ -1,0 +1,8 @@
+out/whole.zip
+['a.txt', 'sub/', 'sub/b.txt'] b'alpha'
+['tree/sub/', 'tree/sub/b.txt']
+['a.txt', 'sub', 'sub/b.txt'] True
+['tree', 'tree/sub', 'tree/sub/b.txt']
+/bad.zip is not a zip file
+Unknown archive format '/bad.rar'
+not a directory

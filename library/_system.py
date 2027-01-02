@@ -70,11 +70,11 @@ def small(number: int) -> int:
 
 
 def stat_parts(path: str, follow: bool) -> list[int]:
-    into: Raw[int] = raw_new(17)
-    for at in range(17):
+    into: Raw[int] = raw_new(18)
+    for at in range(18):
         raw_put(into, at, 0)
     found = path_stat(path, follow, into)
-    parts = [raw_at(into, at) for at in range(17)]
+    parts = [raw_at(into, at) for at in range(18)]
     raw_free(into)
     return parts if found >= 0 else [found]
 

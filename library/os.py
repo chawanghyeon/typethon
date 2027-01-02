@@ -80,9 +80,13 @@ __all__ = [
     "link",
     "listdir",
     "lstat",
+    "major",
+    "makedev",
     "makedirs",
+    "minor",
     "mkdir",
     "mkfifo",
+    "mknod",
     "name",
     "nice",
     "open",
@@ -198,6 +202,9 @@ def path_owner(path: str, user: int, group: int) -> int: ...
 
 
 def path_pipe(path: str, mode: int) -> int: ...
+
+
+def path_node(path: str, mode: int, device: int) -> int: ...
 
 
 def path_cut(path: str, size: int) -> int: ...
@@ -467,7 +474,34 @@ def chown(path: AnyPath, uid: int, gid: int) -> None:
 
 
 def mkfifo(path: AnyPath, mode: int = 0o666) -> None:
-    done(path_pipe(checked(path, "mkfifo"), small(mode)), path)
+    done(path_pipe(checked(path, "mkfifo"), small(mode)), None)
+
+
+def mknod(path: AnyPath, mode: int = 0o600, device: int = 0) -> None:
+    done(path_node(checked(path, "mknod"), small(mode), device), None)
+
+
+if sys.platform == "darwin":
+
+    def makedev(major: int, minor: int) -> int:
+        return major << 24 | minor
+
+    def major(device: int) -> int:
+        return device >> 24 & 0xFF
+
+    def minor(device: int) -> int:
+        return device & 0xFFFFFF
+
+else:
+
+    def makedev(major: int, minor: int) -> int:
+        return (major & 0xFFFFF000) << 32 | (major & 0xFFF) << 8 | (minor & 0xFFFFFF00) << 12 | minor & 0xFF
+
+    def major(device: int) -> int:
+        return device >> 32 & 0xFFFFF000 | device >> 8 & 0xFFF
+
+    def minor(device: int) -> int:
+        return device >> 12 & 0xFFFFFF00 | device & 0xFF
 
 
 def truncate(path: AnyPath, length: int) -> None:
@@ -478,7 +512,7 @@ def access(path: AnyPath, mode: int) -> bool:
     return path_allows(checked(path, "access"), small(mode))
 
 
-def utime(path: AnyPath, times: tuple[float, float] | None = None, *, ns: tuple[int, int] | None = None) -> None:
+def utime(path: AnyPath, times: tuple[int | float, int | float] | None = None, *, ns: tuple[int, int] | None = None) -> None:
     if times is not None and ns is not None:
         raise ValueError("utime: you may specify either 'times' or 'ns' but not both")
     given = [0, 0, 0, 0]
@@ -494,7 +528,8 @@ def utime(path: AnyPath, times: tuple[float, float] | None = None, *, ns: tuple[
     done(found, path)
 
 
-def split_seconds(seconds: float) -> tuple[int, int]:
+def split_seconds(given: int | float) -> tuple[int, int]:
+    seconds = float(given)
     if seconds != seconds:
         raise ValueError("Invalid value NaN (not a number)")
     whole = int(seconds // 1.0)
@@ -606,6 +641,7 @@ class stat_result:
     st_birthtime: float
     st_blocks: int
     st_blksize: int
+    st_rdev: int
 
     def __init__(self, parts: list[int]) -> None:
         self.st_mode = parts[0]
@@ -624,6 +660,7 @@ class stat_result:
         self.st_birthtime = parts[13] + 1e-9 * parts[14]
         self.st_blocks = parts[15]
         self.st_blksize = parts[16]
+        self.st_rdev = parts[17]
 
 
 def stat(path: AnyPath, *, follow_symlinks: bool = True) -> stat_result:

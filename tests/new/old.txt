@@ -637,6 +637,7 @@ run/exceptions/try_as_stored.py
 run/exceptions/try_except.py
 run/exceptions/try_except_as.py
 run/exceptions/unwind_frees_values.py
+run/exceptions/with_kept_archive.py
 run/functions/annotated_aliases.py
 run/functions/any_all_stop_generators.py
 run/functions/any_changed_inside.py
@@ -958,8 +959,10 @@ run/modules/library_stat.py
 run/modules/library_statistics_string_textwrap.py
 run/modules/library_string_template.py
 run/modules/library_string_template_names.py
+run/modules/library_tarfile_buffers.py
 run/modules/library_tempfile_files.py
 run/modules/library_textwrap_options.py
+run/modules/library_zipfile_errors.py
 run/modules/local_named_as_import.py
 run/modules/local_named_as_module.py
 run/modules/makedirs_dot.py
@@ -1019,6 +1022,7 @@ run/modules/redirect_read_inside.py
 run/modules/redirect_stdout_waiting.py
 run/modules/reduce_of_none.py
 run/modules/scandir_kinds.py
+run/modules/shutil_archives.py
 run/modules/shutil_move_into_itself.py
 run/modules/shutil_system.py
 run/modules/shutil_trees.py
@@ -1045,6 +1049,9 @@ run/modules/subprocess_run.py
 run/modules/subprocess_signal_names.py
 run/modules/subprocess_tuple_args.py
 run/modules/sys_values.py
+run/modules/tar_buffer_after_error.py
+run/modules/tarfile_chains.py
+run/modules/tarfile_long_names.py
 run/modules/tempdir_asked_twice.py
 run/modules/tempdir_dropped.py
 run/modules/tempdir_moved.py
@@ -1062,6 +1069,9 @@ run/modules/typing_names.py
 run/modules/unsupported_operation.py
 run/modules/value_before_same_named_method.py
 run/modules/values_like_library_ones.py
+run/modules/zip_level_refused.py
+run/modules/zipfile_damaged_member.py
+run/modules/zipfile_directory_bounds.py
 run/modules/zlib_windows.py
 run/numbers/bit_ops.py
 run/numbers/bool_builtin.py

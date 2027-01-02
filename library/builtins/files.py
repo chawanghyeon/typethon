@@ -356,13 +356,10 @@ class OpenFile:
         if here >= 0 and here - len(ahead) <= place <= here:
             self.at = place - here + len(ahead)
             return place
+        found = done(self.move(by + at - len(ahead) if whence == 1 else by, whence))
         self.ahead = b""
         self.at = 0
-        found = self.move(by + at - len(ahead) if whence == 1 else by, whence)
-        if found < 0:
-            self.ahead = ahead
-            self.at = at
-        return done(found)
+        return found
 
     def truncate(self: inout[Self], size: int | None) -> int:
         self.send()

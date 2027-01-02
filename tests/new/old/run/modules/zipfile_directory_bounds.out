@@ -1,0 +1,20 @@
+ValueError negative seek value -20
+OSError [Errno 22] Invalid argument
+ValueError negative seek value -60
+OSError [Errno 22] Invalid argument
+[b'text of a.txt', b'text of b.txt']
+[b'text of a.txt', b'text of b.txt']
+[]
+[]
+BadZipFile Bad magic number for central directory
+BadZipFile Bad magic number for central directory
+BadZipFile Bad offset for central directory
+BadZipFile Bad offset for central directory
+BadZipFile Bad magic number for file header
+BadZipFile Bad magic number for file header
+ValueError negative seek value -159
+OSError [Errno 22] Invalid argument
+[b'text of a.txt', b'text of b.txt']
+[b'text of a.txt', b'text of b.txt']
+[b'text of a.txt', b'text of b.txt']
+[b'text of a.txt', b'text of b.txt']

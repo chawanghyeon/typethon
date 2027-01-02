@@ -34,6 +34,7 @@ unsafe extern "C" {
     fn _exit(status: c_int) -> !;
     fn open(path: *const c_char, flags: c_int, ...) -> c_int;
     fn mkfifo(path: *const c_char, mode: c_int) -> c_int;
+    fn mknod(path: *const c_char, mode: c_int, device: c_long) -> c_int;
     fn dup2(from: c_int, to: c_int) -> c_int;
     fn ioctl(file: c_int, what: c_ulong, ...) -> c_int;
     fn setenv(name: *const c_char, value: *const c_char, replaces: c_int) -> c_int;
@@ -182,6 +183,11 @@ unsafe extern "C" fn tt_file_pipe(_state: &mut State, into: *mut i64) -> i64 {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_path_pipe(_state: &mut State, path: Text, mode: i64) -> i64 {
     done(unsafe { mkfifo(text(path).as_ptr(), small(mode)) })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_path_node(_state: &mut State, path: Text, mode: i64, device: i64) -> i64 {
+    done(unsafe { mknod(text(path).as_ptr(), small(mode), device) })
 }
 
 #[unsafe(no_mangle)]

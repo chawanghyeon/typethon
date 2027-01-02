@@ -1,15 +1,19 @@
 import os
 import sys
+import tarfile
+import zipfile
 from collections.abc import Callable
 from typing import NamedTuple
 
 from _patterns import fits
 from _system import FOLDER, LINK, checked, done, is_kind, owner_number, stat_parts
 from _trees import remove_tree
+from tarfile import TarInfo
 from typethon import Raw, inout
 
 __all__ = [
     "Error",
+    "ReadError",
     "SameFileError",
     "SpecialFileError",
     "chown",
@@ -21,17 +25,16 @@ __all__ = [
     "copystat",
     "copytree",
     "disk_usage",
+    "get_archive_formats",
     "get_terminal_size",
+    "get_unpack_formats",
     "ignore_patterns",
+    "make_archive",
     "move",
     "rmtree",
+    "unpack_archive",
     "which",
 ]
-__lacks__ = {
-    "ReadError": "only the functions for archives raise it, which typethon does not have yet",
-    "make_archive": "typethon has no archives yet: run `tar` or `zip` in its place",
-    "unpack_archive": "typethon has no archives yet: run `tar` or `unzip` in its place",
-}
 
 PIPE = 0o010000
 CHUNK = 262144
@@ -58,6 +61,10 @@ class SameFileError(Error):
 
 
 class SpecialFileError(OSError):
+    pass
+
+
+class ReadError(OSError):
     pass
 
 
@@ -329,3 +336,129 @@ def which(cmd: AnyPath, mode: int = 1, path: AnyPath | None = None) -> str | Non
         if runs(found, mode):
             return found
     return None
+
+
+def set_owner(info: TarInfo, owner: str | None, group: str | None) -> TarInfo:
+    if group is not None and account_known(group, True):
+        info.gid = account(group, True)
+        info.gname = group
+    if owner is not None and account_known(owner, False):
+        info.uid = account(owner, False)
+        info.uname = owner
+    return info
+
+
+def account_known(name: str, is_group: bool) -> bool:
+    return owner_number(name, is_group) >= 0
+
+
+def tar_made(base: str, folder: str, packing: str, root: str | None, owner: str | None, group: str | None) -> str:
+    name = f"{base}.tar.{packing}" if packing != "" else f"{base}.tar"
+    with tarfile.open(name, f"w|{packing}") as tar:
+        tar.add(folder if root is None else os.path.join(root, folder), folder, filter=lambda info: set_owner(info, owner, group))
+    return name
+
+
+def zip_made(base: str, folder: str, root: str | None) -> str:
+    name = f"{base}.zip"
+    with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED) as made:
+        source = os.path.normpath(folder if root is None else os.path.join(root, folder))
+        if os.path.normpath(folder) != ".":
+            made.write(source, os.path.normpath(folder))
+        for at, folders, names in os.walk(source):
+            shown = os.path.normpath(at if root is None else os.path.relpath(at, root))
+            for part in sorted(folders):
+                made.write(os.path.join(at, part), os.path.join(shown, part))
+            for part in names:
+                path = os.path.normpath(os.path.join(at, part))
+                if os.path.isfile(path):
+                    made.write(path, os.path.join(shown, part))
+    return name
+
+
+def must_pack(format: str, kind: str) -> None:
+    if format in ("bztar", "xztar", "zstdtar"):
+        raise NotImplementedError(f"typethon makes and reads `tar`, `gztar` and `zip` archives, not {format}")
+    if format not in ("tar", "gztar", "zip"):
+        raise ValueError(f"unknown archive format '{format}'" if kind == "make" else f"Unknown unpack format '{format}'")
+
+
+def make_archive(
+    base_name: AnyPath,
+    format: str,
+    root_dir: AnyPath | None = None,
+    base_dir: AnyPath | None = None,
+    verbose: bool = False,
+    dry_run: bool = False,
+    owner: str | None = None,
+    group: str | None = None,
+) -> str:
+    must_pack(format, "make")
+    base = fspath(base_name)
+    folder = "." if base_dir is None else fspath(base_dir)
+    root = None if root_dir is None else fspath(root_dir)
+    if root is not None and os.stat(root).st_mode & 0o170000 != 0o040000:
+        raise NotADirectoryError(20, "Not a directory", root)
+    above = os.path.dirname(base)
+    if above != "" and not os.path.exists(above) and not dry_run:
+        os.makedirs(above)
+    if dry_run:
+        made = base + {"tar": ".tar", "gztar": ".tar.gz"}.get(format, ".zip")
+    elif format == "zip":
+        made = zip_made(base, folder, root)
+    else:
+        made = tar_made(base, folder, "gz" if format == "gztar" else "", root, owner, group)
+    return made if root is None else os.path.abspath(made)
+
+
+def kind_of_archive(name: str) -> str:
+    endings = [
+        ("tar", [".tar"]),
+        ("zip", [".zip"]),
+        ("gztar", [".tar.gz", ".tgz"]),
+        ("bztar", [".tar.bz2", ".tbz2"]),
+        ("xztar", [".tar.xz", ".txz"]),
+        ("zstdtar", [".tar.zst", ".tzst"]),
+    ]
+    for kind, parts in endings:
+        for ending in parts:
+            if name.endswith(ending):
+                return kind
+    raise ReadError(f"Unknown archive format '{name}'")
+
+
+def unpack_archive(
+    filename: AnyPath, extract_dir: AnyPath | None = None, format: str | None = None, *, filter: str | None = None
+) -> None:
+    folder = os.getcwd() if extract_dir is None else fspath(extract_dir)
+    name = fspath(filename)
+    kind = kind_of_archive(name) if format is None else format
+    must_pack(kind, "unpack")
+    if kind == "zip":
+        if filter is not None:
+            raise TypeError("_unpack_zipfile() got an unexpected keyword argument 'filter'")
+        if not zipfile.is_zipfile(name):
+            raise ReadError(f"{name} is not a zip file")
+        with zipfile.ZipFile(name) as whole:
+            whole.extractall(folder)
+        return
+    try:
+        tar = tarfile.open(name)
+    except tarfile.TarError:
+        raise ReadError(f"{name} is not a compressed or uncompressed tar file") from None
+    try:
+        tar.extractall(folder, filter=filter)
+    finally:
+        tar.close()
+
+
+def get_archive_formats() -> list[tuple[str, str]]:
+    return [("gztar", "gzip'ed tar-file"), ("tar", "uncompressed tar file"), ("zip", "ZIP file")]
+
+
+def get_unpack_formats() -> list[tuple[str, list[str], str]]:
+    return [
+        ("gztar", [".tar.gz", ".tgz"], "gzip'ed tar-file"),
+        ("tar", [".tar"], "uncompressed tar file"),
+        ("zip", [".zip"], "ZIP file"),
+    ]

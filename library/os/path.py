@@ -1,8 +1,8 @@
 from collections.abc import Sequence
 
 from _environ import environ
-from _system import FILE, FOLDER, LINK, checked, done, here, is_kind, stat_parts, target
-from typethon import inout
+from _real import real_path
+from _system import FILE, FOLDER, LINK, checked, done, here, is_kind, stat_parts
 
 __all__ = [
     "abspath",
@@ -269,34 +269,5 @@ def expandvars(path: AnyPath) -> str:
     return "".join(parts)
 
 
-def entered(base: str, name: str, links: inout[dict[str, str]], strict: bool) -> str:
-    path = join(base, name)
-    parts = stat_parts(path, False)
-    if strict:
-        done(parts[0], path)
-    if len(parts) == 1 or parts[0] & 0o170000 != LINK:
-        return path
-    if path in links:
-        if strict and links[path] == path:
-            done(part_of(path, 0), path)
-        return links[path]
-    links[path] = path
-    reached = walked(base, target(path), links, strict)
-    links[path] = reached
-    return reached
-
-
-def walked(base: str, rest: str, links: inout[dict[str, str]], strict: bool) -> str:
-    at = "/" if rest.startswith("/") else base
-    for name in rest.split("/"):
-        if name == "..":
-            at = dirname(at)
-        elif name not in ("", "."):
-            at = entered(at, name, links, strict)
-    return at
-
-
 def realpath(filename: AnyPath, *, strict: bool = False) -> str:
-    links: dict[str, str] = {}
-    text = checked(filename, "lstat")
-    return walked("/" if text.startswith("/") else here(), text, links, strict)
+    return real_path(checked(filename, "lstat"), strict, False)
