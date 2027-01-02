@@ -161,6 +161,7 @@ difference is listed; no other expected output changes. The output of CPython is
 | `tempfile` | `NamedTemporaryFile` and `TemporaryFile` give the same `TextIO` or `BinaryIO` as `open`, which removes its file when it ends; a folder is removed without following a link, and one whose permissions stand in the way is opened up first, as in CPython; `mktemp` and `SpooledTemporaryFile` are refused with what to write |
 | `shutil` | a function that gives back its `dst` gives the type it was given, or a text where it made the path; a folder is removed as CPython 3.14 removes it, with its errors; `onexc`, `onerror`, `dir_fd` and the archives are refused |
 | `glob`, `fnmatch` | `iglob` reads each folder when the loop gets there, as in CPython; patterns and paths are `str` only; `translate` is refused, as its answer is the text of an expression |
+| `io` | `StringIO` and `BytesIO` extend `TextIO` and `BinaryIO`, so a function that takes a file takes them too; `IO[str]` and `IO[bytes]` are those two types; `getbuffer` is missing, as there is no `memoryview` |
 | all | where versions of CPython differ, as `textwrap` with a width of one letter and `quantiles` of one point, a library does what the newest does |
 
 ### Stage 3

@@ -337,6 +337,17 @@ fn form(world: &mut World, scope: &Scope, (name, id): (&Name, ExprId), inside: E
         "Annotated" => annotated(world, scope, *inner(world, scope.unit, inside).first().ok_or(Failed)?),
         "Callable" => callable(world, scope, inside),
         "Literal" => literal_form(world, scope, inside),
+        "IO" => file_form(world, scope, id, inside),
+        _ => unknown_form(world, scope, id),
+    }
+}
+
+fn file_form(world: &mut World, scope: &Scope, id: ExprId, inside: ExprId) -> Checked<Type> {
+    let exprs = &world.units[scope.unit].module.exprs;
+    let span = exprs[id].span;
+    match exprs[inside].name().map(|of| &**of) {
+        Some("str") => special(world, scope, "TextIO", span),
+        Some("bytes") => special(world, scope, "BinaryIO", span),
         _ => unknown_form(world, scope, id),
     }
 }

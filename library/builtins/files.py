@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from typing import Protocol, Self
 
 from typethon import inout, own
@@ -88,15 +89,15 @@ def file_opened(file: str | int, how: str) -> int:
 
 
 class OpenFile:
-    def __init__(self, given: int | AnyPath, how: str, buffering: int, closes: bool) -> None:
-        file = given if isinstance(given, (int, str)) else given.__fspath__()
-        self.file: int = file_opened(file, how)
+    def __init__(self, given: int | AnyPath | None, how: str, buffering: int, closes: bool) -> None:
+        file = "" if given is None else given if isinstance(given, (int, str)) else given.__fspath__()
+        self.file: int = -1 if given is None else file_opened(file, how)
         self.name: str = f"{file}"
         self.shown: str = f"{file!r}"
         self.reads: bool = "r" in how or "+" in how
         self.writes: bool = "r" not in how or "+" in how
         self.closes: bool = closes
-        self.is_closed: bool = False
+        self.is_closed: bool = given is None
         self.ahead: bytes = b""
         self.at: int = 0
         self.out: bytearray = bytearray()
@@ -104,7 +105,7 @@ class OpenFile:
         self.is_standard: bool = False
         self.place: str = ""
         self.ends_later: bool = False
-        if "a" in how:
+        if "a" in how and not self.is_closed:
             file_seek(self.file, 0, 2)
 
     def __del__(self: inout[Self]) -> None:
@@ -378,7 +379,7 @@ class BinaryIO:
     def readlines(self: inout[Self], hint: int | None = -1) -> list[bytes]:
         lines: list[bytes] = []
         size = 0
-        while hint is None or hint <= 0 or size < hint:
+        while hint is None or hint <= 0 or size <= hint:
             line = self.readline()
             if len(line) == 0:
                 break
@@ -393,7 +394,9 @@ class BinaryIO:
         self.__raw.write(part)
         return len(part)
 
-    def writelines(self: inout[Self], lines: list[bytes]) -> None:
+    def writelines(self: inout[Self], lines: Iterable[bytes]) -> None:
+        if self.closed:
+            raise ValueError(f"{CLOSED}.")
         for line in lines:
             self.write(line)
 
@@ -612,7 +615,7 @@ class TextIO:
         left = count
         while left != 0 and self.__fill():
             end = raw_text_bytes(self.__text)
-            stop = -1 if newline is None else line_end(self.__text, self.__at, newline)
+            stop = -1 if newline is None else newline_end(self.__text, self.__at, newline)
             if stop > 0:
                 end = stop
             if left > 0:
@@ -649,7 +652,7 @@ class TextIO:
     def readlines(self: inout[Self], hint: int | None = -1) -> list[str]:
         lines: list[str] = []
         size = 0
-        while hint is None or hint <= 0 or size < hint:
+        while hint is None or hint <= 0 or size <= hint:
             line = self.readline()
             if line == "":
                 break
@@ -675,7 +678,9 @@ class TextIO:
             self.__raw.flush()
         return len(text)
 
-    def writelines(self: inout[Self], lines: list[str]) -> None:
+    def writelines(self: inout[Self], lines: Iterable[str]) -> None:
+        if self.closed:
+            raise ValueError(f"{CLOSED}.")
         for line in lines:
             self.write(line)
 
@@ -754,7 +759,7 @@ def letters_in(text: str, start: int, end: int) -> int:
     return count
 
 
-def line_end(text: str, start: int, newline: str) -> int:
+def newline_end(text: str, start: int, newline: str) -> int:
     size = raw_text_bytes(text)
     wanted = "\n" if newline == "" else newline
     found = bytes_first(text, wanted, start, size)

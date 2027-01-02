@@ -1,0 +1,29 @@
+row 0
+row 1
+x
+y
+
+row 0
+x
+y
+row 0
+row 1
+x
+y
+False True False
+True
+22
+['row 0', 'row', ' 1\nrow 2\nx\ny\n']
+22
+5
+hello
+['ROW 0\n', 'ROW 1\n', 'ROW 2\n', 'X\n', 'Y\n']
+['row 0', 'row 1', 'row 2', 'x', 'y']
+0 row 0
+1 row 1
+2 row 2
+3 x
+4 y
+out
+22 ['row 0\n']
+22

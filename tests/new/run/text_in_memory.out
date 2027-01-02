@@ -1,0 +1,14 @@
+'a=1\n가나=2\na\n가나\n' 14
+three
+'a=1' '\n' ['가나=2\n', 'a\n', '가나\n']
+'aé!\n가나'
+None 'a\nb\nc\n' ['a\n', 'b\n', 'c\n']
+'' 'a\r\nb\rc\n' ['a\r\n', 'b\r', 'c\n']
+'\n' 'a\r\nb\rc\n' ['a\r\n', 'b\rc\n']
+'\r\n' 'a\r\r\nb\rc\r\n' ['a\r\r\n', 'b\rc\r\n']
+5 b'ab\ncd' b'' 3 b'cd'
+b'ab\ncd\x00\x00!'
+{'a': [1]}
+UnsupportedOperation fileno
+I/O operation on closed file
+I/O operation on closed file True

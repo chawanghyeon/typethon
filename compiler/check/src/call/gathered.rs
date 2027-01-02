@@ -30,7 +30,8 @@ impl FnCx<'_, '_> {
 
     fn bind_left_out(&self, decl: &ast::Function, binding: &mut Binding, values: &[(Name, Type)]) {
         let exprs = &self.world.units[binding.unit].module.exprs;
-        let is_given = |param: &ast::Param| values.iter().any(|(name, _)| *name == param.name);
+        let is_given =
+            |param: &ast::Param| values.iter().any(|(name, of)| *name == param.name && *of != Type::None);
         let given = decl.params.iter().filter(|param| is_given(param)).filter_map(|param| param.annotation);
         let read: Vec<AstId> = given.chain(decl.result).collect();
         for (name, found) in binding.vars.iter().zip(&mut binding.found) {

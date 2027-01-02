@@ -1,0 +1,8 @@
+ValueError: not readable
+UnsupportedOperation: not writable, True
+can't do nonzero cur-relative seeks
+truncate
+ValueError
+fileno
+text
+refused closed to readers

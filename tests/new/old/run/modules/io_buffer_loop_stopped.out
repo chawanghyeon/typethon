@@ -1,0 +1,5 @@
+['one', 'two'] 9 'body a\n' 'body b\n'
+[] 23
+b'k: 1\n'
+10 b'end\n' b'rest'
+[b'k: 2\n', b'end\n', b'rest'] b''

@@ -812,7 +812,9 @@ run/modules/copy_keeps_times.py
 run/modules/copyfileobj_length.py
 run/modules/environ_as_a_value.py
 run/modules/environ_name_with_equals.py
+run/modules/file_objects.py
 run/modules/file_opened_after_loop.py
+run/modules/files_closed_entered.py
 run/modules/files_used_once.py
 run/modules/fnmatch_many_stars.py
 run/modules/glob_fnmatch.py
@@ -821,6 +823,7 @@ run/modules/global_unpacked.py
 run/modules/groupby_key_as_read.py
 run/modules/import_named_like_another.py
 run/modules/imported_members.py
+run/modules/io_buffer_loop_stopped.py
 run/modules/itertools_checked_at_the_call.py
 run/modules/json_byte_order_mark.py
 run/modules/json_decoder.py
@@ -905,6 +908,7 @@ run/modules/tempfile_shutil.py
 run/modules/tempfile_turns.py
 run/modules/time_clocks.py
 run/modules/typing_names.py
+run/modules/unsupported_operation.py
 run/modules/value_before_same_named_method.py
 run/modules/values_like_library_ones.py
 run/numbers/bit_ops.py
@@ -1158,6 +1162,7 @@ run/programs/habits_dijkstra.py
 run/programs/habits_inventory.py
 run/programs/habits_life.py
 run/programs/stack_vm.py
+run/programs/stream_value_read.py
 run/programs/token_tree.py
 run/strings/bytearray_of_literal.py
 run/strings/bytearray_value_before_index.py
@@ -1201,6 +1206,7 @@ run/strings/percent_character.py
 run/strings/percent_keys_and_no_fields.py
 run/strings/percent_mapping.py
 run/strings/percent_values_before_text.py
+run/strings/print_flush.py
 run/strings/replace_edges.py
 run/strings/replace_first.py
 run/strings/run_time_format.py

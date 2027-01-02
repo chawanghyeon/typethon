@@ -1,0 +1,19 @@
+
+plain 1 2.5
+off
+sep-end|
+1, 2, 3
+to stdout
+hello
+hello!
+again
+again!
+[2] started
+level 2
+[1] stopped
+level 1
+zero
+other
+'kept 3\n'
+'first\n'
+'first\nsecond\n'
