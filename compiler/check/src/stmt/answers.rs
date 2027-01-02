@@ -80,7 +80,16 @@ impl FnCx<'_, '_> {
         Some(if found.iter().all(|kind| *kind == first) { first } else { Type::Unknown })
     }
 
-    fn settles_yields(&mut self, ends: bool) {
+    fn iterator_given(&mut self, gives: Option<Type>, result: Type, has_failed: bool) -> Type {
+        let gives = gives.filter(|gives| !has_failed || !gives.is_unknown());
+        if has_failed && gives.is_none() {
+            return Type::Unknown;
+        }
+        let gives = self.told_gives(gives.unwrap_or(Type::None));
+        self.world.iterator(gives, result).unwrap_or(Type::Unknown)
+    }
+
+    fn settles_yields(&mut self, ends: bool, has_failed: bool) {
         let is_open = self.world.func(self.id).result.is_none();
         if let Some(yields) = self.yields.as_mut().filter(|yields| is_open && yields.result.is_unknown()) {
             yields.result = Type::None;
@@ -90,18 +99,19 @@ impl FnCx<'_, '_> {
             yields.result = Type::union([yields.result.clone(), Type::None]);
         }
         if let Some(yields) = &self.yields {
-            let gives = self.told_gives(yields.gives.clone().unwrap_or(Type::None));
-            let made = self.world.iterator(gives, yields.result.clone()).unwrap_or(Type::Unknown);
+            let (gives, result) = (yields.gives.clone(), yields.result.clone());
+            let made = self.iterator_given(gives, result, has_failed);
             self.world.func_mut(self.id).result.get_or_insert(made);
         }
     }
 
     pub(crate) fn settled(&mut self, before: usize) -> Type {
-        let ends = self.reached && self.world.errors.len() == before;
+        let has_failed = self.world.errors.len() != before;
+        let ends = self.reached && !has_failed;
         if self.made.is_some() {
             return self.world.func(self.id).result.clone().unwrap_or(Type::Unknown);
         }
-        self.settles_yields(ends);
+        self.settles_yields(ends, has_failed);
         let answers = self.yields.as_ref().map(|yields| yields.result.clone());
         let is_done = self.yields.as_ref().is_some_and(|yields| yields.delegates);
         let stubbed = self.stub_result();

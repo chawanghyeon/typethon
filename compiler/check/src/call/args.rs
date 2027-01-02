@@ -330,8 +330,7 @@ impl FnCx<'_, '_> {
         if is_untold || param.kind.is_unknown() {
             return Err(Failed);
         }
-        let told = self.told_of(value);
-        if let Some(failed) = self.not_a_part(&told, &param.kind, self.exprs[at.1].span) {
+        if let Some(failed) = self.unfit(value, &param.kind, self.exprs[at.1].span) {
             return Err(failed);
         }
         let text = format!("argument {} of `{name}` must be {}, got {got}", at.0 + 1, param.kind);

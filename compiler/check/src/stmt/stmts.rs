@@ -367,7 +367,7 @@ impl<'a> FnCx<'_, 'a> {
             return Ok(StmtKind::Return(Some(fitted)));
         }
         if let (Some(id), Some(made)) = (value, made)
-            && let Some(failed) = self.not_a_part(&self.told_of(made), &wanted, self.exprs[id].span)
+            && let Some(failed) = self.unfit(made, &wanted, self.exprs[id].span)
         {
             return Err(failed);
         }

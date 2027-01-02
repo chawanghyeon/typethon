@@ -27,9 +27,9 @@ def count_users(text: str) -> dict[str, int]:
 def sent_by_page(text: str) -> dict[str, int]:
     sent: dict[str, int] = {}
     for m in REQUEST.finditer(text):
-        if m.group(4) == "200":
-            page = m.group(1) + " " + m.group(2)
-            sent[page] = sent.get(page, 0) + int(m.group(5))
+        if m[4] == "200":
+            page = m[1] + " " + m[2]
+            sent[page] = sent.get(page, 0) + int(m[5])
     return sent
 
 

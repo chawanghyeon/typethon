@@ -1,0 +1,8 @@
+242 17428365
+55 1
+223 224
+{'year': '2026', 'month': '05', 'rest': None} {'year': '2026', 'month': '05', 'rest': ''} 05/2026 05
+ 5 (5, 7)
+(?P<year>\d{4})-(?P<month>\d\d)(?P<rest>x)? 2026-05 0 7 month 2 <re.Match object; span=(0, 7), match='2026-05'>
+a\.b\*c\ \[d\]\-é\
+ b'a\\.b\xff'

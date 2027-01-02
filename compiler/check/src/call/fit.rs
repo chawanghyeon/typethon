@@ -95,10 +95,15 @@ impl FnCx<'_, '_> {
         if !fits && (self.world.is_any(got) || self.is_package(got)) {
             return self.read_from_outside(made, got, wanted);
         }
-        if let Some(made) = self.loosened(made, wanted) {
+        if let Some(made) = self.read_or_loosened(made, wanted, fits) {
             return Some(made);
         }
         if fits { self.turned_into(made, wanted) } else { self.turned_whole(made, wanted) }
+    }
+
+    fn read_or_loosened(&mut self, made: ExprId, wanted: &Type, fits: bool) -> Option<ExprId> {
+        let read = if fits { None } else { self.read_at_once(made, wanted) };
+        read.or_else(|| self.loosened(made, wanted))
     }
 
     fn turned_whole(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
@@ -205,7 +210,7 @@ impl FnCx<'_, '_> {
                 continue;
             }
             let (got, span) = (self.of(*made), self.tree[*made].span);
-            if let Some(failed) = self.not_a_part(&self.told_of(*made), arg, span) {
+            if let Some(failed) = self.unfit(*made, arg, span) {
                 return Err(failed);
             }
             let what = match (name, at) {

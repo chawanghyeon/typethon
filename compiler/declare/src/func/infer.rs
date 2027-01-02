@@ -1,5 +1,5 @@
 use types::syntax::diagnostics::large;
-use types::syntax::{Binary, ExprId as AstId, ExprKind as Ast, Name};
+use types::syntax::{Binary, ExprId as AstId, ExprKind as Ast, Name, TypeVar};
 use types::{FuncType, Type};
 
 use crate::kind::kinds::stands_as;
@@ -37,6 +37,16 @@ impl Binding<'_> {
         }
     }
 
+    pub fn keep_one_of(&mut self, world: &World, vars: &[TypeVar]) {
+        let exprs = &world.units[self.unit].module.exprs;
+        for (name, found) in self.vars.iter().zip(&mut self.found) {
+            let bound = vars.iter().find(|var| var.name == *name).and_then(|var| var.bound);
+            if bound.is_some_and(|id| matches!(exprs[id].kind, Ast::Tuple(_))) {
+                found.take_if(|found| matches!(found, Type::Union(_)));
+            }
+        }
+    }
+
     pub fn leave(&mut self, world: &World, annotation: AstId, got: &Type) {
         let mut held = Binding { unit: self.unit, vars: self.vars, found: vec![None; self.vars.len()] };
         held.bind(world, annotation, got);
@@ -70,9 +80,7 @@ impl Binding<'_> {
                 self.set(world, name, got);
             }
             Ast::Binary(Binary::BitOr, left, right) => {
-                let rest = got.without(|one| *one == Type::None);
-                self.bind(world, *left, &rest);
-                self.bind(world, *right, &rest);
+                self.bind_sides(world, (*left, *right), got);
             }
             Ast::Subscript(of, inside) => {
                 let Ast::Name(name) = &exprs[*of].kind else {
@@ -89,6 +97,35 @@ impl Binding<'_> {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn bind_sides(&mut self, world: &World, (left, right): (AstId, AstId), got: &Type) {
+        let rest = got.without(|one| *one == Type::None);
+        for (side, other) in [(left, right), (right, left)] {
+            let left_over = rest
+                .without(|one| self.is_named_by(world, other, one) && !self.is_named_by(world, side, one));
+            if !left_over.members().is_empty() {
+                self.bind(world, side, &left_over);
+            }
+        }
+    }
+
+    fn is_named_by(&self, world: &World, pattern: AstId, one: &Type) -> bool {
+        let exprs = &world.units[self.unit].module.exprs;
+        match &exprs[pattern].kind {
+            Ast::Binary(Binary::BitOr, left, right) => {
+                self.is_named_by(world, *left, one) || self.is_named_by(world, *right, one)
+            }
+            Ast::Subscript(of, _) if let Ast::Name(name) = &exprs[*of].kind => {
+                let is_function = world.special(self.unit, name).as_deref() == Some("Callable");
+                if is_function {
+                    world.func_type(one).is_some()
+                } else {
+                    !self.args_of(world, name, one, 0).is_empty()
+                }
+            }
+            _ => false,
         }
     }
 

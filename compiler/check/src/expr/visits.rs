@@ -151,12 +151,13 @@ impl FnCx<'_, '_> {
         Ok(out)
     }
 
-    pub(super) fn read_at_once(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
+    pub(crate) fn read_at_once(&mut self, made: ExprId, wanted: &Type) -> Option<ExprId> {
         let ExprKind::Call(func, args) = &self.tree[made].kind else {
             return None;
         };
         let (func, args, span) = (*func, args.clone(), self.tree[made].span);
-        let typed = self.world.typed_twin(func, wanted)?;
+        let holder = args.first().and_then(|one| self.of(*one).class());
+        let typed = self.world.typed_twin(func, holder, wanted)?;
         let result = self.result_of(typed, span).ok()?;
         Some(self.add(ExprKind::Call(typed, args), result, span))
     }

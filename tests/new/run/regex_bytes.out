@@ -1,0 +1,5 @@
+b'a' b'1' (0, 3) <re.Match object; span=(0, 3), match=b'a=1'>
+b'b' b'22' (6, 12) <re.Match object; span=(6, 12), match=b'b = 22'>
+b'<1:a> <2:b>' b'A=X' [b'a', b'b', b'c']
+re.compile('a', re.IGNORECASE|re.MULTILINE) re.compile(b'a', re.VERBOSE) re.IGNORECASE|re.MULTILINE re.VERBOSE re.NOFLAG 0 32
+[b'a', b'\xc9', b's', b''] [b'K', b'\xe9'] b'a\\.b\xff'

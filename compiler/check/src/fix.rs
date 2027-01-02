@@ -4,6 +4,7 @@ pub(crate) mod answered;
 pub(crate) mod evidence;
 pub(crate) mod float_fields;
 pub(crate) mod open_fields;
+pub(crate) mod other_form;
 pub(crate) mod refusals;
 pub(crate) mod unknown;
 pub(crate) mod wrong_kinds;

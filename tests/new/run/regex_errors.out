@@ -1,0 +1,11 @@
+( | missing ), unterminated subpattern at position 0 | missing ), unterminated subpattern 0 1 1
+a** | multiple repeat at position 2 | multiple repeat 2 1 3
+[z-a] | bad character range z-a at position 1 | bad character range z-a 1 1 2
+(?P<n>a)(?P<n>b) | redefinition of group name 'n' as group 2; was group 1 at position 12 | redefinition of group name 'n' as group 2; was group 1 12 1 13
+\1 | invalid group reference 1 at position 1 | invalid group reference 1 1 1 2
+(?<=a+)b | look-behind requires fixed-width pattern | look-behind requires fixed-width pattern None None None
+x{3,1} | min repeat greater than max repeat at position 2 | min repeat greater than max repeat 2 1 3
+(?P=q) | unknown group name 'q' at position 4 | unknown group name 'q' 4 1 5
+*a | nothing to repeat at position 0 | nothing to repeat 0 1 1
+[ | unterminated character set at position 0 | unterminated character set 0 1 1
+(?z) | unknown extension ?z at position 1 | unknown extension ?z 1 1 2

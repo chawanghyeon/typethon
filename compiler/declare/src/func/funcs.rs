@@ -175,6 +175,18 @@ pub fn has(exprs: &ast::Exprs, decorators: &[ast::ExprId], name: &str) -> bool {
     })
 }
 
+pub fn told_by(exprs: &ast::Exprs, decorators: &[ast::ExprId], name: &str) -> Option<Name> {
+    decorators.iter().find_map(|id| match &exprs[*id].kind {
+        ExprKind::Call(call) if exprs[call.callee].name().is_some_and(|known| **known == *name) => {
+            match &exprs[*call.args.first()?].kind {
+                ExprKind::Literal(ast::Literal::Str(told)) => Some(told.clone()),
+                _ => None,
+            }
+        }
+        _ => None,
+    })
+}
+
 impl<'a> World<'a> {
     pub fn declare_functions(&mut self) -> usize {
         for at in 0..self.units[PROGRAM].found.functions.len() {

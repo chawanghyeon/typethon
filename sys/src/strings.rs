@@ -15,7 +15,7 @@ pub(crate) fn signed(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
-fn byte_of(whole: Text, letter: usize) -> usize {
+pub(crate) fn byte_of(whole: Text, letter: usize) -> usize {
     if whole.is_ascii() {
         return letter.min(whole.long);
     }

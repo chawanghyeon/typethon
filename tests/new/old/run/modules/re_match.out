@@ -1,0 +1,26 @@
+2024-05-17 ('2024', '05', '17') (0, 10) 3
+no match
+2024-05-17 ('2024', '05', '17') (3, 13) 3
+2024-05-17 ('2024', '05', '17') (0, 10) 3
+no match
+hello world ('hello', 'world') (0, 11) 2
+120em ('120',) (7, 12) 1
+abc ('a', 'b') (0, 3) 2
+bc (None, 'b') (0, 2) 2
+ac ('a', None) (0, 2) 1
+c (None, None) (0, 1) None
+xyxz ('x', 'y') (0, 4) 1
+yyz (None, 'y') (0, 3) 2
+color red 8 11 (2, 7)
+{'key': 'color', 'value': 'red'} value
+{'key': 'size', 'value': ''} True 
+None b bc ('none', 'b') -1 -1 (-1, -1)
+naïve 0 5 5
+café 6 10 4
+日本語 11 14 3
+über 15 19 4
+['naïve', 'café', '日本語', 'über']
+9 10
+True True
+True True
+True True

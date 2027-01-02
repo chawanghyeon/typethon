@@ -1,7 +1,5 @@
+use types::Type;
 use types::syntax::diagnostics::large;
-use types::{FuncId, Type};
-
-use resolve::Bound;
 
 use crate::name::names::classes;
 use crate::world::World;
@@ -78,20 +76,6 @@ impl World<'_> {
             Some(item) => self.beyond_json(item),
             None => of.clone(),
         }
-    }
-
-    pub fn typed_twin(&mut self, func: FuncId, wanted: &Type) -> Option<FuncId> {
-        let known = self.func(func);
-        if known.scope.in_program() || known.home.is_some() {
-            return None;
-        }
-        let (unit, name) = (known.scope.unit, format!("{}__typed", known.name));
-        let args = known.scope.vars.iter().map(|(_, kind)| kind.clone());
-        let args = std::iter::once(wanted.clone()).chain(args).collect();
-        let Some(Bound::Function(at)) = self.units[unit].found.bound(&name).cloned() else {
-            return None;
-        };
-        self.instance(unit, at, args).ok()
     }
 
     pub fn one_of(&mut self, all: [Type; 2]) -> Type {

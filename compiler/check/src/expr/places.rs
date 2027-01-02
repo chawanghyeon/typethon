@@ -403,6 +403,9 @@ impl FnCx<'_, '_> {
     }
 
     fn not_none(&self, held: ExprId, of: &Type) -> Fix {
+        if let Some(fix) = self.raising_form(held) {
+            return fix;
+        }
         let at = self.tree[held].span;
         let shown = self.world.input.sources.text(at);
         let help = || Fix::help(format!("test it first: `if {shown} is not None:`"));

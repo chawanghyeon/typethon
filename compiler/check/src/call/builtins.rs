@@ -239,7 +239,8 @@ impl FnCx<'_, '_> {
             return Ok(done);
         }
         let text = format!("`{name}` does not take {}", self.tree[value].of);
-        self.fail(Code::InvalidArgumentType, span, text)
+        let fix = self.raising_form(value);
+        self.fail_near(Code::InvalidArgumentType, span, text, fix)
     }
 
     fn made_int(&mut self, value: ExprId, span: Span) -> Checked<ExprId> {

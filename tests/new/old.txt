@@ -21,6 +21,7 @@ run/classes/classmethod_parameter_bound_again.py
 run/classes/classmethod_subclasses.py
 run/classes/collection_base_headers.py
 run/classes/collection_base_overrides.py
+run/classes/computed_class_values.py
 run/classes/computed_field_defaults.py
 run/classes/constant_for_abstract_property.py
 run/classes/constructor_nested_functions.py
@@ -868,6 +869,7 @@ run/modules/glob_fnmatch.py
 run/modules/glob_stars_below_no_folder.py
 run/modules/global_unpacked.py
 run/modules/groupby_key_as_read.py
+run/modules/import_name_given_again.py
 run/modules/import_named_like_another.py
 run/modules/imported_members.py
 run/modules/io_buffer_loop_stopped.py
@@ -940,6 +942,13 @@ run/modules/random_reads_once.py
 run/modules/random_seeded.py
 run/modules/random_triangular_mode.py
 run/modules/random_widest_range.py
+run/modules/re_import_forms.py
+run/modules/re_match.py
+run/modules/re_match_repr_cut.py
+run/modules/re_only_compiled.py
+run/modules/re_only_compiled_at_run_time.py
+run/modules/re_repeats.py
+run/modules/re_sub.py
 run/modules/redirect_read_anywhere.py
 run/modules/redirect_read_inside.py
 run/modules/redirect_stdout_waiting.py
@@ -1011,6 +1020,7 @@ run/optionals/assert_narrows.py
 run/optionals/bool_identity.py
 run/optionals/borrowed_choice.py
 run/optionals/branch_reads_below_a_tested_name.py
+run/optionals/branches_joined.py
 run/optionals/branches_that_hold_none.py
 run/optionals/default_assigned.py
 run/optionals/displays_before_or.py
@@ -1051,6 +1061,7 @@ run/optionals/next_default_that_may_be_none.py
 run/optionals/none_after_the_first_item.py
 run/optionals/none_filled_by_a_call.py
 run/optionals/none_filled_by_inner_function.py
+run/optionals/none_first.py
 run/optionals/none_first_in_display.py
 run/optionals/none_in_tuple_branch.py
 run/optionals/none_test_repeated.py
@@ -1059,6 +1070,7 @@ run/optionals/none_together.py
 run/optionals/number_that_may_be_none_compared.py
 run/optionals/optional_bool_truth.py
 run/optionals/optional_empty_literal.py
+run/optionals/optional_equality.py
 run/optionals/optional_into_union.py
 run/optionals/optional_membership.py
 run/optionals/optional_read_borrows.py

@@ -84,6 +84,7 @@ impl FnCx<'_, '_> {
         let mut hoped = Binding { unit, found: vec![None; vars.len()], vars };
         if let (Some(result), Some(wanted)) = (decl.result, &wanted) {
             hoped.bind(self.world, result, wanted);
+            hoped.keep_one_of(self.world, &decl.vars);
         }
         let mut made = Vec::new();
         let (mut waiting, mut values) = (Vec::new(), Vec::new());

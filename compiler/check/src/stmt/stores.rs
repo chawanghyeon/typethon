@@ -392,7 +392,7 @@ impl<'a> FnCx<'_, 'a> {
             _ => None,
         };
         let span = given.at.unwrap_or(self.exprs[given.written].span);
-        if let Some(failed) = self.not_a_part(&self.told_of(given.made), wanted, span) {
+        if let Some(failed) = self.unfit(given.made, wanted, span) {
             return Err(failed);
         }
         let text = format!("cannot assign {got} to `{name}` of type {wanted}");
@@ -450,7 +450,7 @@ impl<'a> FnCx<'_, 'a> {
             return Ok(vec![self.kept_in(local, made)?]);
         }
         let got = self.of(made);
-        if let Some(failed) = self.not_a_part(&self.told_of(made), &kind, self.exprs[written].span) {
+        if let Some(failed) = self.unfit(made, &kind, self.exprs[written].span) {
             return Err(failed);
         }
         let text = format!("cannot assign {got} to `{name}` of type {kind}");

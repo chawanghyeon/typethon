@@ -182,7 +182,15 @@ impl FnCx<'_, '_> {
         }
     }
 
-    fn fail_none_test<T>(&mut self, id: ast::ExprId, text: String, answer: bool) -> Checked<T> {
+    fn fail_none_test<T>(
+        &mut self,
+        (id, made): (ast::ExprId, ExprId),
+        text: String,
+        answer: bool,
+    ) -> Checked<T> {
+        if let Some(fix) = self.asking_form(made) {
+            return self.fail_with(Code::OptionalValue, self.exprs[id].span, text, fix);
+        }
         let asked = self.asked_in(id);
         let fix = self.without_test(asked, answer, true);
         self.fail_with(Code::OptionalValue, self.exprs[asked].span, text, fix)
@@ -213,10 +221,10 @@ impl FnCx<'_, '_> {
                 return Ok((test, Sides::default()));
             }
             let text = format!("this value is {of} and never None");
-            return self.fail_none_test(id, text, !is);
+            return self.fail_none_test((id, made), text, !is);
         }
         if of == Type::None && !self.held_none(made) && !self.is_put(made) {
-            return self.fail_none_test(id, "this value is always None".to_owned(), is);
+            return self.fail_none_test((id, made), "this value is always None".to_owned(), is);
         }
         let test = self.is_member(made, vec![Type::None], span);
         let known = match self.tested_spot(made) {

@@ -1,7 +1,8 @@
+use types::syntax::Name;
 use types::syntax::diagnostics::large;
-use types::syntax::{ExprKind, Literal, Name};
 use types::{ClassId, Field, Type};
 
+use crate::func::funcs::told_by;
 use crate::name::names::{classes, methods};
 use crate::world::World;
 
@@ -33,15 +34,7 @@ impl World<'_> {
     pub fn python_name(&self, decl: usize) -> Name {
         let class = &self.class_decls[decl];
         let exprs = &self.units[class.unit].module.exprs;
-        let told = class.decl.decorators.iter().find_map(|id| match &exprs[*id].kind {
-            ExprKind::Call(call) if exprs[call.callee].name().is_some_and(|name| &**name == "named") => {
-                match &exprs[*call.args.first()?].kind {
-                    ExprKind::Literal(Literal::Str(name)) => Some(name.clone()),
-                    _ => None,
-                }
-            }
-            _ => None,
-        });
+        let told = told_by(exprs, &class.decl.decorators, "named");
         told.filter(|_| !class.in_program()).unwrap_or_else(|| class.decl.own_name())
     }
 

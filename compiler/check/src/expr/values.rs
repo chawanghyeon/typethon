@@ -157,7 +157,7 @@ impl<'a> FnCx<'_, 'a> {
         self.world.values[at].kind = Some(kind.clone());
         let span: Span = self.exprs[id].span;
         let Some(made) = self.fitted(made, &kind) else {
-            if let Some(failed) = self.not_a_part(&self.told_of(made), &kind, span) {
+            if let Some(failed) = self.unfit(made, &kind, span) {
                 return Err(failed);
             }
             let text = told_mismatch(&name, &kind, &got);

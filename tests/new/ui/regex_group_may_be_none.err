@@ -1,0 +1,56 @@
+error[optional-value]: this must be str, and it may be None
+ --> regex_group_may_be_none.py:5:12
+  |
+5 |     return m.group(1)
+  |            ^^^^^^^^^^
+  = help: write `m[1]`, which stops the program where this is None (unsafe fix)
+
+error[invalid-argument-type]: `int` does not take str | None
+  --> regex_group_may_be_none.py:11:15
+   |
+11 |         print(int(m.group(1)), m.group(2).upper(), len(m.group(1)))
+   |               ^^^^^^^^^^^^^^^
+   = help: write `m[1]`, which stops the program where this is None (unsafe fix)
+
+error[optional-value]: `m.group(2)` may be None, so typethon cannot call `.upper()`
+  --> regex_group_may_be_none.py:11:32
+   |
+11 |         print(int(m.group(1)), m.group(2).upper(), len(m.group(1)))
+   |                                ^^^^^^^^^^^^^^^^^^
+   = help: write `m[2]`, which stops the program where this is None (unsafe fix)
+
+error[optional-value]: `m.group(1)` may be None, so typethon cannot take its length
+  --> regex_group_may_be_none.py:11:52
+   |
+11 |         print(int(m.group(1)), m.group(2).upper(), len(m.group(1)))
+   |                                                    ^^^^^^^^^^^^^^^
+   = help: write `m[1]`, which stops the program where this is None (unsafe fix)
+
+error[optional-value]: this must be str, and it may be None
+  --> regex_group_may_be_none.py:12:21
+   |
+12 |         name: str = m.group(2)
+   |                     ^^^^^^^^^^
+   = help: write `m[2]`, which stops the program where this is None (unsafe fix)
+
+error[optional-value]: this value is str and never None
+  --> regex_group_may_be_none.py:13:12
+   |
+13 |         if m[1] is not None and m[3] is None:
+   |            ^^^^
+   = help: write `m.group(1)`, which gives None where this stops the program (safe fix)
+
+error[optional-value]: this value is str and never None
+  --> regex_group_may_be_none.py:13:33
+   |
+13 |         if m[1] is not None and m[3] is None:
+   |                                 ^^^^
+   = help: write `m.group(3)`, which gives None where this stops the program (safe fix)
+
+error[invalid-argument-type]: argument 2 of `findall` must be str, got bytes
+  --> regex_group_may_be_none.py:15:28
+   |
+15 |     print(re.findall(r"a", b"a"))
+   |                            ^^^^
+
+8 errors
