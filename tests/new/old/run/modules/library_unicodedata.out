@@ -1,0 +1,163 @@
+'A' Lu L Na
+0 0
+'a' Ll L Na
+0 0
+'1' Nd EN Na
+0 0
+' ' Zs WS Na
+0 0
+'\n' Cc B N
+0 0
+'\xe9' Ll L A
+0 0
+'\u0301' Mn NSM A
+230 0
+'\u05d0' Lo R N
+0 0
+'\u0661' Nd AN N
+0 0
+'\uff21' Lu L F
+0 0
+'\uac00' Lo L W
+0 0
+'\u4e00' Lo L W
+0 0
+'\u20ac' Sc ET A
+0 0
+'(' Ps ON Na
+0 1
+'\U0001f600' So 'ON' 0
+'\u0378' Cn '' 0
+'\ue000' Co 'L' 0
+'\u0345' Mn 'NSM' 240
+'\u3099' Mn 'NSM' 8
+'\u200d' Cf 'BN' 0
+'7' 7 7 7.0
+7 7 7.0
+'\u0667' 7 7 7.0
+7 7 7.0
+'\xb2' -1 2 2.0
+None 2 2.0
+'\xbd' -1 -1 0.5
+None None 0.5
+'\u2167' -1 -1 8.0
+None None 8.0
+'\u4e09' -1 -1 3.0
+None None 3.0
+'\u2150' -1 -1 0.14285714285714285
+None None 0.14285714285714285
+'x' -1 -1 -1.0
+None None None
+9 1 0.3333333333333333
+not a decimal
+not a digit
+not a numeric character
+'A' LATIN CAPITAL LETTER A True
+'\xdf' LATIN SMALL LETTER SHARP S True
+'\uac01' HANGUL SYLLABLE GAG True
+'\ub611' HANGUL SYLLABLE DDOG True
+'\uc544' HANGUL SYLLABLE A True
+'\ud7a3' HANGUL SYLLABLE HIH True
+'\u4e00' CJK UNIFIED IDEOGRAPH-4E00 True
+'\uf900' CJK COMPATIBILITY IDEOGRAPH-F900 True
+'\U0001f600' GRINNING FACE True
+'\u200d' ZERO WIDTH JOINER True
+'\u03a9' GREEK CAPITAL LETTER OMEGA True
+none None LATIN SMALL LETTER B
+no such name
+'a'
+'\u03a9'
+'\ud7a3'
+'\u9fa5'
+'"undefined character name \'\'"'
+'"undefined character name \'NO SUCH\'"'
+'"undefined character name \'HANGUL SYLLABLE\'"'
+'"undefined character name \'HANGUL SYLLABLE GAX\'"'
+'"undefined character name \'CJK UNIFIED IDEOGRAPH-0041\'"'
+'"undefined character name \'\xe9\'"'
+'\n' 'r\u0303'
+NFC '' '' True 0
+NFD '' '' True 0
+NFKC '' '' True 0
+NFKD '' '' True 0
+NFC 'plain' 'plain' True 5
+NFD 'plain' 'plain' True 5
+NFKC 'plain' 'plain' True 5
+NFKD 'plain' 'plain' True 5
+NFC '\xe9' '\xe9' True 1
+NFD '\xe9' 'e\u0301' False 2
+NFKC '\xe9' '\xe9' True 1
+NFKD '\xe9' 'e\u0301' False 2
+NFC 'e\u0301' '\xe9' False 1
+NFD 'e\u0301' 'e\u0301' True 2
+NFKC 'e\u0301' '\xe9' False 1
+NFKD 'e\u0301' 'e\u0301' True 2
+NFC '\u1e9b\u0323' '\u1e9b\u0323' True 2
+NFD '\u1e9b\u0323' '\u017f\u0323\u0307' False 3
+NFKC '\u1e9b\u0323' '\u1e69' False 1
+NFKD '\u1e9b\u0323' 's\u0323\u0307' False 3
+NFC '\u212b' '\xc5' False 1
+NFD '\u212b' 'A\u030a' False 2
+NFKC '\u212b' '\xc5' False 1
+NFKD '\u212b' 'A\u030a' False 2
+NFC '\ufb01' '\ufb01' True 1
+NFD '\ufb01' '\ufb01' True 1
+NFKC '\ufb01' 'fi' False 2
+NFKD '\ufb01' 'fi' False 2
+NFC '\uac01' '\uac01' True 1
+NFD '\uac01' '\u1100\u1161\u11a8' False 3
+NFKC '\uac01' '\uac01' True 1
+NFKD '\uac01' '\u1100\u1161\u11a8' False 3
+NFC '\u0344' '\u0308\u0301' False 2
+NFD '\u0344' '\u0308\u0301' False 2
+NFKC '\u0344' '\u0308\u0301' False 2
+NFKD '\u0344' '\u0308\u0301' False 2
+NFC '\u1100\u1161\u11a8' '\uac01' False 1
+NFD '\u1100\u1161\u11a8' '\u1100\u1161\u11a8' True 3
+NFKC '\u1100\u1161\u11a8' '\uac01' False 1
+NFKD '\u1100\u1161\u11a8' '\u1100\u1161\u11a8' True 3
+NFC 'a\u0301\u0323' '\u1ea1\u0301' False 2
+NFD 'a\u0301\u0323' 'a\u0323\u0301' False 3
+NFKC 'a\u0301\u0323' '\u1ea1\u0301' False 2
+NFKD 'a\u0301\u0323' 'a\u0323\u0301' False 3
+NFC 'q\u0307\u0323' 'q\u0323\u0307' False 3
+NFD 'q\u0307\u0323' 'q\u0323\u0307' False 3
+NFKC 'q\u0307\u0323' 'q\u0323\u0307' False 3
+NFKD 'q\u0307\u0323' 'q\u0323\u0307' False 3
+NFC '\uac00\u11a7' '\uac00\u11a7' True 2
+NFD '\uac00\u11a7' '\u1100\u1161\u11a7' False 3
+NFKC '\uac00\u11a7' '\uac00\u11a7' True 2
+NFKD '\uac00\u11a7' '\u1100\u1161\u11a7' False 3
+NFC '\uf900' '\u8c48' False 1
+NFD '\uf900' '\u8c48' False 1
+NFKC '\uf900' '\u8c48' False 1
+NFKD '\uf900' '\u8c48' False 1
+NFC '\xbd' '\xbd' True 1
+NFD '\xbd' '\xbd' True 1
+NFKC '\xbd' '1\u20442' False 3
+NFKD '\xbd' '1\u20442' False 3
+NFC '\ufdfa' '\ufdfa' True 1
+NFD '\ufdfa' '\ufdfa' True 1
+NFKC '\ufdfa' '\u0635\u0644\u0649 \u0627\u0644\u0644\u0647 \u0639\u0644\u064a\u0647 \u0648\u0633\u0644\u0645' False 18
+NFKD '\ufdfa' '\u0635\u0644\u0649 \u0627\u0644\u0644\u0647 \u0639\u0644\u064a\u0647 \u0648\u0633\u0644\u0645' False 18
+NFC '\U0001d15e' '\U0001d157\U0001d165' False 2
+NFD '\U0001d15e' '\U0001d157\U0001d165' False 2
+NFKC '\U0001d15e' '\U0001d157\U0001d165' False 2
+NFKD '\U0001d15e' '\U0001d157\U0001d165' False 2
+NFC '\u0958' '\u0915\u093c' False 2
+NFD '\u0958' '\u0915\u093c' False 2
+NFKC '\u0958' '\u0915\u093c' False 2
+NFKD '\u0958' '\u0915\u093c' False 2
+NFC '\u1100\u0301\u1161' '\u1100\u0301\u1161' True 3
+NFD '\u1100\u0301\u1161' '\u1100\u0301\u1161' True 3
+NFKC '\u1100\u0301\u1161' '\u1100\u0301\u1161' True 3
+NFKD '\u1100\u0301\u1161' '\u1100\u0301\u1161' True 3
+True
+600 한글한글한글
+invalid normalization form
+invalid normalization form
+category takes one character
+name takes one character
+category takes one character
+name takes one character
+3

@@ -943,6 +943,12 @@ class Connection:
             raise
 
 
+def busy_millis(seconds: float) -> int:
+    if seconds != seconds:
+        return 0
+    return int(min(max(seconds * 1000.0, 0.0), 2147483647.0))
+
+
 def connect(
     database: AnyPath,
     timeout: float = 5.0,
@@ -956,7 +962,7 @@ def connect(
     if "\0" in path:
         raise ValueError("embedded null byte")
     begin = begins(isolation_level)
-    base = sqlite_open(path, 70 if uri else 6, int(timeout * 1000.0))
+    base = sqlite_open(path, 70 if uri else 6, busy_millis(timeout))
     if base == 0:
         raise NotSupportedError("the library of SQLite is not installed on this computer")
     link = cell(Link(base, begin))

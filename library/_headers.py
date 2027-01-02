@@ -1,4 +1,4 @@
-__all__ = ["charset_in", "options_in", "unquoted"]
+__all__ = ["charset_in", "charset_text", "octets", "options_in", "percent_decoded", "unquoted"]
 
 
 def options_in(text: str) -> list[str]:
@@ -26,6 +26,20 @@ def octets(text: str) -> bytes:
         except ValueError:
             found.append(b"%" + piece.encode())
     return b"".join(found)
+
+
+def charset_text(data: bytes, charset: str) -> str:
+    try:
+        return data.decode(charset, "replace")
+    except LookupError:
+        return data.decode("latin-1")
+
+
+def percent_decoded(text: str) -> str:
+    parts = text.split("'", 2)
+    if len(parts) < 3:
+        return text
+    return charset_text(octets(parts[2]), parts[0] or "utf-8")
 
 
 def unquoted(text: str) -> str:

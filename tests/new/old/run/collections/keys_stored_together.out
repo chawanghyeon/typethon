@@ -1,0 +1,8 @@
+{'a': 5, 'b': 2, 'c': 2}
+Content-Type: text/plain; charset="us-ascii"
+MIME-Version: 1.0
+Content-Transfer-Encoding: 7bit
+From: a@b.c
+To: d@e.f
+
+hi

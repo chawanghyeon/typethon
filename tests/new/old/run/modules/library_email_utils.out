@@ -1,0 +1,31 @@
+('Ann Lee', 'ann@test.org')
+('Lee, Ann', 'ann@test.org')
+('', 'ann@test.org')
+('Ann', 'ann@test.org')
+('', 'ann@test.org')
+('', '')
+('', 'Ann')
+[('Ann', 'a@test'), ('', 'b@test'), ('C, D', 'c@test')]
+ann@test.org
+Ann Lee <ann@test.org>
+"Lee, Ann" <ann@test.org>
+"the \"one\"" <ann@test.org>
+=?utf-8?q?Zo=C3=AB?= <ann@test.org>
+a\"b\\ a b c
+Thu, 01 Jan 1970 00:00:00 -0000 Tue, 14 Nov 2023 22:13:20 GMT Wed, 31 Dec 1969 23:59:59 -0000
+Thu, 29 Feb 2024 13:05:07 +0900 | Tue, 02 Jan 2024 00:00:00 -0000
+Tue, 02 Jan 2024 00:00:00 GMT
+2024-02-29 13:05:07+09:00 False
+2024-02-29 13:05:07 True
+2024-01-02 00:00:00+00:00 False
+2024-01-02 01:02:00-05:00 False
+True
+(2024, 2, 29, 13, 5, 7, 0, 1, -1, 32400) None
+Invalid date value or format "not a date"
+True False
+True
+plain =?utf-8?b?Y2Fmw6k=?= café
+word word word word word word word word word word word word word word
+ word word word word word word word word word word word word word word word
+ word 
+=?utf-8?q?one?= =?iso-8859-1?q?two_=FC?= | onetwo ü

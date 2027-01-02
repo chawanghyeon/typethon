@@ -151,7 +151,7 @@ def limit_told(seconds: int | float | None) -> float | None:
     if limit != limit:
         raise ValueError("Invalid value NaN (not a number)")
     if abs(limit) > LONGEST:
-        raise OverflowError("timestamp out of range for platform time_t")
+        raise OverflowError("timestamp out of range for C PyTime_t")
     if limit < 0:
         raise ValueError("Timeout value out of range")
     whole = limit * 1e9

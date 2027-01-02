@@ -109,6 +109,12 @@ class HTTPMessage:
     def __init__(self, pairs: own[list[tuple[str, str]]]) -> None:
         self.__pairs: list[tuple[str, str]] = pairs
 
+    def add_header(self: inout[Self], _name: str, _value: str) -> None:
+        self.__pairs.append((_name, _value))
+
+    def __setitem__(self: inout[Self], name: str, val: str) -> None:
+        self.__pairs.append((name, val))
+
     @inner
     def first(self, name: str) -> str | None:
         wanted = name.lower()
@@ -210,6 +216,10 @@ def header_lines(reader: Cell[OpenFile]) -> list[str]:
 
 def is_field_name(text: str) -> bool:
     return text != "" and all("!" <= letter <= "~" for letter in text)
+
+
+def HTTPMessage__0() -> HTTPMessage:
+    return HTTPMessage([])
 
 
 def message_of(lines: list[str]) -> HTTPMessage:

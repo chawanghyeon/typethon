@@ -1,0 +1,11 @@
+Invalid header value b'[a\r\nX: 1]:PORT'
+Invalid header value b'a\nX:PORT'
+Invalid header value b'a\rX:PORT'
+sent
+HeaderWriteError folded header contains newline: 'X-Note: a\nb\n'
+HeaderWriteError folded header contains newline: 'X-Note: a\nb\n'
+['X-Note: a', ' b']
+['X-Note: a', '']
+['X-Note: plain', '']
+Header values may not contain linefeed or carriage return characters
+Header values may not contain linefeed or carriage return characters

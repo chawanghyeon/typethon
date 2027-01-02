@@ -1,0 +1,61 @@
+application/pdf é.pdf None False
+['Content-Type', 'MIME-Version', 'Content-Transfer-Encoding', 'Content-Disposition'] b'%PDF-1'
+Content-Type: multipart/mixed; boundary="outer"
+MIME-Version: 1.0
+Subject: =?utf-8?b?UmVwb3J0IMOpdMOp?=
+From: ann@test.org
+To: bob@test.org, eve@test.org
+
+This is a message of several parts.
+--outer
+Content-Type: multipart/alternative; boundary="inner"
+MIME-Version: 1.0
+
+--inner
+Content-Type: text/plain; charset="us-ascii"
+MIME-Version: 1.0
+Content-Transfer-Encoding: 7bit
+
+plain text
+From here
+--inner
+Content-Type: text/html; charset="utf-8"
+MIME-Version: 1.0
+Content-Transfer-Encoding: base64
+
+PHA+w6l0w6k8L3A+
+
+--inner--
+
+--outer
+Content-Type: application/octet-stream
+MIME-Version: 1.0
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="data file.bin"
+
+AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4
+OTo7PD0+P0BBQkNERUZHSElKS0xNTk8=
+
+--outer
+Content-Type: application/pdf; name="a.pdf"
+MIME-Version: 1.0
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename*=utf-8''%C3%A9.pdf
+
+JVBERi0x
+
+--outer--
+
+True True 5 True None
+multipart/alternative inner
+Content-Type: text/plain; charset="us-ascii"
+MIME-Version: 1.0
+Content-Transfer-Encoding: 7bit
+
+one
+two
+text/plain None us-ascii False
+['Content-Type', 'MIME-Version', 'Content-Transfer-Encoding'] b'one\ntwo'
+[('Content-Type', 'text/x-note'), ('Content-Transfer-Encoding', '7bit'), ('X-Kind', 'note; level="1"')] 1 none
+KeyError 'x-none'
+1

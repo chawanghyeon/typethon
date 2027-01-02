@@ -192,6 +192,11 @@ impl World<'_> {
         Ok(())
     }
 
+    pub(crate) fn program_class(&self, own: &Type) -> Option<Span> {
+        let decl = self.infos[large(own.class()?.0)].decl;
+        (self.class_decls[decl].unit == PROGRAM).then(|| self.class_span(decl))
+    }
+
     fn class_span(&self, decl: usize) -> Span {
         let (class, span) = self.units[PROGRAM].found.classes[decl];
         self.past_decorators(&class.decorators, span)

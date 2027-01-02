@@ -164,10 +164,10 @@ def thread_time_ns() -> int:
 def sleep(seconds: int | float, /) -> None:
     if seconds != seconds:
         raise ValueError("Invalid value NaN (not a number)")
+    if seconds > 9223372036.0 or seconds < -9223372036.0:
+        raise OverflowError("timestamp out of range for C PyTime_t")
     if seconds < 0:
         raise ValueError("sleep length must be non-negative")
-    if seconds > 9223372036.0:
-        raise OverflowError("timestamp too large to convert to C PyTime_t")
     pause(float(seconds))
 
 

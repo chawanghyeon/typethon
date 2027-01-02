@@ -25,6 +25,7 @@ class HTTPError(URLError):
 
     def __init__(self, url: str, code: int, msg: str, hdrs: own[HTTPMessage], fp: own[HTTPResponse | None]) -> None:
         super().__init__(msg)
+        self._BaseException__quoted = "()"
         self.code = code
         self.status = code
         self.msg = msg

@@ -1,0 +1,12 @@
+é 0065 0301 LATIN SMALL LETTER E WITH ACUTE Ll
+ﬁ <compat> 0066 0069 LATIN SMALL LIGATURE FI Ll
+a  LATIN SMALL LETTER A Ll
+Å 0041 030A LATIN CAPITAL LETTER A WITH RING ABOVE Lu
+½ <fraction> 0031 2044 0032 VULGAR FRACTION ONE HALF No
+24 creme brulee 한글 ① crème brûlée 한글 1
+True False
+None 1.5 3
+'\u03c0'
+'\ud55c'
+'\n'
+"undefined character name 'no such letter'"

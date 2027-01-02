@@ -21,7 +21,7 @@ from _http import (
     header_lines,
     status_line,
 )
-from _sockets import SocketFile, default_limit
+from _sockets import SocketFile, default_limit, limit_told
 from http import HTTPStatus
 from socket import IPPROTO_TCP, TCP_NODELAY, connected, socket
 from ssl import SSLContext, create_default_context
@@ -220,7 +220,7 @@ class HTTPConnection:
         header_lines(reader)
 
     def connect(self: inout[Self]) -> None:
-        made = connected((self.host, self.port), self.timeout, self.__source)
+        made = connected((self.host, self.port), limit_told(self.timeout), self.__source)
         made.setsockopt(IPPROTO_TCP, TCP_NODELAY, 1)
         self.tunnelled(made)
         self.sock = self.secured(made)

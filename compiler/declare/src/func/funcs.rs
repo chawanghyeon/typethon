@@ -385,7 +385,10 @@ impl<'a> World<'a> {
             return;
         }
         func.state = State::Running;
+        let is_asked = func.scope.in_program() || func.asked.is_some();
+        let own = func.scope.own.clone().filter(|_| !is_asked);
         let asked = func.asked.filter(|_| !func.scope.in_program());
+        let asked = asked.or_else(|| own.and_then(|own| self.program_class(&own)));
         let asking = std::mem::replace(&mut self.asking, asked);
         let before = self.errors.len();
         if !self.is_raw(id) {

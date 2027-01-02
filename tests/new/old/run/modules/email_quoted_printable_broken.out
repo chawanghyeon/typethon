@@ -1,0 +1,7 @@
+b'caf\xc3\xa9 next'
+b'if a = b:\n'
+b'a=3Db'
+b'cut at the end'
+b'one hex digit =4'
+b'not hex =zz'
+b'soft break left, end'

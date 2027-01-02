@@ -1,0 +1,12 @@
+attachment; filename="dir\\"; size="5"
+dir"; size="5
+None
+attachment; filename="a\\b.txt"; size="5"
+a\b.txt
+5
+attachment; filename="say \"hi\""; size="5"
+say "hi"
+5
+attachment; filename="two;parts\\"; size="5"
+two;parts"; size="5
+None

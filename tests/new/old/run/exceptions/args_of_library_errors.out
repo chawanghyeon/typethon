@@ -1,0 +1,11 @@
+(1, ['false'])
+(['sleep', '2'], 0.5)
+CalledProcessError(3, 'echo a; exit 3', 'a\n', '') (3, 'echo a; exit 3', 'a\n', '')
+CalledProcessError(4, 'exit 4', None, None) (4, 'exit 4', None, None)
+answer SMTPResponseException(550, b'no') (550, b'no')
+answer SMTPAuthenticationError(535, b'bad login') (535, b'bad login')
+sender SMTPSenderRefused(501, b'who', 'me') (501, b'who', 'me')
+recipients SMTPRecipientsRefused({'a@example.com': (550, b'unknown')}) ({'a@example.com': (550, b'unknown')},) {'a@example.com': (550, b'unknown')}
+IncompleteRead(2 bytes read, 3 more expected) (b'ab',)
+HTTP Error 404: gone ()
+('no element found: line 1, column 3',)

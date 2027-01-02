@@ -97,6 +97,12 @@ class CalledProcessError(SubprocessError):
         self.stderr = stderr
 
 
+def failed_with(code: int, cmd: Kept, out: str | bytes | None, err: str | bytes | None) -> CalledProcessError:
+    made = CalledProcessError(code, cmd, out, err)
+    made._BaseException__quoted = f"({code}, {cmd!r}, {out!r}, {err!r})"
+    return made
+
+
 class TimeoutExpired(SubprocessError):
     cmd: Kept
     timeout: float
@@ -140,7 +146,7 @@ class CompletedProcess[T: (str, bytes)]:
 
     def check_returncode(self) -> None:
         if self.returncode != 0:
-            raise CalledProcessError(self.returncode, self.args, self.__out, self.__err)
+            raise failed_with(self.returncode, self.args, self.__out, self.__err)
 
     def __repr__(self) -> str:
         out, err = self.__out, self.__err

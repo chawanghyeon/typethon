@@ -1,0 +1,9 @@
+Content-Type: text/plain
+MIME-Version: 1.0
+
+ab
+cdé and è
+end
+'ascii' codec can't encode character '\xe9' in position 2: ordinal not in range(128)
+'ascii' codec can't encode character '\xe9' in position 3: ordinal not in range(128)
+b'Content-Type: text/plain\nMIME-Version: 1.0\n\nplain\ntext'
