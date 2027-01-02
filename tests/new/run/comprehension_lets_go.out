@@ -1,0 +1,13 @@
+del a
+names ['a']
+del b
+table {'b': 1}
+loop c
+after loop
+del d
+1
+after print
+del e
+True
+after any
+del c

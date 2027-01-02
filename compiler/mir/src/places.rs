@@ -96,6 +96,7 @@ impl<'a> Builder<'a> {
             self.locals[types::syntax::diagnostics::large(local.0)].name.is_empty()
                 && stmts.iter().any(is_set)
         });
+        self.ended_here.extend(made);
         self.used.extend(made);
     }
 

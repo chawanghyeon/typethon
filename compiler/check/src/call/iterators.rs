@@ -86,7 +86,7 @@ impl FnCx<'_, '_> {
         Ok(Source::new(before, test, Gives::One(item)))
     }
 
-    fn ends_first(&self, item: LocalId) -> Option<StmtKind> {
+    pub(crate) fn ends_first(&self, item: LocalId) -> Option<StmtKind> {
         let held = &self.locals[large(item.0)];
         let is_own = held.hold == Hold::Own && !self.world.classes.is_shared(&held.kind);
         is_own.then_some(StmtKind::Delete(item))

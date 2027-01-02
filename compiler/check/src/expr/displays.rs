@@ -281,6 +281,8 @@ impl FnCx<'_, '_> {
         });
         let gives = source.taken();
         let binds = self.take(one.target, gives, one.items)?;
+        let bound: Vec<_> = hidden.iter().filter_map(|name| self.names.get(name).copied()).collect();
+        source.after.splice(0..0, bound.into_iter().filter_map(|local| self.ends_first(local)));
         Ok((source, binds))
     }
 

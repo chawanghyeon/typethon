@@ -1,0 +1,29 @@
+open a
+open b
+del a
+del b
+names ['a', 'b']
+open dd
+open eee
+del dd
+del eee
+total 5
+open f
+open gg
+del f
+long 1
+open 12
+del 12
+caught integer division or modulo by zero
+next
+open 6
+open 12
+del 12
+del 6
+caught integer division or modulo by zero
+next
+open t12
+del t12
+caught in dict
+end
+del gg

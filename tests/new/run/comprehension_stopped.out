@@ -1,0 +1,7 @@
+del 12
+caught integer division or modulo by zero
+next
+del 12
+del 6
+caught integer division or modulo by zero
+next

@@ -245,6 +245,7 @@ run/collections/any_or_none_items.py
 run/collections/any_tested_twice.py
 run/collections/bare_containers_of_any.py
 run/collections/clear_nested.py
+run/collections/comprehension_ends_its_items.py
 run/collections/comprehensions.py
 run/collections/consume_any_iterable.py
 run/collections/copies_from_new_dicts.py

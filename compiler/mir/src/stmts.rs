@@ -60,7 +60,7 @@ impl<'a> Builder<'a> {
             StmtKind::Set(local, id) | StmtKind::Refer(local, id) => {
                 let local = self.part(*local, (*id, true));
                 if self.locals[large(local.0)].hold != Hold::Ref {
-                    return self.bind_address(local, *id, span);
+                    return self.bind_held(local, *id, span);
                 }
                 self.referred.push((local, *id));
                 let (kept, ended, used) = (self.temps.len(), self.ended_here.len(), self.used.len());
@@ -78,6 +78,15 @@ impl<'a> Builder<'a> {
             StmtKind::Yield(value, from) => self.yielded(*value, *from, span),
             StmtKind::Break | StmtKind::Continue => self.jump(matches!(stmt.kind, StmtKind::Break), span),
             _ => self.nested(stmt),
+        }
+    }
+
+    fn bind_held(&mut self, local: LocalId, id: ExprId, span: Span) {
+        let used = self.used.len();
+        self.bind_address(local, id, span);
+        if self.may_borrow(&self.tree[id].of) {
+            let held = &self.used[used..];
+            self.ended_here.retain(|ended| !held.contains(ended));
         }
     }
 

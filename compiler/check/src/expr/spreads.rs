@@ -242,7 +242,9 @@ impl FnCx<'_, '_> {
         let takes = self.blocked(vec![StmtKind::Set(taken, item)], done, span);
         let test = self.add(ExprKind::And(some, takes), Type::Bool, span);
         let before = vec![StmtKind::Set(local, made), StmtKind::Expr(turned)];
-        Ok(Source::new(before, test, Gives::One(item_read)))
+        let mut source = Source::new(before, test, Gives::One(item_read));
+        source.after = vec![StmtKind::Delete(taken), StmtKind::Delete(local)];
+        Ok(source)
     }
 
     pub(crate) fn range_length(&mut self, args: &[ast::ExprId], span: Span) -> Checked<ExprId> {
