@@ -1,0 +1,4 @@
+outside secret.txt
+served/missing/a.txt
+served/b.txt other/c.txt
+loop missing inside

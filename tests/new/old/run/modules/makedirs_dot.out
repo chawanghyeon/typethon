@@ -1,0 +1,8 @@
+a/b/. made FileExistsError a/b/. made
+c/./d made FileExistsError c/./d made
+e//f// made FileExistsError e//f// made
+g/../h made FileExistsError g/../h made
+a/b FileExistsError a/b FileExistsError a/b made
+i/././ made FileExistsError i/././ made
+. FileExistsError . FileExistsError . made
+['a', 'c', 'e', 'g', 'h', 'i'] True True

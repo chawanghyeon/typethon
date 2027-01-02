@@ -1,0 +1,22 @@
+text read I/O operation on closed file.
+text tell I/O operation on closed file.
+text fileno I/O operation on closed file
+text readable I/O operation on closed file
+text writable False
+text seekable I/O operation on closed file
+raw read read of closed file
+raw fileno I/O operation on closed file
+raw readable I/O operation on closed file
+raw writable False
+written readable False
+written writable I/O operation on closed file
+updated readable I/O operation on closed file
+updated writable I/O operation on closed file
+temporary read read of closed file
+temporary fileno I/O operation on closed file
+temporary readable I/O operation on closed file
+temporary writable I/O operation on closed file
+temporary seekable I/O operation on closed file
+temporary isatty I/O operation on closed file
+temporary written readable False
+temporary written writable I/O operation on closed file

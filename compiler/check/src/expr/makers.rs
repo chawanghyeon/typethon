@@ -19,19 +19,21 @@ impl FnCx<'_, '_> {
         let class = &self.world.class_decls[decl];
         let unit = class.unit;
         if let Some((_, init, _)) = class.method("__init__") {
-            return self.inferred(
+            let has_usual = class.decl.vars.iter().all(|var| var.default.is_some());
+            let (args, made) = self.inferred(
                 Maker {
                     unit,
                     decl: init,
                     skipped: 1,
                     of: None,
-                    may_open: !in_program(unit),
+                    may_open: !in_program(unit) || has_usual,
                     known: Vec::new(),
                 },
                 &vars,
                 call,
                 span,
-            );
+            )?;
+            return Ok((self.world.filled_in(decl, args)?, made));
         }
         if let Some(like) = self.world.made_like(decl) {
             return self.inferred(

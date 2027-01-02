@@ -1,0 +1,4 @@
+a utf-8 as utf-8, b utf-8 as utf-8, c ascii as utf-8
+a utf-8 as UTF-8, b utf-8 as UTF-8, c ascii as UTF-8
+a utf-8 as latin-1, b utf-8 as latin-1, c ascii as latin-1
+1 é b'\xc3\xa9'

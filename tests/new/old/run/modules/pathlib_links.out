@@ -1,0 +1,18 @@
+b'one\r\ntwo\r\n'
+True True True True False
+2 10 False
+False False False False False
+True True False
+False True nowhere
+up/down
+False one
+two
+
+True True 0o600
+exists
+0o640
+True caf
+['pkg/a.py', 'pkg/sub/b.py']
+['pkg/sub/b.py', 'pkg/sub/c.txt']
+['a.py', 'sub']
+True True

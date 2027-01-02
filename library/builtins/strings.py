@@ -242,24 +242,24 @@ def str_strip__0(text: str) -> str:
     return str_stripped(text, "", 7)
 
 
-def str_strip__1(text: str, letters: str) -> str:
-    return str_stripped(text, letters, 3)
+def str_strip__1(text: str, letters: str | None) -> str:
+    return str_stripped(text, "", 7) if letters is None else str_stripped(text, letters, 3)
 
 
 def str_lstrip__0(text: str) -> str:
     return str_stripped(text, "", 5)
 
 
-def str_lstrip__1(text: str, letters: str) -> str:
-    return str_stripped(text, letters, 1)
+def str_lstrip__1(text: str, letters: str | None) -> str:
+    return str_stripped(text, "", 5) if letters is None else str_stripped(text, letters, 1)
 
 
 def str_rstrip__0(text: str) -> str:
     return str_stripped(text, "", 6)
 
 
-def str_rstrip__1(text: str, letters: str) -> str:
-    return str_stripped(text, letters, 2)
+def str_rstrip__1(text: str, letters: str | None) -> str:
+    return str_stripped(text, "", 6) if letters is None else str_stripped(text, letters, 2)
 
 
 def str_upper(text: str) -> str:

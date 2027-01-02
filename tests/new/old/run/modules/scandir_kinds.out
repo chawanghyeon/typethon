@@ -1,0 +1,4 @@
+[('a', True, False, False), ('b', True, False, False), ('c', False, True, False), ('to_c', False, True, True), ('to_nothing', False, False, True)]
+[(True, False), (True, False), (False, True), (False, False), (False, False)]
+[('a', True, False, False), ('b', True, False, False), ('c', False, True, False), ('to_c', False, True, True), ('to_nothing', False, False, True)] ['a', 'c', 'to_c', 'to_nothing']
+No such file or directory

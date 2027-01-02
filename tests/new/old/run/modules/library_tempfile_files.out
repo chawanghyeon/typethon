@@ -1,0 +1,32 @@
+True True 17 True
+13 13 True True True False
+b'one\ntwo\nthree'
+b'' 0 b'one\nt' 5
+b'wo\n' b'th' [b'ree'] b''
+8 b'three' 1 3 1
+b'one!two\n'
+b'three'
+4 0 b'one!'
+0 b'one!ab' True
+False
+21 27
+0 'héllo\n' 'wör' 12
+'ld\n' 'last' ' 한글\n'
+['héllo\n', 'wörld\n', 'last 한글\n'] 27
+'héllo\n'
+telling position disabled by next() call
+27 3 0 4
+kept True True
+[]
+False
+3000 b'line 0\n' b'line 2999\n' True
+['a\r\n', 'b']
+not readable
+can't do nonzero cur-relative seeks
+invalid whence (7, should be 0, 1 or 2)
+negative seek position -3
+I/O operation on closed file.
+read
+[Errno 22] Invalid argument
+write to closed file
+No such file or directory

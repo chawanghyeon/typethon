@@ -1,0 +1,4 @@
+['a/b/c.txt'] ['a/b/c.txt']
+['.', 'a', 'a/b']
+Non-relative patterns are unsupported
+Non-relative patterns are unsupported

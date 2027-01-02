@@ -35,6 +35,9 @@ def file_close(file: int) -> int: ...
 def file_is_terminal(file: int) -> bool: ...
 
 
+def path_remove(path: str) -> int: ...
+
+
 def stdin_ask() -> None: ...
 
 
@@ -99,14 +102,34 @@ class OpenFile:
         self.out: bytearray = bytearray()
         self.room: int = 0 if buffering == 0 else max(buffering, CHUNK)
         self.is_standard: bool = False
+        self.place: str = ""
+        self.ends_later: bool = False
         if "a" in how:
             file_seek(self.file, 0, 2)
 
     def __del__(self: inout[Self]) -> None:
         try:
-            self.close()
+            self.leave()
         except OSError:
             pass
+
+    def called(self: inout[Self], path: str, is_removed: bool, ends_at_close: bool) -> None:
+        self.name = path
+        self.shown = repr(path)
+        self.place = path if is_removed else ""
+        self.ends_later = not ends_at_close
+
+    def remove(self: inout[Self]) -> None:
+        place = self.place
+        self.place = ""
+        if place != "":
+            path_remove(place)
+
+    def leave(self: inout[Self]) -> None:
+        try:
+            self.close()
+        finally:
+            self.remove()
 
     def must_be_open(self, text: str) -> None:
         if self.is_closed:
@@ -162,6 +185,8 @@ class OpenFile:
             self.flush()
         finally:
             failed = file_close(self.file) if self.closes else 0
+            if not self.ends_later:
+                self.remove()
         done(failed)
 
     def forget(self: inout[Self]) -> None:
@@ -275,7 +300,10 @@ class BinaryIO:
 
     @property
     def mode(self) -> str:
-        return self.__mode
+        made = next((letter for letter in "xa" if letter in self.__mode), "")
+        if self.__raw.reads and self.__raw.writes:
+            return f"{made}b+" if made != "" else "rb+"
+        return f"{made}b" if made != "" else "rb" if self.__raw.reads else "wb"
 
     @property
     def closed(self) -> bool:
@@ -286,7 +314,7 @@ class BinaryIO:
         return self
 
     def __exit__(self: inout[Self], *exc: object) -> None:
-        self.close()
+        self.__raw.leave()
 
     def __iter__(self) -> Self:
         self.__raw.must_be_open(f"{CLOSED}.")
@@ -313,22 +341,24 @@ class BinaryIO:
         return file_is_terminal(self.fileno())
 
     def readable(self) -> bool:
-        self.__raw.must_be_open(CLOSED)
+        if self.__raw.reads:
+            self.__raw.must_be_open(CLOSED)
         return self.__raw.reads
 
     def writable(self) -> bool:
-        self.__raw.must_be_open(CLOSED)
+        if self.__raw.writes:
+            self.__raw.must_be_open(CLOSED)
         return self.__raw.writes
 
     def seekable(self) -> bool:
         return file_seek(self.fileno(), 0, 1) >= 0
 
-    def read(self: inout[Self], size: int = -1) -> bytes:
+    def read(self: inout[Self], size: int | None = -1) -> bytes:
         self.__raw.must_read("read")
-        if size < -1:
+        if size is not None and size < -1:
             raise ValueError("read length must be non-negative or -1")
         self.__raw.must_be_open("read of closed file")
-        return self.__raw.all() if size < 0 else self.__raw.read(size)
+        return self.__raw.all() if size is None or size < 0 else self.__raw.read(size)
 
     def read1(self: inout[Self], size: int = -1) -> bytes:
         self.__raw.must_read("read1")
@@ -340,15 +370,15 @@ class BinaryIO:
         buffer.replace_part(0, len(part), part)
         return len(part)
 
-    def readline(self: inout[Self], size: int = -1) -> bytes:
+    def readline(self: inout[Self], size: int | None = -1) -> bytes:
         self.__raw.must_read("read")
         self.__raw.must_be_open("readline of closed file")
-        return self.__raw.readline(size)
+        return self.__raw.readline(-1 if size is None else size)
 
-    def readlines(self: inout[Self], hint: int = -1) -> list[bytes]:
+    def readlines(self: inout[Self], hint: int | None = -1) -> list[bytes]:
         lines: list[bytes] = []
         size = 0
-        while hint <= 0 or size < hint:
+        while hint is None or hint <= 0 or size < hint:
             line = self.readline()
             if len(line) == 0:
                 break
@@ -479,7 +509,7 @@ class TextIO:
         return self
 
     def __exit__(self: inout[Self], *exc: object) -> None:
-        self.close()
+        self.__raw.leave()
 
     def __iter__(self) -> Self:
         self.__is_open()
@@ -508,11 +538,13 @@ class TextIO:
         return file_is_terminal(self.fileno())
 
     def readable(self) -> bool:
-        self.__raw.must_be_open(CLOSED)
+        if self.__raw.reads:
+            self.__raw.must_be_open(CLOSED)
         return self.__raw.reads
 
     def writable(self) -> bool:
-        self.__raw.must_be_open(CLOSED)
+        if self.__raw.writes:
+            self.__raw.must_be_open(CLOSED)
         return self.__raw.writes
 
     def seekable(self) -> bool:
@@ -564,9 +596,9 @@ class TextIO:
             return self.__text
         return bytes_text(self.__text, start, end)
 
-    def read(self: inout[Self], size: int = -1) -> str:
+    def read(self: inout[Self], size: int | None = -1) -> str:
         self.__can_read()
-        if size < 0:
+        if size is None or size < 0:
             first = self.__taken(raw_text_bytes(self.__text))
             self.__take(self.__raw.all(), True)
             return first + self.__taken(raw_text_bytes(self.__text))
@@ -607,17 +639,17 @@ class TextIO:
             stdin_back(left.held, 0, len(left))
         self.__forget()
 
-    def readline(self: inout[Self], size: int = -1) -> str:
+    def readline(self: inout[Self], size: int | None = -1) -> str:
         self.__can_read()
         newline = self.__newline
-        line = self.__letters(-1 if size < 0 else size, "\n" if newline is None else newline)
+        line = self.__letters(-1 if size is None or size < 0 else size, "\n" if newline is None else newline)
         self.__give_back()
         return line
 
-    def readlines(self: inout[Self], hint: int = -1) -> list[str]:
+    def readlines(self: inout[Self], hint: int | None = -1) -> list[str]:
         lines: list[str] = []
         size = 0
-        while hint <= 0 or size < hint:
+        while hint is None or hint <= 0 or size < hint:
             line = self.readline()
             if line == "":
                 break
@@ -744,12 +776,21 @@ def open(
     newline: str | None = None,
     closefd: bool = True,
 ) -> TextIO:
+    must_be_text(buffering, newline)
+    return text_of_file(OpenFile(file, mode, buffering, closefd), mode, buffering, encoding, errors, newline)
+
+
+def must_be_text(buffering: int, newline: str | None) -> None:
     if newline not in (None, "", "\n", "\r", "\r\n"):
         raise ValueError(f"illegal newline value: {newline}")
     if buffering == 0:
         raise ValueError("can't have unbuffered text I/O")
+
+
+def text_of_file(
+    raw: own[OpenFile], mode: str, buffering: int, encoding: str | None, errors: str | None, newline: str | None
+) -> TextIO:
     name = "UTF-8" if encoding is None else encoding
-    raw = OpenFile(file, mode, buffering, closefd)
     by_line = buffering == 1 or buffering < 0 and file_is_terminal(raw.file)
     return TextIO(raw, mode, name, "strict" if errors is None else errors, newline, by_line)
 

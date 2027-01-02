@@ -1,0 +1,3 @@
+['top.py', 'x/a.py', 'x/y/b.py', 'x/y/z/c.py']
+['top.py', 'x/a.py', 'x/y/b.py', 'x/y/z/c.py']
+['x/y/b.py', 'x/y/z/c.py']

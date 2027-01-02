@@ -1,0 +1,19 @@
+['a,', 'b', 'c,d'] ['a,', 'b', 'c,d']
+[' a', ' b  c', 'd '] [' a', ' b  c', 'd ']
+[' a, b', 'c,d '] [' a, b', 'c,d ']
+[b' a, b', b'c,d'] b'a, b,'
+[b' a, b  c,d', b''] b'a, b,'
+[b' a, b  c', b'd '] b' a, b'
+('a, b  c,d', 'a, b  c,d ', ' a, b  c,d')
+('a, b  c,', 'a, b  c,d ', ' a, b  c,')
+(' a, b  c,d ', ' a, b  c,d ', ' a, b  c,d ')
+[' a', ' b  c', 'd '] [' a', ' b  c,d '] a, b  c,d
+['a,', 'b', 'c,d'] ['a,', 'b  c,d '] a, b  c,d
+a, b  c,d a, b  c,d  ['a,', 'b  c,d '] [' a, b', 'c,d']
+(1, 5, 3, True, True) 1
+(1, 5, 3, False, True) 1
+(1, 3, 2, True, True) 1
+(3, 3, 1, False, True) 3
+1 2 2
+b'baaa' b'booo'
+('on', 'e\ntwo\n', b'one\n', b'two\n') ('on', 'e\nt', b'one', b'\ntwo\n')

@@ -1,0 +1,8 @@
+'first\n'
+24 ''
+'first\nsecond\nthird\nLAST\n'
+'first\nSE' 8
+'first\nSE...d\nthird\nLAST\n' 3 27
+'fir' 19 'st\n'
+'first\nsecond\nthird\n'
+6 0 'first\n'

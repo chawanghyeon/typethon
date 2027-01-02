@@ -35,4 +35,5 @@ mod state;
 mod streams;
 mod strings;
 mod text;
+mod trees;
 mod waits;

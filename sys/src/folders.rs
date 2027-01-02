@@ -29,7 +29,7 @@ fn owner(id: i64) -> Option<c_uint> {
     c_uint::try_from(id).ok()
 }
 
-fn text_of(path: &Path) -> Result<&str> {
+pub(crate) fn text_of(path: &Path) -> Result<&str> {
     path.to_str().ok_or_else(|| Error::from_raw_os_error(WRONG_BYTES))
 }
 

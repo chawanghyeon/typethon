@@ -257,6 +257,16 @@ pub fn boxed(own: &Type) -> Type {
     }
 }
 
+impl World<'_> {
+    pub fn filled_in(&mut self, decl: usize, args: Vec<Type>) -> Checked<Vec<Type>> {
+        let first = args.iter().position(Type::is_unknown).unwrap_or(args.len());
+        let has_all = self.class_decls[decl].decl.vars.iter().skip(first).all(|var| var.default.is_some());
+        let usual = if has_all { with_defaults(self, decl, args[..first].to_vec())? } else { args.clone() };
+        let pairs = args.into_iter().zip(usual);
+        Ok(pairs.map(|(told, usual)| if told.is_unknown() { usual } else { told }).collect())
+    }
+}
+
 fn with_defaults(world: &mut World, decl: usize, mut args: Vec<Type>) -> Checked<Vec<Type>> {
     let class = &world.class_decls[decl];
     let scope = Scope { unit: class.unit, vars: Vec::new(), own: None };
