@@ -7,7 +7,6 @@ use crate::{Checked, Failed};
 use declare::func::funcs::Func;
 use declare::func::signatures::{as_float, literal_type};
 use declare::name::near::near;
-use declare::world::in_program;
 
 type Written = Vec<(usize, ast::ExprId)>;
 
@@ -19,15 +18,16 @@ pub(crate) struct Sent<'c> {
     pub(crate) made: Vec<Option<ExprId>>,
 }
 
-struct Arguments {
-    id: FuncId,
+pub(super) struct Arguments {
+    pub(super) id: FuncId,
     own: Option<ExprId>,
-    name: Name,
-    params: Option<Vec<ParamType>>,
+    pub(super) is_virtual: bool,
+    pub(super) name: Name,
+    pub(super) params: Option<Vec<ParamType>>,
     first: usize,
     skipped: usize,
     words: Vec<Option<Name>>,
-    made: Vec<(usize, ExprId)>,
+    pub(super) made: Vec<(usize, ExprId)>,
 }
 
 impl FnCx<'_, '_> {
@@ -77,7 +77,8 @@ impl FnCx<'_, '_> {
         made.extend(front.iter().enumerate().map(|(at, (value, _))| (at, *value)));
         let first = first + front.len();
         let rest = rest.filter(|_| params.is_some());
-        let mut all = Arguments { id, own, name, params, first, skipped, words: Vec::new(), made };
+        let mut all =
+            Arguments { id, own, is_virtual, name, params, first, skipped, words: Vec::new(), made };
         for (number, (at, given)) in written.iter().enumerate().filter(|(_, (at, _))| Some(*at) != rest) {
             self.argument_made(&mut all, &sent, (number, *at, *given))?;
         }
@@ -121,6 +122,9 @@ impl FnCx<'_, '_> {
         self.lends_value = lends.then_some(given);
         let value = ready.map_or_else(|| self.argument(all.id, given, param), Ok)?;
         let got = self.of(value);
+        if let Some(of) = param.and_then(|param| self.steps_taken((all.id, param), &got)) {
+            return self.taken_by_steps(all, (place, of), value);
+        }
         self.world.passed(all.id, at + all.skipped, got);
         let value = all.own.map_or(value, |own| self.copied_apart(all.id, own, value));
         all.id = self.handed(all.id, all.own, &[value])?;
@@ -144,7 +148,7 @@ impl FnCx<'_, '_> {
             decl.params.iter().find(|one| one.name == param.name).and_then(|one| one.annotation)
         });
         if self.world.takes_items(func.scope.unit, written) {
-            return self.items_for(func.scope.unit, given, wanted);
+            return self.items_given((func.scope.unit, written), given, wanted);
         }
         let of = wanted.filter(|_| !self.world.func(id).scope.in_program()).cloned();
         let name = of.as_ref().and_then(Type::class).map(|class| self.world.classes[class].name.clone());
@@ -176,14 +180,8 @@ impl FnCx<'_, '_> {
         }
     }
 
-    pub(crate) fn items_for(
-        &mut self,
-        unit: usize,
-        given: ast::ExprId,
-        wanted: Option<&Type>,
-    ) -> Checked<ExprId> {
-        let is_each = matches!(self.exprs[given].kind, ast::ExprKind::Many { how: ast::Many::Each, .. });
-        if (is_each && !in_program(unit)) || (self.is_pure(given) && self.reads_here(given)) {
+    pub(crate) fn items_for(&mut self, given: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
+        if self.is_pure(given) && self.reads_here(given) {
             return self.collected(ast::Many::List, given, wanted, self.exprs[given].span);
         }
         self.looped_for(given, wanted, ast::Many::List)

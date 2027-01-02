@@ -113,6 +113,8 @@ writes. `program.rs` runs the checks of a program in order.
 | `calls.rs`, `sent.rs`, `builtins.rs`, `supers.rs`, `setters.rs` | what stands before the parentheses: a function or class, a method, a builtin, `super()`, a property that is set |
 | `args.rs`, `keywords.rs`, `given.rs`, `mixins.rs` | arguments bound to parameters, `**`, and a mapping handed on |
 | `infer.rs`, `fit.rs`, `aims.rs`, `protocols.rs`, `overrides.rs`, `iterators.rs` | type variables from arguments, and a value made to fit the type its place expects |
+| `variants.rs` | which version of a library function a call picks, by its keywords or the count of its arguments |
+| `steps.rs` | an iterator given as `Iterable[T]`: a copy of the function that takes the iterator itself, so each item is made when the function asks for it, as a Rust function over `impl IntoIterator` is compiled per type |
 | `functions.rs`, `nested.rs`, `adapters.rs`, `method_read.rs` | function values, nested functions and what they capture |
 | `python.rs`, `shells.rs`, `families.rs`, `raised.rs` | what a module gives Python: the function that Python calls, the `def` with the written signature around one that a package is given, classes with their subclasses, and exceptions both ways |
 | `signatures.rs`, `near.rs` | the error for a type left out, and for an unknown name |

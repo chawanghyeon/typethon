@@ -240,6 +240,7 @@ impl Reader<'_> {
         let mut call = Call { callee, args, keywords };
         self.opened(&mut call);
         self.hoists(&call, self.span(e));
+        self.steps_later(&call, self.span(e));
         call
     }
 }

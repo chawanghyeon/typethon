@@ -1,0 +1,79 @@
+use types::syntax::diagnostics::{Code, Fix, large};
+use types::syntax::{self as ast, ExprKind as Ast, Many};
+use types::{ExprId, FuncId, ParamType, Type};
+
+use crate::Checked;
+use crate::call::args::Arguments;
+use crate::context::FnCx;
+use declare::func::nested::Nested;
+use declare::name::names::{classes, functions};
+
+impl FnCx<'_, '_> {
+    pub(super) fn items_given(
+        &mut self,
+        (unit, annotation): (usize, Option<ast::ExprId>),
+        given: ast::ExprId,
+        wanted: Option<&Type>,
+    ) -> Checked<ExprId> {
+        let exprs = self.exprs;
+        if let Some(later) = exprs.later(given).filter(|_| self.world.takes_steps(unit, annotation)) {
+            let span = exprs[given].span;
+            let nested = Nested { decl: &later.decl, span, owner: self.id };
+            return self.made_by_expression(&nested, &later.call, span);
+        }
+        if let Ast::Many { how: Many::Each, .. } = exprs[given].kind {
+            return self.unsupported("a generator expression here", exprs[given].span);
+        }
+        self.iterates = Some(given);
+        if let Some((gives, result)) = self.held_steps(given)
+            && self.world.takes_steps(unit, annotation)
+        {
+            let made = self.expr(given)?;
+            let lends = self.world.library_for(functions::STEPS_LENT, vec![gives, result])?;
+            return self.send(lends, made, Vec::new(), exprs[given].span);
+        }
+        self.items_for(given, wanted)
+    }
+
+    fn held_steps(&self, given: ast::ExprId) -> Option<(Type, Type)> {
+        let local = self.names.get(self.exprs[given].name()?)?;
+        self.world.iterated(&self.locals[large(local.0)].kind)
+    }
+
+    pub(super) fn steps_taken(&self, (id, param): (FuncId, &ParamType), got: &Type) -> Option<Type> {
+        let func = self.world.func(id);
+        let written = func.decl?.params.iter().find(|one| one.name == param.name)?.annotation;
+        let (gives, _) = self.world.iterated(got)?;
+        let of = self.world.args_as(&param.kind, classes::LIST)?.first().cloned()?;
+        (self.world.takes_steps(func.scope.unit, written) && self.world.fits(&gives, &of)).then_some(of)
+    }
+
+    pub(super) fn taken_by_steps(
+        &mut self,
+        all: &mut Arguments,
+        (place, of): (usize, Type),
+        value: ExprId,
+    ) -> Checked<()> {
+        let span = self.tree[value].span;
+        if all.is_virtual {
+            let name = &all.name;
+            let text =
+                format!("`{name}` has a version in a subclass, so it takes a list here, not an iterator");
+            let fix = Fix::help("make a list of the items first, as `list(...)`");
+            return self.fail_with(Code::InvalidArgumentType, span, text, fix);
+        }
+        let all_given = self.world.iterated(&self.of(value));
+        let value = match all_given.filter(|(gives, _)| *gives != of) {
+            Some((gives, result)) => {
+                let widens = self.world.library_for(functions::WIDENED, vec![gives, result, of])?;
+                let result = self.result_of(widens, span)?;
+                self.called((widens, false), vec![value], result, span)
+            }
+            None => value,
+        };
+        all.id = self.world.stepped(all.id, place, self.of(value))?;
+        all.params = self.world.func(all.id).params.clone();
+        all.made.push((place, value));
+        Ok(())
+    }
+}

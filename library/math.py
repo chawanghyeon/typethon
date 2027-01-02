@@ -484,9 +484,11 @@ def hypot(*coordinates: int | float) -> float:
 
 
 def dist[S: (int, float), T: (int, float)](p: Iterable[S], q: Iterable[T]) -> float:
-    if len(p) != len(q):
+    start = [float(one) for one in p]
+    end = [float(one) for one in q]
+    if len(start) != len(end):
         raise ValueError("both points must have the same number of dimensions")
-    return length([float(a) - float(b) for a, b in zip(p, q)])
+    return length([a - b for a, b in zip(start, end)])
 
 
 def fsum[T: (int, float)](seq: Iterable[T]) -> float:

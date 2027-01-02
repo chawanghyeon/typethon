@@ -14,7 +14,10 @@ pub struct Nested<'a> {
 
 impl World<'_> {
     pub fn forget_nested(&mut self, owner: FuncId) {
-        let is_of = |key: &Key| matches!(key, Key::Nested { owner: of, .. } | Key::Adapter { owner: of, .. } if *of == owner);
+        let is_of = |key: &Key| {
+            matches!(key, Key::Nested { owner: of, .. } | Key::Adapter { owner: of, .. }
+                | Key::Stepped { owner: of, .. } if *of == owner)
+        };
         let gone: Vec<(Key, FuncId)> = self.made.iter().map(|(key, id)| (key.clone(), *id)).collect();
         let gone: Vec<(Key, FuncId)> = gone.into_iter().filter(|(key, _)| is_of(key)).collect();
         for (key, _) in &gone {

@@ -112,6 +112,16 @@ class AsyncGenerator[T]:
             pass
 
 
+def widened[S, R, T](items: own[Generator[S, R]]) -> Generator[T, None]:
+    for item in items:
+        yield item
+
+
+def steps_lent[T, R](items: inout[Generator[T, R]]) -> Generator[T, None]:
+    while items.step():
+        yield items.given()
+
+
 def no_more() -> NoReturn:
     raise StopIteration()
 

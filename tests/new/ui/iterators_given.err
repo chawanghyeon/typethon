@@ -1,0 +1,14 @@
+error[invalid-argument-type]: `run` has a version in a subclass, so it takes a list here, not an iterator
+  --> iterators_given.py:23:21
+   |
+23 |     return base.run(ones())
+   |                     ^^^^^^
+   = help: make a list of the items first, as `list(...)`
+
+error[invalid-argument-type]: argument 1 of `longest` must be list[int], got Iterator[int]
+  --> iterators_given.py:27:19
+   |
+27 |     print(longest(ones()), use(Child()))
+   |                   ^^^^^^
+
+2 errors

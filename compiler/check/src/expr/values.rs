@@ -142,11 +142,8 @@ impl<'a> FnCx<'_, 'a> {
             return Err(Failed);
         }
         let is_open = self.world.takes_items(value.unit, written.annotation);
-        let made = if is_open {
-            self.items_for(self.scope.unit, id, kind.as_ref())
-        } else {
-            self.expected(id, kind.as_ref())
-        }?;
+        let made =
+            if is_open { self.items_for(id, kind.as_ref()) } else { self.expected(id, kind.as_ref()) }?;
         let got = self.slot(made);
         if kind.is_none() && self.is_open_type(&got) && self.scope.in_program() {
             self.world.open_value(at, Vec::new());

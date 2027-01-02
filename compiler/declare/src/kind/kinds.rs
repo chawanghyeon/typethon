@@ -45,18 +45,19 @@ pub fn contract(world: &mut World, scope: &Scope, id: ExprId) -> Checked<(Mode, 
 
 impl World<'_> {
     pub fn takes_items(&self, unit: usize, annotation: Option<ExprId>) -> bool {
+        self.form_of(unit, annotation).is_some_and(|what| stands_as(&what) == Some("list"))
+    }
+
+    pub fn takes_steps(&self, unit: usize, annotation: Option<ExprId>) -> bool {
+        self.form_of(unit, annotation).is_some_and(|what| &*what == "Iterable")
+    }
+
+    fn form_of(&self, unit: usize, annotation: Option<ExprId>) -> Option<Name> {
         let exprs = &self.units[unit].module.exprs;
-        let of = annotation.and_then(|id| match &exprs[id].kind {
-            ExprKind::Subscript(of, _) => Some(*of),
-            _ => None,
-        });
-        let ExprKind::Name(name) = (match of {
-            Some(of) => &exprs[of].kind,
-            None => return false,
-        }) else {
-            return false;
+        let ExprKind::Subscript(of, _) = &exprs[annotation?].kind else {
+            return None;
         };
-        self.special(unit, name).is_some_and(|what| stands_as(&what) == Some("list"))
+        self.special(unit, exprs[*of].name()?)
     }
 }
 

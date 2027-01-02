@@ -241,6 +241,7 @@ names! {
     SEEN_TABLE = "seen_table",
     SET_OF_PACKAGE = "set_of_package",
     SET_XOR = "set_xor",
+    STEPS_LENT = "steps_lent",
     STR_ADD = "str_add",
     STR_ADD_3 = "str_add_3",
     STR_ADD_4 = "str_add_4",
@@ -276,6 +277,7 @@ names! {
     TUPLE_OF = "tuple_of",
     TUPLE_PLACE = "tuple_place",
     TURNED_ROWS = "turned_rows",
+    WIDENED = "widened",
     WRITE_STR = "write_str",
 }
 

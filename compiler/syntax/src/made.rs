@@ -3,11 +3,14 @@ use diagnostics::Span;
 use crate::Reader;
 use crate::exprs::arrow;
 use crate::tree::{
-    Binary, Call, Expr, ExprId, ExprKind, Function, Literal, Loop, Many, Name, Over, Param, Passing, Stmt,
-    StmtKind,
+    Binary, Call, Expr, ExprId, ExprKind, Function, Later, Literal, Loop, Many, Name, Over, Param, Passing,
+    Stmt, StmtKind,
 };
 
 const READERS: [&str; 6] = ["iter", "map", "filter", "zip", "enumerate", "reversed"];
+
+const WHOLE: [&str; 9] =
+    ["list", "set", "dict", "tuple", "frozenset", "join", "extend", "update", "fromkeys"];
 
 const FOLDS: [&str; 7] = ["sum", "any", "all", "sorted", "min", "max", "pow"];
 
@@ -61,6 +64,32 @@ impl Reader<'_> {
             params.iter().map(|param| self.exprs.add(ExprKind::Name(param.name.clone()), span)).collect();
         let value = self.exprs.add(ExprKind::Call(Call { callee: func, args, keywords: Vec::new() }), span);
         self.exprs.add(arrow(params, value, span), span)
+    }
+
+    pub(crate) fn steps_later(&mut self, call: &Call, whole: Span) {
+        let takes_all = match &self.exprs[call.callee].kind {
+            ExprKind::Name(name) | ExprKind::Attribute(_, name) => {
+                READERS.contains(&&**name) || FOLDS.contains(&&**name) || WHOLE.contains(&&**name)
+            }
+            _ => true,
+        };
+        let given = call.args.iter().copied().chain(call.keywords.iter().map(|word| word.value));
+        for arg in given.filter(|_| !takes_all).collect::<Vec<_>>() {
+            let steps = match &self.exprs[arg].kind {
+                ExprKind::Many { how: Many::Each, over, .. } => over.iter().all(|one| !one.is_async),
+                ExprKind::Call(call) => self.is_reader(call),
+                _ => false,
+            };
+            if !steps {
+                continue;
+            }
+            let copy = self.exprs.add(self.exprs[arg].kind.clone(), self.exprs[arg].span);
+            let made = self.as_generator(copy, whole);
+            let call = self.exprs.swap(copy, ExprKind::Ellipsis);
+            if let (StmtKind::Function(decl), ExprKind::Call(call)) = (made.kind, call) {
+                self.exprs.made_later(arg, Later { call, decl });
+            }
+        }
     }
 
     pub(crate) fn hoists(&mut self, call: &Call, whole: Span) {

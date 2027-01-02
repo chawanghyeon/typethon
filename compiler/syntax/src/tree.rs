@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ops::Index;
 use std::sync::Arc;
 
@@ -300,8 +301,17 @@ pub struct Stmt {
     pub span: Span,
 }
 
+#[derive(Debug)]
+pub struct Later {
+    pub call: Call,
+    pub decl: Function,
+}
+
 #[derive(Debug, Default)]
-pub struct Exprs(Vec<Expr>);
+pub struct Exprs {
+    all: Vec<Expr>,
+    later: BTreeMap<ExprId, Later>,
+}
 
 impl Class {
     pub fn own_name(&self) -> Name {
@@ -354,24 +364,32 @@ impl Stmt {
 
 impl Exprs {
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Expr> {
-        self.0.iter()
+        self.all.iter()
     }
 
     pub(crate) fn count(&self) -> usize {
-        self.0.len()
+        self.all.len()
     }
 
     pub(crate) fn since(&self, first: usize) -> impl Iterator<Item = ExprId> + use<> {
-        (first..self.0.len()).map(|at| ExprId(small(at)))
+        (first..self.all.len()).map(|at| ExprId(small(at)))
+    }
+
+    pub fn later(&self, id: ExprId) -> Option<&Later> {
+        self.later.get(&id)
+    }
+
+    pub(crate) fn made_later(&mut self, id: ExprId, later: Later) {
+        self.later.insert(id, later);
     }
 
     pub(crate) fn swap(&mut self, id: ExprId, kind: ExprKind) -> ExprKind {
-        std::mem::replace(&mut self.0[large(id.0)].kind, kind)
+        std::mem::replace(&mut self.all[large(id.0)].kind, kind)
     }
 
     pub(crate) fn add(&mut self, kind: ExprKind, span: Span) -> ExprId {
-        self.0.push(Expr { kind, span });
-        ExprId(small(self.0.len() - 1))
+        self.all.push(Expr { kind, span });
+        ExprId(small(self.all.len() - 1))
     }
 }
 
@@ -379,7 +397,7 @@ impl Index<ExprId> for Exprs {
     type Output = Expr;
 
     fn index(&self, id: ExprId) -> &Expr {
-        &self.0[large(id.0)]
+        &self.all[large(id.0)]
     }
 }
 

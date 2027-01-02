@@ -1,6 +1,7 @@
-use types::Type;
 use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::{FuncId, Mode, Type};
 
+use crate::func::funcs::{Func, Key};
 use crate::name::names::classes;
 use crate::world::World;
 use crate::{Checked, Failed};
@@ -24,5 +25,21 @@ impl World<'_> {
     pub fn pinned<T>(&mut self, span: Span, text: &str) -> Checked<T> {
         self.error_with(Code::PinnedIterator, span, text, Fix::help(PIN));
         Err(Failed)
+    }
+
+    pub fn stepped(&mut self, owner: FuncId, at: usize, kind: Type) -> Checked<FuncId> {
+        let key = Key::Stepped { owner, at, kind: kind.clone() };
+        if let Some(id) = self.made.get(&key) {
+            return Ok(*id);
+        }
+        let known = self.func(owner);
+        let mut params = known.params.clone().ok_or(Failed)?;
+        let param = params.get_mut(at).ok_or(Failed)?;
+        (param.kind, param.mode) = (kind, Mode::Keep);
+        let mut func = Func::written(known.scope.clone(), known.decl.ok_or(Failed)?, known.span);
+        (func.home, func.around, func.captured) = (known.home, known.around.clone(), known.captured);
+        (func.params, func.result, func.lends) = (Some(params), known.result.clone(), known.lends);
+        (func.is_told, func.waits) = (known.is_told, known.waits);
+        Ok(self.push(key, func))
     }
 }

@@ -50,6 +50,7 @@ pub enum Key {
     Derived(Derive, Type),
     Nested { owner: FuncId, at: u32, kinds: Vec<Type> },
     Adapter { owner: FuncId, class: ClassId },
+    Stepped { owner: FuncId, at: usize, kind: Type },
 }
 
 #[derive(Clone, Default)]
@@ -220,6 +221,7 @@ impl<'a> World<'a> {
             Key::Method { owner, args, .. } => format!("{}.{}", self.classes[*owner].name, listed(args)),
             Key::Derived(how, of) => format!("{how:?} {of}"),
             Key::Nested { owner: around, kinds, .. } => format!("{}.{}", owner(around), listed(kinds)),
+            Key::Stepped { owner: around, at, kind } => format!("{} {at} {kind}", owner(around)),
             Key::Adapter { owner: around, class } => {
                 format!("{} {}", owner(around), self.classes[*class].name)
             }
