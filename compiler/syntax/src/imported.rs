@@ -8,6 +8,10 @@ use crate::tree::{Import, ImportName, Name, Stmt, StmtKind};
 
 const LANGUAGE: [&str; 4] = ["abc", "dataclasses", "typethon", "typing"];
 
+pub(crate) fn is_language(module: &str) -> bool {
+    LANGUAGE.contains(&module)
+}
+
 pub const FORMS: [&str; 14] = [
     "AsyncGenerator",
     "AsyncIterator",
@@ -28,6 +32,7 @@ pub const FORMS: [&str; 14] = [
 #[derive(Default)]
 struct Names {
     bound: BTreeSet<String>,
+    twice: BTreeSet<String>,
     outside: BTreeSet<String>,
     depth: usize,
     read: BTreeSet<String>,
@@ -35,7 +40,9 @@ struct Names {
 
 impl Names {
     fn binds(&mut self, name: &str) {
-        self.bound.insert(name.to_owned());
+        if !self.bound.insert(name.to_owned()) {
+            self.twice.insert(name.to_owned());
+        }
         if self.depth == 0 {
             self.outside.insert(name.to_owned());
         }
@@ -114,6 +121,25 @@ impl Imported {
         }
     }
 
+    pub(crate) fn is_bound_once(&self, name: &str) -> bool {
+        self.names.bound.contains(name) && !self.names.twice.contains(name)
+    }
+
+    pub(crate) fn home(&self, expr: &py::Expr) -> Option<(String, String)> {
+        let written = dotted(expr)?;
+        let first = written.split('.').next().unwrap_or(&written);
+        if self.names.bound.contains(first) {
+            return None;
+        }
+        let rest = |known: &str| written.strip_prefix(known).and_then(|rest| rest.strip_prefix('.'));
+        let of_module = self.modules.iter().find_map(|(bound, module)| Some((module, rest(bound)?)));
+        if let Some((module, name)) = of_module {
+            return Some((module.clone(), name.to_owned()));
+        }
+        let (module, name) = self.parts.get(first)?;
+        Some((module.clone(), format!("{name}{}", &written[first.len()..])))
+    }
+
     fn meant(&self, expr: &py::Expr, is_inside: bool) -> Option<(String, String)> {
         let names = if is_inside { &self.names.bound } else { &self.names.outside };
         let is_hidden = |name: &str| names.contains(name);
@@ -134,7 +160,7 @@ impl Imported {
             }
             _ => return None,
         };
-        let is_form = LANGUAGE.contains(&&*module) || FORMS.contains(&&*name);
+        let is_form = is_language(&module) || FORMS.contains(&&*name);
         (is_form || self.in_bases).then_some((module, name))
     }
 

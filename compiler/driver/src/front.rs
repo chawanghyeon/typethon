@@ -5,7 +5,7 @@ use check::Input;
 use diagnostics::{Code, Diagnostic, Fix, Sources, Span, large};
 use mir::Body;
 use store::key;
-use syntax::{Module, Name};
+use syntax::{Around, Module, Name};
 use types::{FuncId, Function, Program, Type};
 
 use crate::Home;
@@ -100,8 +100,9 @@ pub(crate) fn stages(home: &Home, sources: &mut Sources, kind: Kind) -> Result<M
 
 fn read(home: &Home, sources: &mut Sources, kind: Kind) -> Result<Read, Vec<Diagnostic>> {
     let text = sources.0.first().map_or("", |source| source.text.as_str());
-    let mut module = syntax::read(0, text).map_err(|error| vec![error])?;
     let is_program = kind == Kind::Program;
+    let around = Around { text_of: &|name| home.text_of(name, is_program).map(|(_, text)| text), is_program };
+    let mut module = syntax::read_program(text, &around).map_err(|error| vec![error])?;
     let modules = home.imported(&module, sources, is_program).map_err(|error| vec![error])?;
     if !is_program {
         let has = |name: &str| home.home_of(name).is_some_and(|home| *home == *name);

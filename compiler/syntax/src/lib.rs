@@ -1,4 +1,5 @@
 mod around;
+mod decided;
 mod decorated;
 mod docs;
 mod exprs;
@@ -13,6 +14,7 @@ mod stmts;
 mod tree;
 mod updates;
 
+pub use decided::Around;
 pub use decorated::{decorator_name, root_name};
 pub use diagnostics;
 pub use imported::FORMS;
@@ -23,6 +25,7 @@ pub use tree::{
 };
 
 use diagnostics::{Code, Diagnostic, Span};
+use ruff_python_ast as py;
 use ruff_text_size::{Ranged, TextRange};
 
 pub(crate) struct Reader<'t> {
@@ -47,9 +50,23 @@ fn span(file: u32, range: TextRange) -> Span {
     Span { file, start: range.start().to_u32(), end: range.end().to_u32() }
 }
 
-pub fn read(file: u32, text: &str) -> Result<Module, Diagnostic> {
+fn parsed(file: u32, text: &str) -> Result<py::ModModule, Diagnostic> {
     let parsed = ruff_python_parser::parse_module(text)
         .map_err(|e| Diagnostic::new(Code::InvalidSyntax, span(file, e.location), e.error.to_string()))?;
+    Ok(parsed.into_syntax())
+}
+
+pub fn read_program(text: &str, around: &Around) -> Result<Module, Diagnostic> {
+    let mut whole = parsed(0, text)?;
+    decided::decided(&mut whole.body, around);
+    Ok(made(0, text, &whole))
+}
+
+pub fn read(file: u32, text: &str) -> Result<Module, Diagnostic> {
+    parsed(file, text).map(|whole| made(file, text, &whole))
+}
+
+fn made(file: u32, text: &str, whole: &py::ModModule) -> Module {
     let mut reader = Reader {
         file,
         text,
@@ -59,9 +76,8 @@ pub fn read(file: u32, text: &str) -> Result<Module, Diagnostic> {
         defaults: Vec::new(),
         private: None,
         nesting: nested::Nesting::default(),
-        imported: imported::Imported::of(&parsed.syntax().body),
+        imported: imported::Imported::of(&whole.body),
     };
-    let whole = parsed.syntax();
     let mut body = Vec::new();
     for stmt in &whole.body {
         let made = reader.block(std::slice::from_ref(stmt));
@@ -79,5 +95,5 @@ pub fn read(file: u32, text: &str) -> Result<Module, Diagnostic> {
         body = decorated::Decorated::new(&mut reader.exprs).applied(body);
     }
     let span = reader.span(whole);
-    Ok(Module { exprs: reader.exprs, body, span })
+    Module { exprs: reader.exprs, body, span }
 }

@@ -43,6 +43,12 @@ smallest that compiles.
 `typing.Optional`, `collections.abc.Callable` and `dc` of `from dataclasses import dataclass as dc` each become the name of the
 form, with the import that binds it. A name the file also gives to something else keeps the module in front, as `enum.Enum`.
 
+`decided.rs` runs before that on the tree of the program alone: an `if` whose test is known when the file is compiled, as
+`sys.version_info >= (3, 11)`, `sys.platform == "win32"` or a constant made of them, is replaced by the branch that runs, so the
+other one may name what typethon lacks. The values come from the `__facts__` of the library module, each a text that holds a
+literal, `platform@macos` only on that system. The imports under `if TYPE_CHECKING:` stand in its place, and a `try` that only
+imports what typethon has loses its `except ImportError`. Rust decides the same by `#[cfg]`, before names are resolved.
+
 A function of a module of `library/` with `@property` at the top level is called where its name is read, as `sys.stdout`.
 
 ## `compiler/declare`

@@ -1,0 +1,8 @@
+error[unresolved-import]: typethon has no module `orjson`
+ --> import_tried_and_absent.py:2:5
+  |
+2 |     import orjson
+  |     ^^^^^^^^^^^^^
+  = help: a program holds no Python; to call a package of Python, build this file with `--module` and import it from Python
+
+1 error

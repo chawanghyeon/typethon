@@ -29,6 +29,15 @@ __lacks__ = {
     "path": "leave the line out: a file beside this one is imported by its name",
     "setrecursionlimit": "leave the line out: a call goes as deep as the stack is large",
 }
+__facts__ = {
+    "byteorder": '"little"',
+    "implementation.name": '"cpython"',
+    "platform@linux": '"linux"',
+    "platform@macos": '"darwin"',
+    "version_info": '(3, 14, 0, "final", 0)',
+    "version_info.major": "3",
+    "version_info.minor": "14",
+}
 
 
 class VersionInfo(NamedTuple):

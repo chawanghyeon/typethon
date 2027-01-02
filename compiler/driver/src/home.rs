@@ -86,6 +86,13 @@ impl Home {
         Ok(())
     }
 
+    pub(crate) fn text_of(&self, name: &str, is_program: bool) -> Option<(PathBuf, String)> {
+        let path = self.folder.join(name.replace('.', "/")).with_extension("py");
+        let other = path.with_extension("module.py");
+        let path = if !is_program && other.is_file() { other } else { path };
+        fs::read_to_string(&path).ok().map(|text| (path, text))
+    }
+
     pub(crate) fn imported(
         &self,
         program: &Module,
@@ -95,11 +102,8 @@ impl Home {
         let mut found: Imported = Vec::new();
         let mut waiting = program.imports();
         while let Some(name) = waiting.pop() {
-            let path = self.folder.join(name.replace('.', "/")).with_extension("py");
-            let other = path.with_extension("module.py");
-            let path = if !is_program && other.is_file() { other } else { path };
             let is_known = &*name == "builtins" || found.iter().any(|(known, _)| *known == name);
-            let Some(text) = (!is_known).then(|| fs::read_to_string(&path).ok()).flatten() else {
+            let Some((path, text)) = (!is_known).then(|| self.text_of(&name, is_program)).flatten() else {
                 continue;
             };
             let file = diagnostics::small(sources.0.len());
