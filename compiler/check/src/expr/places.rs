@@ -429,6 +429,14 @@ impl FnCx<'_, '_> {
         if let Some(all) = self.world.sides_of(&self.of(made)) {
             return self.tuple_item(made, &all, at, span);
         }
+        if let Type::Union(all) = self.of(made)
+            && all.iter().all(|one| self.world.sides_of(one).is_some())
+        {
+            return self.by_member(made, span, |cx, one| {
+                let sides = cx.world.sides_of(&cx.of(one)).ok_or(Failed)?;
+                cx.tuple_item(one, &sides, at, span)
+            });
+        }
         if let Some(read) = self.key_read(made, at, span)? {
             return Ok(read);
         }

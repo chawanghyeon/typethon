@@ -1,0 +1,5 @@
+[<AddressFamily.AF_INET: 2>] [<SocketKind.SOCK_STREAM: 1>]
+True 2 2
+[<AddressFamily.AF_INET: 2>] [<SocketKind.SOCK_STREAM: 1>]
+[<Signals.SIGINT: 2>, <Signals.SIGTERM: 15>] 2
+<Signals.SIGINT: 2>

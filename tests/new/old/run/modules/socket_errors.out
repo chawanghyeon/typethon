@@ -1,0 +1,8 @@
+ConnectionRefusedError True
+True
+True
+TimeoutError timed out
+BlockingIOError True
+[Errno 9] Bad file descriptor
+bind(): port must be 0-65535.
+Timeout value out of range

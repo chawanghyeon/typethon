@@ -152,7 +152,7 @@ unsafe extern "C" fn tt_child_start(
     told(started)
 }
 
-fn again(mut work: impl FnMut() -> c_int) -> i64 {
+pub(crate) fn again(mut work: impl FnMut() -> c_int) -> i64 {
     loop {
         let found = work();
         let error = Error::last_os_error();
@@ -188,10 +188,11 @@ unsafe extern "C" fn tt_files_ready(_state: &mut State, into: *mut i64, count: i
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_file_unblock(_state: &mut State, file: i64) -> i64 {
+unsafe extern "C" fn tt_file_blocks(_state: &mut State, file: i64, blocks: bool) -> i64 {
     let file = lent(file).as_raw_fd();
     again(|| unsafe {
         let now = fcntl(file, GET_FLAGS);
-        if now < 0 { now } else { fcntl(file, SET_FLAGS, now | UNBLOCKED) }
+        let wanted = if blocks { now & !UNBLOCKED } else { now | UNBLOCKED };
+        if now < 0 { now } else { fcntl(file, SET_FLAGS, wanted) }
     })
 }

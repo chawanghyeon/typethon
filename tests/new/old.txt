@@ -871,6 +871,7 @@ run/modules/argparse_shown_by_command.py
 run/modules/argparse_texts_like_hidden_names.py
 run/modules/argparse_type_error_shown.py
 run/modules/argparse_values.py
+run/modules/broadcast_address.py
 run/modules/calendar_bad_month.py
 run/modules/changed_globals.py
 run/modules/class_named_json_value.py
@@ -897,6 +898,7 @@ run/modules/csv_line_num.py
 run/modules/csv_names.py
 run/modules/csv_rows_before_a_failure.py
 run/modules/csv_strict_and_tuples.py
+run/modules/datagram_of_size_zero.py
 run/modules/difflib_beside_subprocess.py
 run/modules/environ_as_a_value.py
 run/modules/environ_name_with_equals.py
@@ -1044,9 +1046,16 @@ run/modules/shutil_archives.py
 run/modules/shutil_move_into_itself.py
 run/modules/shutil_system.py
 run/modules/shutil_trees.py
+run/modules/signal_and_socket_members.py
 run/modules/signal_choices.py
 run/modules/signal_number_unknown.py
 run/modules/small_library_members.py
+run/modules/socket_addresses.py
+run/modules/socket_errors.py
+run/modules/socket_flags.py
+run/modules/socket_hosts.py
+run/modules/socket_send_of_much.py
+run/modules/socket_streams.py
 run/modules/standard_input_kept.py
 run/modules/statistics_far_from_one.py
 run/modules/statistics_of_equal_data.py

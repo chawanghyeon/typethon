@@ -1,0 +1,17 @@
+127.0.0.1 r True
+b'ONE\n' b'ZWEI \xc3\x9c\nTHREE'
+5.0 5.0
+4 bytearray(b'ping\x00\x00')
+True True 0
+b'still' -1
+-1 True
+b''
+127.0.0.1 80 (<AddressFamily.AF_INET: 2>, <SocketKind.SOCK_STREAM: 1>, 6)
+AF_INET6 SOCK_DGRAM ('::1', 443, 0, 0) ('::1', 443)
+20480 123456 b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01'
+<socket.socket fd=N, family=2, type=2, proto=0, laddr=('127.0.0.1', PORT)>
+<socket.socket [closed] fd=-1, family=2, type=2, proto=0>
+True
+OSError [Errno 9] Bad file descriptor
+ValueError dualstack_ipv6 requires AF_INET6 family
+OSError 

@@ -1,0 +1,11 @@
+127.0.0.1 127.0.0.1 None
+b'hello' b'hello'
+b' there' True
+-1
+True True
+5.0 3 b'abc'
+b'done'
+True 11
+4
+b'ping' True
+True True 6 '' ('127.0.0.1', 80)

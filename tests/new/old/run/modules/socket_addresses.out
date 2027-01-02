@@ -1,0 +1,20 @@
+127.0.0.1 b'\x7f\x00\x00\x01' 127.0.0.1
+10.1 b'\n\x00\x00\x01' 10.0.0.1
+256.1.1.1 illegal IP address string passed to inet_aton
+text illegal IP address string passed to inet_aton
+v4 192.168.0.1
+v4 illegal IP address string passed to inet_pton
+v6 ::1
+v4 illegal IP address string passed to inet_pton
+v6 2001:db8::1
+v4 illegal IP address string passed to inet_pton
+v6 illegal IP address string passed to inet_pton
+neither
+packed IP wrong length for inet_ntoa
+invalid length of packed IP address string
+invalid length of packed IP address string
+unknown address family 9999
+embedded null character
+127.0.0.1 127.0.0.1 0.0.0.0
+1.0.0.127.in-addr.arpa
+True no such name

@@ -54,7 +54,7 @@ def process_signal(of: int, signal: int, is_group: bool) -> int: ...
 def files_ready(into: Raw[int], count: int, millis: int) -> int: ...
 
 
-def file_unblock(file: int) -> int: ...
+def file_blocks(file: int, blocks: bool) -> int: ...
 
 
 def kept(args: Kept) -> Kept:
@@ -445,7 +445,7 @@ class Popen[T: (str, bytes)]:
                 into.flush()
             except BrokenPipeError:
                 pass
-            file_unblock(into.fileno())
+            file_blocks(into.fileno(), False)
 
     def __exchange(self: inout[Self], timeout: float | None, start: float) -> None:
         files: Raw[int] = raw_new(6)
