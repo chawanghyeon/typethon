@@ -1,0 +1,7 @@
+a (b'\x00\x01\xff', ['x', 'y'])
+e (b'', [''])
+u (b'h\xc3\xa9llo \xe4\xb8\x96\xe7\x95\x8c', ['ü'])
+zz None
+[('a', 'blob', 'x,y'), ('d', 'text', 't'), ('e', 'blob', ''), ('u', 'blob', 'ü')]
+['x,y!', 't!', '!', 'ü!']
+[(None,), (b'\xff\x00',)]

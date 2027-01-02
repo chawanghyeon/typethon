@@ -8,7 +8,8 @@ def served(answer: bytes, method: str = "GET", body: str | bytes | None = None) 
         connection.request(method, "/x?y=1", body, {"X-A": "1", "Host": "h"})
         peer, _ = server.accept()
         got = peer.recv(65536)
-        while not got.endswith((b"\n\r\n", b"text", b"\xff")) or b"Length: 4" in got and got.endswith(b"\n"):
+        size = 4 if b"Length: 4" in got else 2 if b"Length: 2" in got else 0
+        while len(got.partition(b"\r\n\r\n")[2]) < size:
             got += peer.recv(65536)
         print(got)
         peer.sendall(answer)

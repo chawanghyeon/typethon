@@ -1,0 +1,11 @@
+IntegrityError: UNIQUE constraint failed: t.a
+IntegrityError: NOT NULL constraint failed: t.b
+OperationalError: no such table: nope
+OperationalError: near "SELEC": syntax error
+ProgrammingError: You can only execute one statement at a time.
+Incorrect number of bindings supplied. The current statement uses 1, and there are 2 supplied.
+You did not supply a value for binding parameter :a.
+executemany() can only execute DML statements.
+Incorrect number of bindings supplied. The current statement uses 1, and there are 0 supplied.
+ProgrammingError: Cannot operate on a closed database.
+Cannot operate on a closed database.

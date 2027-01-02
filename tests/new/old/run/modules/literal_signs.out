@@ -1,0 +1,19 @@
+-1 -1
++1 1
+-(1) -1
++(2.5) 2.5
+[-1, +2, -3] [-1, 2, -3]
+{'a': -0.5} {'a': -0.5}
+--1 ValueError
++-1 ValueError
+-+1 ValueError
+++1 ValueError
+- + 2.5 ValueError
+-(+3) ValueError
+[1, ++2] ValueError
+{'a': -+0} ValueError
+--0 ValueError
+-(-(1)) ValueError
+-- SyntaxError
+-(+ SyntaxError
+- - 'a' ValueError

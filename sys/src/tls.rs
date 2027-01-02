@@ -1,16 +1,9 @@
-use std::ffi::{CStr, CString, c_char, c_int, c_long, c_ulong, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_long, c_ulong};
 
+use crate::loaded::{Pointer, first, named};
 use crate::processes::small;
 use crate::state::{State, Str, Text};
 use crate::strings::{signed, size};
-
-type Pointer = *mut c_void;
-
-unsafe extern "C" {
-    fn dlopen(path: *const c_char, how: c_int) -> Pointer;
-    fn dlsym(library: Pointer, name: *const c_char) -> Pointer;
-    fn dlclose(library: Pointer) -> c_int;
-}
 
 #[cfg(target_os = "macos")]
 const LIBRARIES: [&CStr; 5] = [
@@ -26,7 +19,6 @@ const LIBRARIES: [&CStr; 3] = [c"libssl.so.3", c"libssl.so.1.1", c"libssl.so"];
 const BUNDLES: [&CStr; 3] =
     [c"/etc/ssl/cert.pem", c"/etc/ssl/certs/ca-certificates.crt", c"/etc/pki/tls/certs/ca-bundle.crt"];
 
-const NOW: c_int = 2;
 const SET_MODE: c_int = 33;
 const SET_LEAST_VERSION: c_int = 123;
 const SET_HOST: c_int = 55;
@@ -72,13 +64,6 @@ struct Calls {
     reason: unsafe extern "C" fn(c_ulong) -> *const c_char,
 }
 
-unsafe fn named<F: Copy>(library: Pointer, name: &CStr) -> Option<F> {
-    unsafe {
-        let found = dlsym(library, name.as_ptr());
-        if found.is_null() { None } else { Some(std::mem::transmute_copy(&found)) }
-    }
-}
-
 impl Calls {
     unsafe fn of(library: Pointer) -> Option<Self> {
         unsafe {
@@ -112,17 +97,7 @@ impl Calls {
     }
 
     fn loaded() -> Option<Self> {
-        LIBRARIES.iter().find_map(|path| unsafe {
-            let library = dlopen(path.as_ptr(), NOW);
-            if library.is_null() {
-                return None;
-            }
-            let found = Self::of(library);
-            if found.is_none() {
-                dlclose(library);
-            }
-            found
-        })
+        first(&LIBRARIES, |library| unsafe { Self::of(library) })
     }
 
     fn said(&self) -> String {
@@ -217,8 +192,9 @@ unsafe fn session_at<'s>(session: i64) -> &'s mut Session {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_tls_client_end(_state: &mut State, client: i64) {
+unsafe extern "C" fn tt_tls_client_end(_state: &mut State, client: i64) -> bool {
     unsafe { drop(Box::from_raw(std::ptr::with_exposed_provenance_mut::<Client>(size(client)))) };
+    false
 }
 
 #[unsafe(no_mangle)]
@@ -327,6 +303,7 @@ unsafe extern "C" fn tt_tls_said(state: &mut State, session: i64, is_untrusted: 
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_tls_end(_state: &mut State, session: i64) {
+unsafe extern "C" fn tt_tls_end(_state: &mut State, session: i64) -> bool {
     unsafe { drop(Box::from_raw(std::ptr::with_exposed_provenance_mut::<Session>(size(session)))) };
+    false
 }

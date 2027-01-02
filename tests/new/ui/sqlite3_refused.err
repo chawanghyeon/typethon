@@ -1,0 +1,45 @@
+error[invalid-assignment]: `conn.row_factory` takes the class `Row` alone
+  --> sqlite3_refused.py:12:24
+   |
+12 |     conn.row_factory = Other
+   |                        ^^^^^
+
+error[invalid-assignment]: `conn.row_factory` takes the class `Row` alone
+  --> sqlite3_refused.py:13:24
+   |
+13 |     conn.row_factory = lambda cursor, row: row
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-assignment]: `conn.row_factory` takes the class `Row` alone
+  --> sqlite3_refused.py:14:24
+   |
+14 |     conn.row_factory = None
+   |                        ^^^^
+
+error[unsupported-syntax]: `date` is no value that SQLite stores
+  --> sqlite3_refused.py:15:5
+   |
+15 |     conn.execute("SELECT ?", (date(2020, 1, 2),))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write it as a text or a number, as in `when.isoformat()` or `str(price)`
+
+error[unresolved-attribute]: unknown method `create_function`
+  --> sqlite3_refused.py:16:5
+   |
+16 |     conn.create_function("f", 1, abs)
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+error[optional-value]: `conn.execute("SELECT 1").fetchone()` may be None, so typethon cannot read an item of it
+  --> sqlite3_refused.py:17:13
+   |
+17 |     total = conn.execute("SELECT 1").fetchone()[0] + 1
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[unsupported-syntax]: typethon has no `ast.parse`: typethon reads no Python source; `ast.literal_eval` reads a literal
+  --> sqlite3_refused.py:18:18
+   |
+18 |     print(total, ast.parse("1"))
+   |                  ^^^^^^^^^^^^^^
+
+7 errors

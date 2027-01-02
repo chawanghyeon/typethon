@@ -953,6 +953,7 @@ run/modules/json_loads_bytes.py
 run/modules/json_long_floats.py
 run/modules/json_names_imported.py
 run/modules/json_of_unions.py
+run/modules/library_ast.py
 run/modules/library_beside_same_names.py
 run/modules/library_bisect_any_items.py
 run/modules/library_calls_no_method.py
@@ -976,6 +977,7 @@ run/modules/library_inspect_cleandoc.py
 run/modules/library_ipaddress.py
 run/modules/library_ipaddress_networks.py
 run/modules/library_itertools_more.py
+run/modules/library_locale.py
 run/modules/library_logging_files.py
 run/modules/library_lru_cache.py
 run/modules/library_partial_variables.py
@@ -996,8 +998,10 @@ run/modules/library_warnings_catch_first.py
 run/modules/library_warnings_held.py
 run/modules/library_warnings_same_name.py
 run/modules/library_zipfile_errors.py
+run/modules/literal_signs.py
 run/modules/local_named_as_import.py
 run/modules/local_named_as_module.py
+run/modules/locale_form_elsewhere.py
 run/modules/logging_argument_configures.py
 run/modules/logging_basic.py
 run/modules/logging_level_text.py
@@ -1083,6 +1087,20 @@ run/modules/socket_hosts.py
 run/modules/socket_in_a_task.py
 run/modules/socket_send_of_much.py
 run/modules/socket_streams.py
+run/modules/sqlite_basics.py
+run/modules/sqlite_commit_refused.py
+run/modules/sqlite_cursor_loops.py
+run/modules/sqlite_description.py
+run/modules/sqlite_errors.py
+run/modules/sqlite_last_row_tested.py
+run/modules/sqlite_manager.py
+run/modules/sqlite_null_parameter.py
+run/modules/sqlite_owned.py
+run/modules/sqlite_row_as_dict.py
+run/modules/sqlite_rows_unpacked.py
+run/modules/sqlite_script_refused.py
+run/modules/sqlite_transactions.py
+run/modules/sqlite_warning.py
 run/modules/ssl_names_of_no_host.py
 run/modules/ssl_verify_mode.py
 run/modules/standard_input_kept.py

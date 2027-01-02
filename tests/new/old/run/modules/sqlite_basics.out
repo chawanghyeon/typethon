@@ -1,0 +1,17 @@
+3 1
+True
+False
+1 ann 1.5
+2 bob None
+3 cy 3.25
+4 di 4.5
+5 ed None
+6 fay 0.5
+(2, 'bob')
+None
+[(1,), (2,)]
+[(3,), (4,), (5,), (6,)]
+None
+2 8
+-1
+6 ann

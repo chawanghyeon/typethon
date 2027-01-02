@@ -1,0 +1,59 @@
+1
+-17
+4
+0
+-0.0
+1000
+3735928559
+15
+5
+3.5
+0.5
+5.0
+1000.0
+1.025
+'a'
+"it's"
+"tab\t nl\n q' back\\ bell\x07"
+'Aé😀'
+'raw\\n'
+'text'
+'onetwothree'
+'line\nnext'
+'joined line'
+True
+False
+None
+[]
+[1, 2.5, 'x', None, [True, []]]
+[1, 2]
+1
+'text'
+{}
+{'a': 1, 'b': {'c': [1, 2]}}
+[1, 2]
+{'k': -1, 'v': 2.5}
+SyntaxError ''
+SyntaxError '[1, 2'
+SyntaxError '[1 2]'
+SyntaxError '(1]'
+SyntaxError "'open"
+SyntaxError "'''open"
+SyntaxError "{'a' 1}"
+SyntaxError "{'a': }"
+SyntaxError '012'
+SyntaxError '1abc'
+SyntaxError '0xg'
+SyntaxError '1\n2'
+SyntaxError "'\\x1'"
+ValueError True 'name'
+ValueError True 'f(1)'
+ValueError True '1 + 2'
+ValueError True "-'a'"
+ValueError True '[x for x in []]'
+ValueError True 'a.b'
+ValueError True "'a' 'b'[0]"
+81
+[1, 2, 3]
+(1, 'one')
+b 4.0

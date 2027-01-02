@@ -1,0 +1,13 @@
+(0,)
+(0,) (1,) (1,)
+UNIQUE constraint failed: t.n
+UNIQUE constraint failed: t.n
+UNIQUE constraint failed: t.n
+[(1, None)]
+[(1, None)] (('n', None, None, None, None, None, None), ('more', None, None, None, None, None, None))
+[(1, None)] (('n', None, None, None, None, None, None), ('more', None, None, None, None, None, None))
+[(1, None, None)] (('n', None, None, None, None, None, None), ('more', None, None, None, None, None, None), ('again', None, None, None, None, None, None))
+[]
+[]
+(2,)
+Cannot operate on a closed database.

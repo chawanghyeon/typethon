@@ -1,0 +1,4 @@
+inserted True
+IntegrityError FOREIGN KEY constraint failed
+False 0
+False 1

@@ -35,6 +35,7 @@ impl FnCx<'_, '_> {
         if &**name == "sort" {
             return self.sort_sent(made, name, call, span);
         }
+        self.wanted = wanted.cloned();
         self.sent_to(made, name, call, span)
     }
 
@@ -124,7 +125,7 @@ impl FnCx<'_, '_> {
         call: &ast::Call,
         span: Span,
     ) -> Checked<ExprId> {
-        let kind = self.of(made);
+        let (kind, wanted) = (self.of(made), self.wanted.take());
         if self.is_package(&kind) {
             let method = self.package_attribute(made, name, span)?;
             return self.package_called(method, call, span);
@@ -138,10 +139,16 @@ impl FnCx<'_, '_> {
         if let Some(done) = self.several_sets(made, name, call, span)? {
             return Ok(done);
         }
-        self.sent_known(made, name, call, span)
+        self.sent_known(made, name, (call, wanted), span)
     }
 
-    fn sent_known(&mut self, made: ExprId, name: &Name, call: &ast::Call, span: Span) -> Checked<ExprId> {
+    fn sent_known(
+        &mut self,
+        made: ExprId,
+        name: &Name,
+        (call, wanted): (&ast::Call, Option<Type>),
+        span: Span,
+    ) -> Checked<ExprId> {
         let kind = self.of(made);
         if let Some(done) = self.mapping_sent(made, name, call, span)? {
             return Ok(done);
@@ -153,7 +160,9 @@ impl FnCx<'_, '_> {
             && let Some(at) =
                 self.method_of_bytes(class, name, call)?.or_else(|| self.counted_method(class, name, call))
         {
+            self.wanted = wanted;
             let (func, made_args) = self.method_for(class, at, call, span)?;
+            self.wanted = None;
             let exprs = &self.world.units[self.world.func(func).scope.unit].module.exprs;
             if self.world.func(func).has(exprs, "property") {
                 let gives = self.result_of(func, span)?;

@@ -32,6 +32,41 @@ impl<'a> FnCx<'_, 'a> {
         Ok(Some(out))
     }
 
+    pub(crate) fn class_set(
+        &mut self,
+        target: ast::ExprId,
+        value: ast::ExprId,
+    ) -> Checked<Option<Vec<StmtKind>>> {
+        let given = self.class_at(value);
+        if given.is_none() && !matches!(self.exprs[value].kind, Ast::Lambda(_)) {
+            return Ok(None);
+        }
+        let Some((_, _, (own, func))) = self.property_set(target)? else { return Ok(None) };
+        let Some((class, decl)) = self.class_taken(func) else { return Ok(None) };
+        if given != Some(decl) {
+            return self.takes_one_class(target, &class, value);
+        }
+        let span = self.exprs[value].span;
+        let none = self.literal(&ast::Literal::None, span)?;
+        Ok(Some(vec![self.send(func, own, vec![none], span).map(StmtKind::Expr)?]))
+    }
+
+    fn class_taken(&self, func: types::FuncId) -> Option<(Name, usize)> {
+        let set = self.world.func(func);
+        let unit = set.scope.unit;
+        let wanted = self.takes_classes(unit, set.decl?.params.last()?.annotation)?;
+        let exprs = &self.world.units[unit].module.exprs;
+        let Ast::Subscript(_, wanted) = exprs[wanted].kind else { return None };
+        let wanted = exprs[wanted].name()?;
+        Some((wanted.clone(), self.world.class_named(unit, wanted)?))
+    }
+
+    fn takes_one_class<T>(&mut self, target: ast::ExprId, class: &Name, value: ast::ExprId) -> Checked<T> {
+        let shown = self.world.text(self.scope.unit, target);
+        let text = format!("`{shown}` takes the class `{class}` alone");
+        self.fail(Code::InvalidAssignment, self.exprs[value].span, text)
+    }
+
     fn sent_to_setter(
         &mut self,
         (own, func): (ExprId, types::FuncId),
@@ -42,6 +77,9 @@ impl<'a> FnCx<'_, 'a> {
         let [_, param] = params.as_slice() else {
             return Err(Failed);
         };
+        if let Some((class, _)) = self.class_taken(func) {
+            return self.takes_one_class(target, &class, given.written);
+        }
         let shown = self.world.text(self.scope.unit, target).into();
         let made = self.fits(&shown, &param.kind, given)?;
         self.send(func, own, vec![made], self.exprs[target].span).map(StmtKind::Expr)

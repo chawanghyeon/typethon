@@ -1,0 +1,2 @@
+NOT NULL constraint failed: reading.probe
+[('PH', 1.5, 'ok'), ('ph', None, None)] ph

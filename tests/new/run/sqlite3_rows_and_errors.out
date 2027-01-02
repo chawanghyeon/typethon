@@ -1,0 +1,44 @@
+None -1 1 None None
+False 0 ''
+1 1 True
+2 5
+no [(3,)]
+IntegrityError UNIQUE constraint failed: people.id 1555 SQLITE_CONSTRAINT_PRIMARYKEY
+IntegrityError NOT NULL constraint failed: people.name 1299 SQLITE_CONSTRAINT_NOTNULL
+OperationalError no such table: nope
+OperationalError near "SELEC": syntax error
+ProgrammingError You can only execute one statement at a time.
+[]
+[]
+[(1,)]
+ProgrammingError the query contains a null character
+[(4, 'new')]
+OperationalError Could not decode to UTF-8 column 'q' with text '�A'
+Incorrect number of bindings supplied. The current statement uses 2, and there are 1 supplied.
+You did not supply a value for binding parameter :a.
+Binding 1 has no name, but you supplied a dictionary (which has only names).
+Incorrect number of bindings supplied. The current statement uses 1, and there are 2 supplied.
+executemany() can only execute DML statements.
+ann 1.5
+박 0.5
+bo 2.0
+new None
+(('id', None, None, None, None, None, None), ('name', None, None, None, None, None, None), ('score', None, None, None, None, None, None))
+(1, 'ann', 1.5) 3 ann 1.5 True
+[(2, '박', 0.5)] [(3, 'bo', 2.0), (4, 'new', None)] None []
+[(1, 'ann', 1.5), (2, '박', 0.5), (3, 'bo', 2.0), (4, 'new', None)] 10
+(4,)
+['ann', 'bo', 'new', '박'] {'ann': 1, 'bo': 3, 'new': 4, '박': 2}
+[(None, 1, 1.5, b'\x00\xff', 'é'), (1, 'x', None, 4, 5), (1, 'b', None, 2.5, 0), (1, 2.0, None, None, None)]
+(b'\x00\xff',)
+ann 1 1 ['id', 'full name'] {'id': 1, 'full name': 'ann'} [1, 'ann'] (1, 'ann') 2
+박 2 2 ['id', 'full name'] {'id': 2, 'full name': '박'} [2, '박'] (2, '박') 2
+bo 3 3 ['id', 'full name'] {'id': 3, 'full name': 'bo'} [3, 'bo'] (3, 'bo') 2
+new 4 4 ['id', 'full name'] {'id': 4, 'full name': 'new'} [4, 'new'] (4, 'new') 2
+No item with that key
+True
+[{"id": 1, "name": "ann", "score": 1.5}, {"id": 2, "name": "\ubc15", "score": 0.5}, {"id": 3, "name": "bo", "score": 2.0}, {"id": 4, "name": "new", "score": null}]
+[(3,)]
+ProgrammingError Cannot operate on a closed database.
+Cannot operate on a closed database.
+unable to open database file True

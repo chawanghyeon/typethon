@@ -68,6 +68,19 @@ impl<'a> FnCx<'_, 'a> {
         self.fail_with(Code::InvalidCall, self.exprs[id].span, text, help)
     }
 
+    fn set_alone(
+        &mut self,
+        target: ast::ExprId,
+        value: ast::ExprId,
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Checked<Option<Vec<StmtKind>>> {
+        match self.class_set(target, value)? {
+            Some(done) => Ok(Some(done)),
+            None => self.trimmed((target, value), wanted, span),
+        }
+    }
+
     fn assign(&mut self, targets: &[ast::ExprId], value: ast::ExprId, span: Span) -> Checked<Vec<StmtKind>> {
         let wanted = targets.first().and_then(|target| self.wanted_in(*target, value));
         self.iterates = matches!(self.exprs[value].kind, AstKind::Call(_)).then_some(value);
@@ -78,7 +91,7 @@ impl<'a> FnCx<'_, 'a> {
             return Ok(done);
         }
         if let [target] = targets
-            && let Some(done) = self.trimmed((*target, value), wanted.as_ref(), span)?
+            && let Some(done) = self.set_alone(*target, value, wanted.as_ref(), span)?
         {
             return Ok(done);
         }

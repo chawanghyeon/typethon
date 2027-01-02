@@ -1,0 +1,10 @@
+None []
+None
+None
+None
+(('id', None, None, None, None, None, None), ('한글 [x]', None, None, None, None, None, None), ('1 + 1', None, None, None, None, None, None))
+['id', '한글 [x]', '1 + 1']
+['id', 'name'] []
+['id', 'name']
+no such column: nope None
+[{'id': 1, 'name': 'é'}, {'id': 2, 'name': 'b'}, {'id': 3, 'name': 'c'}]

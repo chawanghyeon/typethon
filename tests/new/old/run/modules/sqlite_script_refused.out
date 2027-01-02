@@ -1,0 +1,4 @@
+open before True
+ValueError embedded null character
+open after True
+rows after rollback [(0,)]

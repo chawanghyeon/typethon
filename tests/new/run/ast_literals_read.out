@@ -1,0 +1,62 @@
+'1' -> 1
+'-1' -> -1
+'+2' -> 2
+'- 3' -> -3
+'1_000' -> 1000
+'0x1F' -> 31
+'-0b101' -> -5
+'0o17' -> 15
+'1.5' -> 1.5
+'.5' -> 0.5
+'5.' -> 5.0
+'1e3' -> 1000.0
+'-1E-3' -> -0.001
+"'a'" -> a
+'"b\\n"' -> b
+
+"'a' 'b'" -> ab
+"r'\\n'" -> \n
+"'''x\ny'''" -> x
+y
+"b'ab\\xff'" -> b'ab\xff'
+"b'a' b'b'" -> b'ab'
+"'\\x41\\u00e9\\U0001f600\\101'" -> Aé😀A
+'True' -> True
+'None' -> None
+"[1, 'a', None]" -> [1, 'a', None]
+'(1, 2)' -> (1, 2)
+'(1,)' -> (1,)
+'()' -> ()
+'(1)' -> 1
+'1, 2' -> (1, 2)
+'[]' -> []
+'{}' -> {}
+"{'a': [1, {'b': (2, 3)}]}" -> {'a': [1, {'b': (2, 3)}]}
+'  1  ' -> 1
+'[1,\n 2, # two\n 3]' -> [1, 2, 3]
+"{'a': 1, 'a': 2,}" -> {'a': 2}
+'' SyntaxError invalid syntax (<unknown>, line 0)
+'  ' SyntaxError invalid syntax (<unknown>, line 0)
+'[1' SyntaxError '[' was never closed (<unknown>, line 1)
+'1]' SyntaxError unmatched ']' (<unknown>, line 1)
+'(1]' SyntaxError closing parenthesis ']' does not match opening parenthesis '(' (<unknown>, line 1)
+'1 2' SyntaxError invalid syntax (<unknown>, line 1)
+'[1 2]' SyntaxError invalid syntax. Perhaps you forgot a comma? (<unknown>, line 1)
+"'a" SyntaxError unterminated string literal (detected at line 1) (<unknown>, line 1)
+"'''a" SyntaxError unterminated triple-quoted string literal (detected at line 1) (<unknown>, line 1)
+'01' SyntaxError leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers (<unknown>, line 1)
+'1_' SyntaxError invalid decimal literal (<unknown>, line 1)
+'0x' SyntaxError invalid hexadecimal literal (<unknown>, line 1)
+'1e' SyntaxError invalid decimal literal (<unknown>, line 1)
+'1abc' SyntaxError invalid decimal literal (<unknown>, line 1)
+'{1 2}' SyntaxError invalid syntax. Perhaps you forgot a comma? (<unknown>, line 1)
+'$' SyntaxError invalid syntax (<unknown>, line 1)
+'\n1' -> 1
+x 3 True
+x ValueError
+f(1) ValueError
+1 + 2 ValueError
+a.b ValueError
+-'a' ValueError
+not 1 ValueError
+f'{1}' ValueError
