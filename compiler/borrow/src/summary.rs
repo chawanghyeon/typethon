@@ -5,6 +5,7 @@ use mir::types::syntax::diagnostics::{large, small};
 use mir::types::{ClassId, FuncId, Mode, Program, Type, natives};
 use mir::{BlockId, Body, Callee, Effect, End, Operand, Place, Root, Value, of_end, of_step, operands};
 
+use crate::assigned::ends;
 use crate::replaced::{Handed, Slot, handed, slots};
 use crate::traced::Traced;
 
@@ -135,6 +136,7 @@ impl<'a> Summaries<'a> {
         let mut found = Summary::default();
         let mut traced = Traced::new(body, self.program);
         let mut lent = Traced::new(body, self.program);
+        let mut runs = false;
         for block in &body.blocks {
             if let End::Yield { unwind, .. } = &block.end
                 && let End::Call { unwind, .. } = &body.blocks[large(unwind.0)].end
@@ -144,8 +146,7 @@ impl<'a> Summaries<'a> {
             let mut see = |effect: Effect| match effect {
                 Effect::Fill(place) => traced.follow(place),
                 Effect::End(place) => {
-                    let of = body.kind(place, &self.program.classes, &self.program.values);
-                    found.calls.extend(self.enders(&of));
+                    runs |= !self.ended_by(body, place).is_empty();
                 }
                 Effect::Read(Place { root: Root::Global(at), .. })
                 | Effect::Move(Place { root: Root::Global(at), .. }) => {
@@ -170,11 +171,18 @@ impl<'a> Summaries<'a> {
                 args.iter().filter(is_changed).for_each(|arg| traced.lent(arg));
             }
         }
+        if runs {
+            ends(body, self.program, &mut |_, place| found.calls.extend(self.ended_by(body, place)));
+        }
         let (changes, through) = traced.found();
         found.changes = changes;
         found.through = through.into_iter().flat_map(|func| self.called(Callee::Virtual(func))).collect();
         found.lends = lent.found().0;
         found
+    }
+
+    fn ended_by(&self, body: &Body, place: &Place) -> Vec<FuncId> {
+        self.enders(&body.kind(place, &self.program.classes, &self.program.values))
     }
 
     fn runs_on_close(&self, body: &Body, unwind: BlockId) -> bool {

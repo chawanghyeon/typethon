@@ -5,6 +5,7 @@ use mir::{
     operands,
 };
 
+use crate::assigned::ends;
 use crate::conflicts::TWO_FIRST;
 use crate::held::{Held, State, joined, overlap, shortened, whole};
 use crate::live::{Live, Lives};
@@ -20,6 +21,7 @@ pub(crate) struct Loans<'a> {
     pub(crate) tasks: &'a Tasks,
     pub(crate) sources: &'a Sources,
     pub(crate) found: Vec<Diagnostic>,
+    at: (usize, usize),
 }
 
 pub(crate) fn check(
@@ -34,7 +36,7 @@ pub(crate) fn check(
         .locals
         .iter()
         .any(|local| local.hold == Hold::Ref || points(local) || borrows(local) || calls(local));
-    let mut loans = Loans { body, program, known, tasks, sources, found: Vec::new() };
+    let mut loans = Loans { body, program, known, tasks, sources, found: Vec::new(), at: (0, 0) };
     let lives = Lives::new(body, &program.classes);
     let mut starts: Vec<Option<State>> = vec![None; body.blocks.len()];
     starts[0] = Some(State::new());
@@ -52,8 +54,9 @@ pub(crate) fn check(
             }
         }
     }
-    for (block, start) in body.blocks.iter().zip(starts) {
+    for (at, (block, start)) in body.blocks.iter().zip(starts).enumerate() {
         if let Some(mut now) = start {
+            loans.at.0 = at;
             loans.told_block(block, &mut now, &lives);
         }
     }
@@ -314,6 +317,7 @@ impl Loans<'_> {
     fn told_block(&mut self, block: &Block, now: &mut State, lives: &Lives) {
         let live = lives.steps(block);
         for (at, step) in block.steps.iter().enumerate() {
+            self.at.1 = at;
             let mut effects = Vec::new();
             of_step(&step.kind, &mut |effect| effects.push(effect));
             for effect in effects {
@@ -374,11 +378,21 @@ impl Loans<'_> {
                 let of = self.body.kind(place, &self.program.classes, &self.program.values);
                 self.write(place, "end", now, at);
                 let changes = self.known.changes(&self.known.enders(&of));
+                let before = self.found.len();
                 self.told_globals(&changes, &[], now, at);
+                if self.found.len() > before && !self.ends_here() {
+                    self.found.truncate(before);
+                }
             }
             Effect::Read(place) => self.read(place, now, at),
             Effect::Fill(_) => {}
         }
+    }
+
+    fn ends_here(&self) -> bool {
+        let mut is_held = false;
+        ends(self.body, self.program, &mut |at, _| is_held |= at == self.at);
+        is_held
     }
 
     fn is_holder(&self, place: &Place) -> bool {

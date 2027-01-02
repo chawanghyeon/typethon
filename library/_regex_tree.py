@@ -36,43 +36,29 @@ MAX_GROUPS = 1073741823
 
 
 class PatternError(Exception):
+    msg: str
+    pattern: str | bytes | None
+    pos: int | None
+    lineno: int | None
+    colno: int | None
+
     def __init__(self, msg: str, pattern: str | bytes | None = None, pos: int | None = None) -> None:
-        self._msg: str = msg
-        self._pattern: str | bytes | None = pattern
-        self._pos: int | None = pos
-        self._lineno: int | None = None
-        self._colno: int | None = None
+        self.msg = msg
+        self.pattern = pattern
+        self.pos = pos
+        self.lineno = None
+        self.colno = None
         whole = msg
         if pattern is not None and pos is not None:
             letters = pattern if isinstance(pattern, str) else pattern.decode("latin-1")
             line = letters.count("\n", 0, pos) + 1
             column = pos - letters.rfind("\n", 0, pos)
-            self._lineno = line
-            self._colno = column
+            self.lineno = line
+            self.colno = column
             whole = f"{msg} at position {pos}"
             if "\n" in letters:
                 whole = f"{whole} (line {line}, column {column})"
         super().__init__(whole)
-
-    @property
-    def msg(self) -> str:
-        return self._msg
-
-    @property
-    def pattern(self) -> str | bytes | None:
-        return self._pattern
-
-    @property
-    def pos(self) -> int | None:
-        return self._pos
-
-    @property
-    def lineno(self) -> int | None:
-        return self._lineno
-
-    @property
-    def colno(self) -> int | None:
-        return self._colno
 
 
 class Node:

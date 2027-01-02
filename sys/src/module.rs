@@ -283,8 +283,7 @@ unsafe fn shown(state: *mut State, error: &mut Boxed) -> Option<Owned> {
         let mut into = EMPTY;
         let raised = show([address(std::ptr::from_mut(error).cast())].as_ptr(), &raw mut into);
         crate::state::forget(&mut *state);
-        let made = std::ptr::with_exposed_provenance_mut(into.bits.try_into().unwrap_or(0));
-        (!raised).then_some(Owned(made))
+        (!raised).then(|| Owned(std::ptr::with_exposed_provenance_mut(into.bits.try_into().unwrap_or(0))))
     }
 }
 

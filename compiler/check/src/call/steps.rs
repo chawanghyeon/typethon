@@ -2,9 +2,9 @@ use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, ExprKind as Ast, Many};
 use types::{ExprId, ExprKind, FuncId, ParamType, Type};
 
-use crate::Checked;
 use crate::call::args::Arguments;
 use crate::context::FnCx;
+use crate::{Checked, Failed};
 use declare::func::infer::Binding;
 use declare::func::iterators::NEXT;
 use declare::func::lent::inside;
@@ -69,6 +69,13 @@ impl FnCx<'_, '_> {
         (self.world.takes_steps(func.scope.unit, written) && self.world.fits(&gives, &of)).then_some(of)
     }
 
+    fn runs_as_written(&self, all: &Arguments) -> bool {
+        let class = all.own.and_then(|own| self.of(own).class());
+        class.is_some_and(|class| {
+            self.world.overriding(self.world.infos[large(class.0)].decl, &all.name).is_empty()
+        })
+    }
+
     pub(super) fn taken_by_steps(
         &mut self,
         all: &mut Arguments,
@@ -76,6 +83,11 @@ impl FnCx<'_, '_> {
         value: ExprId,
     ) -> Checked<()> {
         let span = self.tree[value].span;
+        if all.is_virtual && self.runs_as_written(all) {
+            all.is_virtual = false;
+            let own = all.own.map(|own| self.of(own)).ok_or(Failed)?;
+            all.id = self.world.stepped(all.id, 0, own)?;
+        }
         if all.is_virtual {
             let name = &all.name;
             let text =

@@ -3,6 +3,7 @@ use types::syntax::{ExprId, ExprKind};
 use types::{FuncId, Mode, Type};
 
 use crate::func::funcs::{Func, Key};
+use crate::kind::kinds::boxed;
 use crate::name::names::classes;
 use crate::world::World;
 use crate::{Checked, Failed};
@@ -47,7 +48,8 @@ impl World<'_> {
         let known = self.func(owner);
         let mut params = known.params.clone().ok_or(Failed)?;
         let param = params.get_mut(at).ok_or(Failed)?;
-        (param.kind, param.mode) = (kind, Mode::Keep);
+        let is_self = at == 0 && known.home.is_some() && boxed(&param.kind) == kind;
+        (param.kind, param.mode) = (kind, if is_self { param.mode } else { Mode::Keep });
         let mut func = Func::written(known.scope.clone(), known.decl.ok_or(Failed)?, known.span);
         (func.home, func.around, func.captured) = (known.home, known.around.clone(), known.captured);
         (func.params, func.result, func.lends) = (Some(params), known.result.clone(), known.lends);

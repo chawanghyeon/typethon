@@ -35,12 +35,41 @@ struct Moves<'a> {
 pub(crate) fn check(body: &Body, program: &Program, sources: &Sources) -> Vec<Diagnostic> {
     let known = assigned(body, &program.classes, &program.values);
     let mut moves = Moves { body, program, sources, moves: Vec::new(), uses: Vec::new(), found: Vec::new() };
-    for (at, start) in known.starts.iter().enumerate() {
-        if at == 0 || start.iter().any(|state| *state != 0) {
-            moves.block(at, &known);
-        }
+    for at in (0..body.blocks.len()).filter(|at| is_reached(&known, *at)) {
+        moves.block(at, &known);
     }
     moves.told()
+}
+
+fn is_reached(known: &Assigned, at: usize) -> bool {
+    at == 0 || known.starts[at].iter().any(|state| *state != 0)
+}
+
+fn parts_held(paths: &Paths, now: &[u8], place: &Place) -> Vec<Place> {
+    let is_held = |at: usize| paths.state(now, at) & HELD != 0;
+    let whole = paths.exact(place).map(|at| &paths.all[at]);
+    let parts =
+        whole.filter(|path| path.below.len() == path.count && !path.below.iter().all(|at| is_held(*at)));
+    let Some(path) = parts else {
+        let is_gone = paths.state_of(now, place).is_some_and(|state| state & HELD == 0);
+        return if is_gone { Vec::new() } else { vec![place.clone()] };
+    };
+    let part = |at: &usize| {
+        let fields = paths.all[*at].fields.iter().map(|field| Inside::Field(*field));
+        Place { root: place.root, path: fields.collect() }
+    };
+    path.below.iter().filter(|at| is_held(**at)).map(part).collect()
+}
+
+pub(crate) fn ends(body: &Body, program: &Program, see: &mut dyn FnMut(Point, &Place)) {
+    let known = assigned(body, &program.classes, &program.values);
+    for (at, block) in body.blocks.iter().enumerate().filter(|(at, _)| is_reached(&known, *at)) {
+        after(&known.paths, block, &mut known.starts[at].clone(), &mut |now, (effect, step)| {
+            if let Effect::End(place) = effect {
+                parts_held(&known.paths, now, place).iter().for_each(|part| see((at, step), part));
+            }
+        });
+    }
 }
 
 impl Moves<'_> {

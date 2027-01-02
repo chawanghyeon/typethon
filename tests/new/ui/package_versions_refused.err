@@ -1,0 +1,13 @@
+error[unresolved-import]: typethon has no `importlib.resources.files`: a program runs without the packages of Python; read a file beside this one through `Path(__file__).parent`
+ --> package_versions_refused.py:2:1
+  |
+2 | from importlib.resources import files
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: typethon has no `importlib.metadata.version`: a program runs without the packages of Python; write the version as a constant, as `VERSION = "1.2.0"`, or build this file with `--module`
+ --> package_versions_refused.py:6:11
+  |
+6 |     print(importlib.metadata.version("typethon"))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

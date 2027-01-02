@@ -42,7 +42,7 @@ const REFUSED: [(&str, &str); 5] = [
     ),
 ];
 
-const LACKING: [(&str, &str); 12] = [
+const LACKING: [(&str, &str); 11] = [
     (
         "threading",
         "typethon runs one thread, as its borrow checker assumes; use `asyncio.create_task` for work that overlaps",
@@ -54,10 +54,6 @@ const LACKING: [(&str, &str); 12] = [
     (
         "multiprocessing",
         "a second process gets a copy of the program's objects, which no type describes; call the function in a loop, or start another program with `subprocess.run`",
-    ),
-    (
-        "importlib",
-        "every module of the program is known when it is compiled; write `import` at the top of the file, and read a file beside this one through `Path(__file__).parent`",
     ),
     ("builtins", "a builtin is read by its own name"),
     (

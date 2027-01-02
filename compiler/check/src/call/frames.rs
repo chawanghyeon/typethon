@@ -43,10 +43,11 @@ impl FnCx<'_, '_> {
                 .ok_or(Failed)?;
             gives = self.package_type()?;
         }
+        let is_lent = gives.lent().is_some();
         let (local, read) = self.kept(made);
         let (first, item) = self.step_and_item(read, span)?;
         let (more, goes_on) = self.kept(first);
-        let shown = self.answer_shown(item, (item, false)).ok_or(Failed)?;
+        let shown = self.answer_shown(item, (item, is_lent)).ok_or(Failed)?;
         let (kept, given) = self.kept(shown);
         let (caught, error) = self.caught_error(span)?;
         let throws = self.world.library_for(functions::THROWN_ON, vec![gives, result.clone()])?;

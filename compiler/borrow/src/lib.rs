@@ -17,8 +17,8 @@ mod traced;
 mod waiting;
 
 use mir::Body;
-use mir::types::syntax::diagnostics::{Code, Diagnostic, Sources, Span};
-use mir::types::{Ends, Program};
+use mir::types::syntax::diagnostics::{Code, Diagnostic, Fix, Sources, Span, large};
+use mir::types::{Ends, Program, Signature};
 
 pub use mir;
 
@@ -28,9 +28,13 @@ pub fn check(bodies: &[Body], program: &Program, sources: &Sources) -> (Ends, Ve
     let (mut order, mut found) = endings::order(program, &known);
     let mut seen = std::collections::BTreeSet::new();
     for body in bodies {
-        let wrong = assigned::check(body, program, sources);
+        let mut wrong = assigned::check(body, program, sources);
         if wrong.is_empty() {
             found.extend(loans::check(body, program, (&known, &tasks, sources)));
+        }
+        let signature = &program.signatures[large(body.id.0)];
+        if signature.is_adapter && program.offered.to_python {
+            wrong.drain(..).take(1).for_each(|_| found.push(not_given(signature)));
         }
         found.extend(wrong);
         found.extend(kept::check(body, program));
@@ -47,6 +51,13 @@ pub fn check(bodies: &[Body], program: &Program, sources: &Sources) -> (Ends, Ve
     let told: Vec<(Span, String)> = found.iter().map(|one| (one.span, one.message.clone())).collect();
     found.retain(|one| !told.iter().any(|(span, text)| *text == one.message && is_within(*span, one.span)));
     (order, found)
+}
+
+fn not_given(signature: &Signature) -> Diagnostic {
+    let name = &signature.name;
+    let text = format!("Python cannot be given `{name}` yet, because of a type it takes or gives");
+    let help = format!("start its name with `_`, or keep `{name}` inside the module");
+    Diagnostic::new(Code::InvalidExport, signature.span, text).with(Fix::help(help))
 }
 
 fn is_within(one: Span, other: Span) -> bool {

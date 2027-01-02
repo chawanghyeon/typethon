@@ -20,7 +20,7 @@ pub(crate) struct Sent<'c> {
 
 pub(super) struct Arguments {
     pub(super) id: FuncId,
-    own: Option<ExprId>,
+    pub(super) own: Option<ExprId>,
     pub(super) is_virtual: bool,
     pub(super) name: Name,
     pub(super) params: Option<Vec<ParamType>>,
@@ -82,7 +82,7 @@ impl FnCx<'_, '_> {
         for (number, (at, given)) in written.iter().enumerate().filter(|(_, (at, _))| Some(*at) != rest) {
             self.argument_made(&mut all, &sent, (number, *at, *given))?;
         }
-        let Arguments { id, params, words, mut made, .. } = all;
+        let Arguments { id, is_virtual, params, words, mut made, .. } = all;
         let params = params.ok_or(Failed)?;
         if let Some(rest) = rest {
             let given = written.iter().zip(sent.made.iter().copied().chain(std::iter::repeat(None)));

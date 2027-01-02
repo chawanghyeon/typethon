@@ -96,8 +96,9 @@ NUMBERS: Cell[list[int]] = cell([0])
 
 
 def next_number() -> int:
-    NUMBERS.at()[0] += 1
-    return NUMBERS.at()[0]
+    numbers = NUMBERS
+    numbers.at()[0] += 1
+    return numbers.at()[0]
 
 
 class Parts:

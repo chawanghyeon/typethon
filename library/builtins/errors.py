@@ -96,10 +96,10 @@ class BaseException:
         self.__exit: int = 0
         self.__origin: Origin = no_origin()
         self.__trace: str = ""
-        self.__cause__: BaseException | None = None
-        self.__context__: BaseException | None = None
         self.__suppress_context__: bool = False
         self.__notes: list[str] = []
+        self.__cause__: BaseException | None = None
+        self.__context__: BaseException | None = None
 
     @property
     def args(self) -> tuple[str, ...]:

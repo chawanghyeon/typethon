@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{self as ast, Literal, Many, Name, Passing};
 use types::{
@@ -328,15 +330,28 @@ impl FnCx<'_, '_> {
         Ok(())
     }
 
-    fn no_part(&mut self, shown: &Shown, word: &str) -> Checked<()> {
+    fn at_class(&mut self, shown: &Shown, (code, text, help): (Code, String, String)) -> Checked<()> {
         let info = self.world.infos[large(shown.class.0)].decl;
         let span = self.world.units[0].found.classes.get(info).map_or(shown.span, |(_, span)| *span);
+        self.fail_with(code, span, text, Fix::help(help))
+    }
+
+    fn no_part(&mut self, shown: &Shown, word: &str) -> Checked<()> {
         let text = format!(
             "Python cannot be given `{}.{word}` yet, because of a type it takes or gives",
             shown.name
         );
         let help = format!("start its name with `_`, or keep `{}` inside the module", shown.name);
-        self.fail_with(Code::InvalidExport, span, text, Fix::help(help))
+        self.at_class(shown, (Code::InvalidExport, text, help))
+    }
+
+    fn no_equality(&mut self, shown: &Shown, field: &Field) -> Checked<()> {
+        let text = format!(
+            "Python compares `{}` objects by their fields, and `{}` objects compare by identity in CPython",
+            shown.name, field.kind
+        );
+        let help = format!("add `@dataclass` to `{}`, or write `@dataclass(eq=False)` here", field.kind);
+        self.at_class(shown, (Code::UnsupportedOperator, text, help))
     }
 
     fn object_data(&mut self, shown: &Shown, parts: &mut Parts) -> Checked<()> {
@@ -347,8 +362,19 @@ impl FnCx<'_, '_> {
         let none = self.library(functions::PACKAGE_OF_NONE, Vec::new(), shown.span)?;
         parts.tell(format!("data {}", if data.is_frozen { "frozen" } else { "open" }), none);
         let whole = self.world.type_of(shown.class);
+        let fields = self.world.classes[shown.class].fields.clone();
+        let apart = fields.iter().find(|field| {
+            let class = field.kind.class().filter(|class| self.is_own(*class));
+            class.is_some_and(|class| !self.world.is_comparable(class))
+        });
+        if let Some(field) =
+            apart.filter(|_| data.equals && self.world.find_method(shown.class, "__eq__").is_none())
+        {
+            return self.no_equality(shown, field);
+        }
+        let is_shown = data.shows && self.world.unshown(&own, false, &mut BTreeSet::new()).is_none();
         let known: [(bool, &str, &str, Helper); 5] = [
-            (data.shows, "method", "__repr__", functions::OUTSIDE_REPR),
+            (is_shown, "method", "__repr__", functions::OUTSIDE_REPR),
             (data.equals, "same", "__eq__", functions::OUTSIDE_SAME),
             (data.orders, "same", "__lt__", functions::OUTSIDE_LESS),
             (data.orders, "same", "__le__", functions::OUTSIDE_MOST),

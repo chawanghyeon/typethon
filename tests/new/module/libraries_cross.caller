@@ -1,0 +1,17 @@
+import importlib.metadata
+import re
+
+import libraries_cross as m
+
+cards = [m.Card("a"), m.Card("b")]
+print([card.name for card in m.cards(cards)], m.many([1], [2, 3]), m.Hand(cards[0], 2).size)
+print(m.known(), m.unknown("zzz"), m.starts("json"))
+for how in ("package", "pattern", "status", "http"):
+    try:
+        m.fails(how)
+    except importlib.metadata.PackageNotFoundError as error:
+        print("package", error, error.name, error.args)
+    except re.error as error:
+        print("pattern", error, error.msg, error.pos)
+    except Exception as error:
+        print(type(error).__module__, type(error).__name__, error)

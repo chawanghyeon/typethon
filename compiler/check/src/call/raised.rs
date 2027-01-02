@@ -22,10 +22,10 @@ impl FnCx<'_, '_> {
 
     pub(super) fn error_known(&mut self, class: ClassId, at: ExprId, span: Span) -> Checked<Option<ExprId>> {
         let decl = &self.world.class_decls[self.world.infos[large(class.0)].decl];
-        let Some(home) = self.world.python_home(decl.unit, &decl.decl.name) else {
+        let Some([home, name]) = self.world.python_home(decl.unit, &decl.decl.name) else {
             return Ok(None);
         };
-        let args = [&home, &home, &decl.decl.name].map(|text| self.text_literal(text, span));
+        let args = [&home, &home, &name].map(|text| self.text_literal(text, span));
         let of = self.library(functions::PACKAGE_PART, args.to_vec(), span)?;
         let way = self.error_way(class, span)?;
         self.library(functions::OUTSIDE_ERROR_KNOWN, vec![at, of, way], span).map(Some)
@@ -44,16 +44,34 @@ impl FnCx<'_, '_> {
         self.world.classes[class].fields.iter().cloned().enumerate().skip(count).collect()
     }
 
-    pub(crate) fn error_goes(&self, of: &Type) -> bool {
-        let Some(class) = of.class().filter(|class| self.world.is_sent_error(*class)) else {
-            return false;
-        };
+    fn field_goes(&self, kind: &Type) -> bool {
         let is_own = |one: &Type| {
             one.class().is_some_and(|one| self.is_programs(one) && self.world.is_sent_error(one))
         };
-        let crosses =
-            |kind: Type| !self.world.classes.reaches(vec![kind.clone()], is_own) && self.goes_out(&kind);
-        self.error_fields(class).into_iter().all(|(_, field)| crosses(field.kind))
+        !self.world.classes.reaches(vec![kind.clone()], is_own) && self.goes_out(kind)
+    }
+
+    fn fields_sent(&self, class: ClassId) -> Vec<(usize, Field)> {
+        self.error_fields(class).into_iter().filter(|(_, field)| self.field_goes(&field.kind)).collect()
+    }
+
+    fn is_whole_error(&self, class: ClassId) -> bool {
+        self.error_fields(class).iter().all(|(_, field)| self.field_goes(&field.kind))
+    }
+
+    fn whole_above(&self, class: ClassId) -> ClassId {
+        let mut at = class;
+        while let Some(base) = self.world.classes[at].base.filter(|_| !self.is_whole_error(at)) {
+            at = base;
+        }
+        at
+    }
+
+    pub(crate) fn error_goes(&self, of: &Type) -> bool {
+        of.class().filter(|class| self.world.is_sent_error(*class)).is_some_and(|class| {
+            let decl = &self.world.class_decls[self.world.infos[large(class.0)].decl];
+            self.is_whole_error(class) || self.world.python_home(decl.unit, &decl.decl.name).is_some()
+        })
     }
 
     pub(super) fn sent_errors(&mut self) -> Vec<(Name, ClassId)> {
@@ -126,7 +144,7 @@ impl FnCx<'_, '_> {
     pub(super) fn error_way(&mut self, class: ClassId, span: Span) -> Checked<ExprId> {
         let (base, own) = (self.base_error()?, self.world.own_type(class));
         let many = self.package_list()?;
-        let names = self.error_fields(class);
+        let names = self.fields_sent(class);
         let names = names.iter().map(|(_, field)| Step::of(self.text_literal(&field.name, span))).collect();
         let mut args = vec![self.filled(types::syntax::Many::List, names, vec![Type::Str], span)?];
         let ways = [
@@ -156,13 +174,13 @@ impl FnCx<'_, '_> {
             Derive::Sends => {
                 let seen = self.seen_as(given, of.clone());
                 let mut steps = Vec::new();
-                for (at, field) in self.error_fields(class) {
+                for (at, field) in self.fields_sent(class) {
                     let part = self.add(ExprKind::Field(seen, at), field.kind, span);
                     steps.push(Step::of(self.package_shown(part).ok_or(Failed)?));
                 }
                 self.packages_listed(steps, span)?
             }
-            _ => self.error_made((class, given), &mut out, span)?,
+            _ => self.error_made((self.whole_above(class), given), &mut out, span)?,
         };
         out.push(StmtKind::Return(Some(answer)));
         Ok(out)

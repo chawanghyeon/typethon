@@ -715,7 +715,7 @@ def many_of_package[T](of: PackageObject, wanted: str) -> tuple[T, ...]:
     rows: list[T] = []
     for item in package_rows(of, TUPLE, wanted):
         rows.append(raw_typed(item, rows))
-    return tuple(rows)
+    return tuple_of(rows)
 
 
 def set_of_package[T](of: PackageObject, wanted: str) -> set[T]:

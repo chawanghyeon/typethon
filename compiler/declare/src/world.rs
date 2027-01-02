@@ -203,12 +203,14 @@ impl<'a> World<'a> {
         self.modules.iter().find(|(_, home)| **home == unit).map(|(name, _)| name.clone())
     }
 
-    pub fn python_home(&self, unit: usize, name: &str) -> Option<Name> {
-        let own = self.module_named(unit).filter(|module| !module.starts_with('_'));
-        let offers = |(module, home): &(&Name, &usize)| {
+    pub fn python_home(&self, unit: usize, name: &str) -> Option<[Name; 2]> {
+        let (home, at) = self.modules.iter().find(|(module, home)| {
             !module.starts_with('_') && self.member(**home, name).is_some_and(|(from, _)| from == unit)
-        };
-        own.or_else(|| self.modules.iter().find(offers).map(|(module, _)| module.clone()))
+        })?;
+        let known = self.member(*at, name)?;
+        let is_second = |one: &&Name| ***one != *name && self.member(*at, one) == Some(known.clone());
+        let oldest = self.units[*at].found.exported.iter().find(is_second);
+        Some([home.clone(), oldest.map_or_else(|| name.into(), Clone::clone)])
     }
 
     pub fn member(&self, unit: usize, name: &str) -> Option<(usize, Bound)> {

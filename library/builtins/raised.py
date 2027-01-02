@@ -75,7 +75,10 @@ def error_filled(of: PackageObject, error: BaseException, way: Way) -> None:
     args = package(py_error_args(error._BaseException__text, "" if quoted is None else quoted))
     package_write(of, "args", args)
     for name, part in zip(way.names, way.sends(error)):
-        package_write(of, name, part)
+        try:
+            package_write(of, name, part)
+        except AttributeError:
+            pass
 
 
 def error_sent(error: BaseException) -> PackageObject | None:

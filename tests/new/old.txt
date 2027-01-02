@@ -1037,6 +1037,7 @@ run/modules/module_names.py
 run/modules/names_beside_library_modules.py
 run/modules/none_arguments_of_libraries.py
 run/modules/open_chosen_modes.py
+run/modules/open_update_modes.py
 run/modules/os_descriptors.py
 run/modules/os_environ.py
 run/modules/os_environ_constants.py

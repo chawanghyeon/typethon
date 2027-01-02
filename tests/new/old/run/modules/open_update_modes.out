@@ -1,0 +1,36 @@
+'alpha\n' 6
+6 17 ''
+5 '\nbeta\ngamma\n'
+True True True
+'ALPHA\nbeta\ngamma\n'
+12
+{"runs": 10}
+4 ''
+['one\n', 'two\n']
+'one\n'
+14 ''
+'one\ntwo\nthree\n'
+16890 19890
+'a\nb\n'
+a
+b
+
+exists
+b'012' 2 5 b'56' 7
+8 1 b'9'
+4 4 2 4
+b'01\x00\x00end'
+0 b'0' 1 9
+b'01\x00\x00end+?'
+b'line\n' 5 b'rest'
+'a\r\nb\n'
+['a\n', 'b\n']
+b'c\r\n'
+'a\nb\n'
+['a\n', 'b\n']
+b'c\r\n'
+data.txt 6 False
+'shown\n'
+True data.txt
+<stdout>
+'_io.StringIO' object has no attribute 'name'
