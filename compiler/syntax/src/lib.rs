@@ -12,6 +12,7 @@ mod packages;
 mod patterns;
 mod shared;
 mod stmts;
+mod templates;
 mod tree;
 mod updates;
 
@@ -60,6 +61,9 @@ fn parsed(file: u32, text: &str) -> Result<py::ModModule, Diagnostic> {
 pub fn read_around(file: u32, text: &str, around: &Around) -> Result<Module, Diagnostic> {
     let mut whole = parsed(file, text)?;
     decided::decided(&mut whole.body, around);
+    if file == 0 {
+        templates::expanded(&mut whole.body);
+    }
     Ok(made(file, text, &whole))
 }
 

@@ -1,0 +1,20 @@
+error[invalid-async]: cannot await str
+  --> awaited_function_typed_as_plain.py:13:22
+   |
+13 |         return await func(*args, **kwargs)
+   |                      ^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: `fetch` is Callable[[str], Awaitable[str]], but this parameter takes Callable[[str], str]
+  --> awaited_function_typed_as_plain.py:19:11
+   |
+19 | async def fetch(key: str) -> str:
+   |           ^^^^^
+   = help: an `async def` gives its result once it is awaited: take `Callable[..., Awaitable[T]]`, with `T` for that result
+
+error[invalid-async]: cannot await str
+  --> awaited_function_typed_as_plain.py:25:17
+   |
+25 |     print(await fetch("a"))
+   |                 ^^^^^^^^^^
+
+3 errors

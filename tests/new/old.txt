@@ -739,6 +739,7 @@ run/functions/closures_read_numbers.py
 run/functions/coroutine_starts_itself.py
 run/functions/coroutine_value_cancelled.py
 run/functions/coroutine_value_nested.py
+run/functions/decorator_never_used.py
 run/functions/default_arguments.py
 run/functions/default_displays.py
 run/functions/empty_defaults.py

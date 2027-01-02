@@ -49,6 +49,14 @@ other one may name what typethon lacks. The values come from the `__facts__` of 
 literal, `platform@macos` only on that system. The imports under `if TYPE_CHECKING:` stand in its place, and a `try` that only
 imports what typethon has loses its `except ImportError`. Rust decides the same by `#[cfg]`, before names are resolved.
 
+`templates.rs` runs next and applies each decorator of the program whose types use a `ParamSpec`. For `@timed` above
+`def add(a: int, b: int = 2) -> int` it writes four things in place of the function: `add$of`, which is the function with plain
+positional parameters; `timed$add`, a copy of the decorator in which `P` is `[int, int]` and `func(*args, **kwargs)` is
+`func(a$, b$)`; the value `add$by = timed$add(add$of)`, made when the module loads; and `add` with its written signature,
+which returns `add$by(a, b)`. So defaults, keywords and `inout` work as written, and every later step sees plain functions. Of a
+method, the copy and the value stand below the class. The names with `$` are not offered to Python. C++ makes a template into code
+per use in the same way. A wrapper that reads `args` itself is refused, because the copy has no such tuple.
+
 A module of `library/` whose name starts with `_` is shared by others, as `_days.py` (dates as numbers of days), `_clock.py` (the
 clocks and zones of the system) and `_strptime.py` are by `time`.
 

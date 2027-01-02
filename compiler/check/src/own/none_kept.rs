@@ -30,6 +30,14 @@ impl FnCx<'_, '_> {
         }
     }
 
+    fn calls_a_value(&mut self, id: ast::ExprId) -> bool {
+        let Ast::Call(call) = &self.exprs[id].kind else { return false };
+        let callee = call.callee;
+        let is_name = self.exprs[callee].name().is_some();
+        let of = if is_name { self.quiet_type(callee) } else { Type::Unknown };
+        matches!(of, Type::Func(_)) || self.world.classes.is_closure(&of)
+    }
+
     fn stored_value(&mut self, id: ast::ExprId, made: ExprId, alone: Option<Edit>) -> Checked<ExprId> {
         let id = match self.exprs[id].kind {
             Ast::Call(_) if self.of(made) == Type::None => id,
@@ -81,6 +89,9 @@ impl FnCx<'_, '_> {
             }
             _ => None,
         };
+        if self.of(made) == Type::None && self.calls_a_value(value) {
+            return Ok(made);
+        }
         self.stored_value(value, made, alone)
     }
 }

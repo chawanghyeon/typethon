@@ -1,0 +1,32 @@
+enter add 1
+leave add
+enter add 2
+leave add
+enter add 3
+leave add
+3 38 2
+enter shaky 1
+leave shaky
+12
+enter shaky 2
+again 0 invalid literal for int() with base 10: 'x'
+enter shaky 3
+again 1 invalid literal for int() with base 10: 'x'
+enter shaky 4
+gave up invalid literal for int() with base 10: 'x'
+await fetch
+abab <4>
+hi me
+yo me
+enter push_ 1
+leave push_
+[1, 2]
+enter deposit 1
+leave Account.deposit
+enter deposit 2
+leave Account.deposit
+enter shown 1
+leave Account.shown
+enter zero 1
+leave Account.zero
+4 14 [14] 0

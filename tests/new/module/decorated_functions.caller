@@ -1,0 +1,10 @@
+import decorated_functions as made
+
+print(made.add(1, scale=3), made.add(1, 2))
+account = made.Account(3)
+print(account.deposit(amount=1), account.deposit())
+print([name for name in dir(made.Account) if "$" in name])
+try:
+    made.Account()
+except TypeError as error:
+    print(type(error).__name__)

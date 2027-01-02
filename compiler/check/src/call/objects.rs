@@ -397,7 +397,7 @@ impl FnCx<'_, '_> {
             let func = self.world.method(shown.class, &name).ok_or(Failed)?;
             let params = self.world.func(func).params.clone().unwrap_or_default();
             let word = name.strip_suffix('=');
-            if self.abstract_told((func, &name), shown.span, parts)? {
+            if name.contains('$') || self.abstract_told((func, &name), shown.span, parts)? {
                 continue;
             }
             let is_own = |one: &ParamType| self.world.crosses_as_class(&one.kind) == Some(shown.class);

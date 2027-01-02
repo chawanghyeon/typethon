@@ -240,6 +240,11 @@ impl<'a> FnCx<'_, 'a> {
             return Err(Failed);
         }
         let text = format!("`{shown}` is {got}, but this parameter takes {wanted}");
+        let is_async = self.world.func(func).decl.is_some_and(|decl| decl.is_async);
+        if is_async && wanted.result.class().is_none() {
+            let help = "an `async def` gives its result once it is awaited: take `Callable[..., Awaitable[T]]`, with `T` for that result";
+            return self.fail_with(Code::InvalidArgumentType, span, text, Fix::help(help));
+        }
         self.fail(Code::InvalidArgumentType, span, text)
     }
 }

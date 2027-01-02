@@ -1,0 +1,14 @@
+error[unsupported-syntax]: `ParamSpec` stands for the parameters of a function only in a decorator written as `@name`
+ --> wrapper_that_reads_its_arguments.py:6:5
+  |
+6 | P = ParamSpec("P")
+  |     ^^^^^^^^^^^^^^
+  = help: write such a decorator above each function, and let its wrapper only hand `*args, **kwargs` on; anywhere else, write the types of the parameters: `Callable[[int], str]`
+
+error[invalid-type-form]: unknown type `P`
+  --> wrapper_that_reads_its_arguments.py:10:30
+   |
+10 | def timed(func: own[Callable[P, R]]) -> Callable[P, R]:
+   |                              ^
+
+2 errors

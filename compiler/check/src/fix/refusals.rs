@@ -60,7 +60,17 @@ impl FnCx<'_, '_> {
             let fix = Fix::help("write `class NAME(TypedDict):` with one line `key: TYPE` for each key");
             return self.fail_with(Code::UnsupportedSyntax, span, text, fix);
         }
-        self.unsupported(&format!("`{name}`"), span)
+        self.no_call_of(name, span)
+    }
+
+    fn no_call_of<T>(&mut self, name: &str, span: Span) -> Checked<T> {
+        if name != "ParamSpec" {
+            return self.unsupported(&format!("`{name}`"), span);
+        }
+        let text =
+            "`ParamSpec` stands for the parameters of a function only in a decorator written as `@name`";
+        let help = "write such a decorator above each function, and let its wrapper only hand `*args, **kwargs` on; anywhere else, write the types of the parameters: `Callable[[int], str]`";
+        self.fail_with(Code::UnsupportedSyntax, span, text, Fix::help(help))
     }
 
     pub(crate) fn no_key_function(&mut self, held: ExprId, span: Span) -> Checked<ExprId> {

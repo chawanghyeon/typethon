@@ -1,0 +1,8 @@
+enter add 1
+enter add 2
+9 3
+enter deposit 1
+enter deposit 2
+4 7
+[]
+TypeError

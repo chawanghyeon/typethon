@@ -250,6 +250,7 @@ impl<'a> World<'a> {
         let mut hasher = DefaultHasher::new();
         about.hash(&mut hasher);
         let mut mark = hasher.finish();
+        let name: String = name.chars().filter(|one| !matches!(one, '"' | '\\' | '\n')).collect();
         loop {
             let symbol = Name::from(format!("{name}.{mark:x}"));
             if self.symbols.insert(symbol.clone()) {

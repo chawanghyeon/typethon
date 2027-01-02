@@ -24,6 +24,10 @@ struct Refused {
 
 type Crosses = Result<(), Refused>;
 
+fn is_open(name: &str) -> bool {
+    !name.starts_with('_') && !name.contains('$')
+}
+
 fn refused<T>(span: Span, text: impl Into<String>, help: impl Into<String>) -> Result<T, Refused> {
     Err(Refused { span, text: text.into(), help: help.into() })
 }
@@ -31,7 +35,7 @@ fn refused<T>(span: Span, text: impl Into<String>, help: impl Into<String>) -> R
 impl World<'_> {
     pub fn is_offered(&self, name: &str) -> bool {
         let listed = &self.units[PROGRAM].found.exported;
-        if listed.is_empty() { !name.starts_with('_') } else { listed.contains(name) }
+        if listed.is_empty() { is_open(name) } else { listed.contains(name) }
     }
 
     fn holds_changing(&self, of: &Type) -> Option<Type> {
@@ -225,7 +229,7 @@ impl World<'_> {
         let is_shown = |id: &FuncId| {
             let func = self.func(*id);
             let is_special = func.name.starts_with("__") && func.name.ends_with("__");
-            func.home == Some(at) && func.decl.is_some() && (is_special || !func.name.starts_with('_'))
+            func.home == Some(at) && func.decl.is_some() && (is_special || is_open(&func.name))
         };
         ids.filter(is_shown).try_for_each(|id| self.crosses_call(id, entered))
     }
