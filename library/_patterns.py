@@ -16,7 +16,40 @@ def set_end(pattern: str, start: int) -> int:
     return pattern.find("]", at)
 
 
+def chunks_of(given: str) -> list[str]:
+    chunks: list[str] = []
+    start, at = 0, given.find("-", 1)
+    while at >= 0:
+        chunks.append(given[start:at])
+        start = at + 1
+        at = given.find("-", at + 3)
+    if start == len(given):
+        chunks[-1] += "-"
+    else:
+        chunks.append(given[start:])
+    for at in range(len(chunks) - 1, 0, -1):
+        if chunks[at - 1][-1] > chunks[at][0]:
+            chunks[at - 1] = chunks[at - 1][:-1] + chunks[at][1:]
+            del chunks[at]
+    return chunks
+
+
+def in_chunks(letter: str, chunks: list[str]) -> bool:
+    if chunks[0] == "":
+        return False
+    is_not = chunks[0][0] == "!"
+    first = chunks[0][1:] if is_not else chunks[0]
+    if letter in first:
+        return not is_not
+    for before, chunk in zip([first] + chunks[1:], chunks[1:]):
+        if letter in chunk or (letter == "-" if before == "" else before[-1] <= letter <= chunk[0]):
+            return not is_not
+    return is_not
+
+
 def in_set(letter: str, pattern: str, start: int, end: int) -> bool:
+    if start + 2 < end and pattern[start + 1] == "-" and pattern[start] > pattern[start + 2]:
+        return in_chunks(letter, chunks_of(pattern[start:end]))
     is_not = pattern[start] == "!"
     at = start + 1 if is_not else start
     while at < end:

@@ -1,0 +1,8 @@
+/tmp/typethon_glob_stars/a/** ['/tmp/typethon_glob_stars/a/', '/tmp/typethon_glob_stars/a/deep', '/tmp/typethon_glob_stars/a/notes']
+/tmp/typethon_glob_stars/missing/** []
+/tmp/typethon_glob_stars/a/notes/** []
+/tmp/typethon_glob_stars/*/notes/** []
+/tmp/typethon_glob_stars/missing/**/ []
+['a', 'a/deep', 'a/notes']
+[]
+[]

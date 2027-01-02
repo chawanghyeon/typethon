@@ -806,6 +806,7 @@ run/modules/all_in_program.py
 run/modules/any_iterable_to_library.py
 run/modules/changed_globals.py
 run/modules/class_named_json_value.py
+run/modules/classes_after_empty_ranges.py
 run/modules/closed_file_queries.py
 run/modules/copy_keeps_times.py
 run/modules/copyfileobj_length.py
@@ -813,6 +814,9 @@ run/modules/environ_as_a_value.py
 run/modules/environ_name_with_equals.py
 run/modules/file_opened_after_loop.py
 run/modules/files_used_once.py
+run/modules/fnmatch_many_stars.py
+run/modules/glob_fnmatch.py
+run/modules/glob_stars_below_no_folder.py
 run/modules/global_unpacked.py
 run/modules/groupby_key_as_read.py
 run/modules/import_named_like_another.py

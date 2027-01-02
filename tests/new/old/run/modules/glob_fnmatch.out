@@ -1,0 +1,15 @@
+True False
+True True True
+True True False
+['a.py', 'c.py', '.d.py']
+True False a[*]b[[]c][?]
+['/tmp/typethon_glob_fnmatch/a.txt', '/tmp/typethon_glob_fnmatch/b.txt']
+['/tmp/typethon_glob_fnmatch/a.txt', '/tmp/typethon_glob_fnmatch/b.txt', '/tmp/typethon_glob_fnmatch/c.py', '/tmp/typethon_glob_fnmatch/sub']
+['/tmp/typethon_glob_fnmatch/a.txt', '/tmp/typethon_glob_fnmatch/b.txt'] ['/tmp/typethon_glob_fnmatch/a.txt', '/tmp/typethon_glob_fnmatch/b.txt']
+['/tmp/typethon_glob_fnmatch/sub/d.txt'] []
+['/tmp/typethon_glob_fnmatch/sub/d.txt']
+['/tmp/typethon_glob_fnmatch/a.txt', '/tmp/typethon_glob_fnmatch/b.txt', '/tmp/typethon_glob_fnmatch/sub/d.txt', '/tmp/typethon_glob_fnmatch/sub/deep/f.txt']
+['/tmp/typethon_glob_fnmatch/', '/tmp/typethon_glob_fnmatch/a.txt', '/tmp/typethon_glob_fnmatch/b.txt', '/tmp/typethon_glob_fnmatch/c.py', '/tmp/typethon_glob_fnmatch/sub', '/tmp/typethon_glob_fnmatch/sub/d.txt', '/tmp/typethon_glob_fnmatch/sub/deep', '/tmp/typethon_glob_fnmatch/sub/deep/f.txt', '/tmp/typethon_glob_fnmatch/sub/e.py']
+['/tmp/typethon_glob_fnmatch/.hidden.txt', '/tmp/typethon_glob_fnmatch/a.txt', '/tmp/typethon_glob_fnmatch/b.txt']
+['a.txt', 'b.txt'] ['sub/', 'sub/deep/']
+['/tmp/typethon_glob_fnmatch/sub/e.py'] ['/tmp/typethon_glob_fnmatch/c.py'] []
