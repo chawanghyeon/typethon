@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use store::{Store, key};
 
 use diagnostics::{Diagnostic, Source, Sources};
-use syntax::{Around, Module, Name};
+use syntax::{Around, Files, Module, Name};
 
 type Imported = Vec<(Name, Module)>;
 
@@ -102,7 +102,7 @@ impl Home {
         program: &Module,
         sources: &mut Sources,
         around: &Around,
-    ) -> Result<Imported, Diagnostic> {
+    ) -> Result<Imported, Vec<Diagnostic>> {
         let mut found: Imported = Vec::new();
         let mut seen = BTreeSet::from([Name::from("builtins")]);
         let first = |module: &Module| module.imports().into_iter().rev().map(|name| (name, None));
@@ -118,7 +118,7 @@ impl Home {
                 continue;
             };
             let file = diagnostics::small(sources.0.len());
-            sources.0.push(Source { path: path.display().to_string(), text });
+            sources.0.push(Source { path: path.display().to_string(), text, parts: Vec::new() });
             let text = sources.0.last().map_or("", |source| source.text.as_str());
             let module = syntax::read_around(file, text, around)?;
             let inner: Vec<_> = first(&module).collect();
@@ -161,10 +161,12 @@ impl Home {
         files.into_iter().find(offers).map(|(known, _)| known.as_str().into())
     }
 
-    pub(crate) fn sources(&self, path: &str, text: &str) -> Sources {
-        let own = Source { path: path.to_owned(), text: text.to_owned() };
-        let library =
-            self.sources.iter().map(|(path, text)| Source { path: path.clone(), text: text.clone() });
-        Sources(std::iter::once(own).chain(library).collect())
+    pub(crate) fn sources(&self, files: &Files) -> Sources {
+        let own = (files.path().to_owned(), files.text.clone());
+        let made = |(path, text)| Source { path, text, parts: Vec::new() };
+        let mut all: Vec<Source> =
+            std::iter::once(own).chain(self.sources.iter().cloned()).map(made).collect();
+        all[0].parts.clone_from(&files.parts);
+        Sources(all)
     }
 }

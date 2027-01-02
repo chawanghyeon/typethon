@@ -1,7 +1,7 @@
 use std::fmt::Write;
 
 use mir::types::syntax::Name;
-use mir::types::syntax::diagnostics::{Span, large};
+use mir::types::syntax::diagnostics::{Span, large, own_part};
 use mir::types::{Hold, LocalId, Mode, Type};
 use mir::{Block, Body, End, Operand, Place, StepKind};
 
@@ -269,9 +269,10 @@ impl<'o, 'a> FuncOut<'o, 'a> {
 
     pub(crate) fn trace_place(&mut self, span: Span) -> String {
         let sources = self.out.unit.sources;
-        let path = sources.0.get(large(span.file)).map_or("", |s| s.path.as_str());
+        let (path, line) = sources.place(span);
         let name: Name = self.out.signature(self.body.id).name.clone();
-        let (file, func) = (self.out.texts.name(path), self.out.texts.name(&name));
+        let name = own_part(&name);
+        let (file, func) = (self.out.texts.name(path), self.out.texts.name(name));
         let place = format!("@\"place.{}.{}\"", self.out.signature(self.body.id).symbol, self.places);
         self.places += 1;
         let _ = writeln!(
@@ -279,7 +280,7 @@ impl<'o, 'a> FuncOut<'o, 'a> {
             "{place} = private unnamed_addr constant {{ ptr, i64, ptr, i64, i64 }} {{ ptr {file}, i64 {}, ptr {func}, i64 {}, i64 {} }}",
             path.len(),
             name.len(),
-            sources.line(span)
+            line
         );
         place
     }

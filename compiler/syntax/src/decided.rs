@@ -8,6 +8,7 @@ use crate::imported::{Imported, is_language};
 pub struct Around<'a> {
     pub text_of: &'a dyn Fn(&str) -> Option<String>,
     pub is_program: bool,
+    pub files: Option<&'a crate::Files>,
 }
 
 #[derive(Clone, PartialEq, PartialOrd)]
@@ -183,7 +184,11 @@ impl Decided<'_> {
     fn for_types(&mut self, clauses: &[Clause]) -> bool {
         let [(Some(test), body)] = clauses else { return false };
         let is_types = self.imported.home(test).is_some_and(|(_, name)| name == "TYPE_CHECKING");
-        is_types && body.iter().all(is_import)
+        let is_kind = |stmt: &py::Stmt| {
+            is_import(stmt)
+                || matches!(stmt, py::Stmt::Assign(_) | py::Stmt::AnnAssign(_) | py::Stmt::ClassDef(_))
+        };
+        is_types && body.iter().all(is_kind)
     }
 
     fn chosen(&mut self, one: py::StmtIf, is_top: bool, into: &mut py::Suite) {

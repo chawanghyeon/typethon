@@ -1,9 +1,12 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use diagnostics::{Applies, Code, Diagnostic, Edit, large};
+use syntax::Files;
 
 use crate::Home;
 use crate::front::{self, Kind};
+use crate::project::{Kept, joined};
 
 const ROUNDS: usize = 50;
 const SAID_ONCE: [&str; 5] = [": ", " -> ", "inout[", "own[", "borrow["];
@@ -44,7 +47,7 @@ fn fitting<'a>(found: &[&'a Diagnostic]) -> Vec<&'a Diagnostic> {
     used
 }
 
-fn written(text: &str, used: &[&Diagnostic]) -> String {
+fn chosen<'a>(used: &[&'a Diagnostic]) -> Vec<Place<'a>> {
     let mut made: BTreeSet<Vec<Place>> = BTreeSet::new();
     let mut all: Vec<Place> = Vec::new();
     for error in used {
@@ -55,14 +58,38 @@ fn written(text: &str, used: &[&Diagnostic]) -> String {
         }
     }
     all.sort_by_key(|(start, end, text)| (*start, *end, !text.starts_with("from __future__ ")));
+    all
+}
+
+fn piece(text: &str, all: &[Place], range: Range<usize>) -> String {
     let mut out = String::new();
-    let mut from = 0;
+    let mut from = range.start;
     for (start, end, new) in all {
-        out.push_str(text.get(from..large(start)).unwrap_or(""));
+        out.push_str(text.get(from..large(*start)).unwrap_or(""));
         out.push_str(new);
-        from = large(end).max(from);
+        from = large(*end).max(from);
     }
-    out + text.get(from..).unwrap_or("")
+    out + text.get(from..range.end).unwrap_or("")
+}
+
+fn written(text: &str, used: &[&Diagnostic]) -> String {
+    piece(text, &chosen(used), 0..text.len())
+}
+
+fn rewritten(files: &Files, used: &[&Diagnostic], kept: &mut Kept) {
+    let all = chosen(used);
+    let long = files.text.len();
+    let mut made = Kept::new();
+    for part in &files.parts {
+        let (start, end) = (large(part.start), large(part.end));
+        let is_in = |place: &&Place| {
+            let at = large(place.0);
+            start <= at && (at < end || end == long)
+        };
+        let own: Vec<Place> = all.iter().filter(is_in).copied().collect();
+        *made.entry(part.path.clone()).or_default() += &piece(&files.text, &own, start..end);
+    }
+    kept.extend(made);
 }
 
 fn readable<'a>(text: &str, used: &[&'a Diagnostic]) -> Vec<&'a Diagnostic> {
@@ -79,7 +106,7 @@ fn readable<'a>(text: &str, used: &[&'a Diagnostic]) -> Vec<&'a Diagnostic> {
     if breaks(&both) { first } else { both }
 }
 
-fn round(text: &str, found: &[Diagnostic], most: Applies) -> Option<(String, usize)> {
+fn round<'a>(text: &str, found: &'a [Diagnostic], most: Applies) -> Vec<&'a Diagnostic> {
     let is_allowed = |error: &&Diagnostic| {
         let fix = error.fix.as_ref().filter(|fix| !fix.edits.is_empty());
         fix.is_some_and(|fix| {
@@ -94,23 +121,34 @@ fn round(text: &str, found: &[Diagnostic], most: Applies) -> Option<(String, usi
     let all: Vec<&Diagnostic> = found.iter().filter(is_allowed).collect();
     let (late, sooner): (Vec<&Diagnostic>, Vec<&Diagnostic>) =
         all.into_iter().partition(|error| is_guess(error));
-    let used = readable(text, &fitting(if sooner.is_empty() { &late } else { &sooner }));
-    (!used.is_empty()).then(|| (written(text, &used), used.len()))
+    readable(text, &fitting(if sooner.is_empty() { &late } else { &sooner }))
+}
+
+pub fn mended_files(
+    home: &Home,
+    (path, text): (&str, &str),
+    kind: Kind,
+    most: Applies,
+) -> (BTreeMap<String, String>, usize) {
+    let mut kept = Kept::new();
+    let mut count = 0;
+    for _ in 0..ROUNDS {
+        let files = joined((path, text), &kept, kind);
+        let mut sources = home.sources(&files);
+        let Err(found) = front::stages(home, (&mut sources, &files), kind) else {
+            break;
+        };
+        let used = round(&files.text, &found, most);
+        if used.is_empty() {
+            break;
+        }
+        rewritten(&files, &used, &mut kept);
+        count += used.len();
+    }
+    (kept, count)
 }
 
 pub fn mended(home: &Home, (path, text): (&str, &str), kind: Kind, most: Applies) -> (String, usize) {
-    let mut text = text.to_owned();
-    let mut count = 0;
-    for _ in 0..ROUNDS {
-        let mut sources = home.sources(path, &text);
-        let Err(found) = front::stages(home, &mut sources, kind) else {
-            break;
-        };
-        let Some((next, mended)) = round(&text, &found, most) else {
-            break;
-        };
-        text = next;
-        count += mended;
-    }
-    (text, count)
+    let (mut kept, count) = mended_files(home, (path, text), kind, most);
+    (kept.remove(path).unwrap_or_else(|| text.to_owned()), count)
 }

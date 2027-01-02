@@ -17,7 +17,7 @@ fn quoted(text: &str) -> String {
 }
 
 fn path(sources: &Sources, span: Span) -> String {
-    quoted(sources.0.get(large(span.file)).map_or("", |source| source.path.as_str()))
+    quoted(sources.place(span).0)
 }
 
 fn spanned(sources: &Sources, span: Span) -> String {

@@ -1,9 +1,11 @@
 mod code;
 mod json;
+mod parts;
 mod shown;
 
 pub use code::Code;
 pub use json::json;
+pub use parts::{APART, Part, home_part, own_part};
 pub use shown::shown;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -103,6 +105,7 @@ impl Diagnostic {
 pub struct Source {
     pub path: String,
     pub text: String,
+    pub parts: Vec<Part>,
 }
 
 #[derive(Default)]
@@ -144,8 +147,11 @@ impl Sources {
         Edit { span: self.whole_lines(stmt), text: String::new() }
     }
 
-    pub fn line(&self, span: Span) -> usize {
-        let whole = Span { start: 0, end: span.start, ..span };
-        self.text(whole).matches('\n').count() + 1
+    pub fn place(&self, span: Span) -> (&str, usize) {
+        self.0.get(large(span.file)).map_or(("", 1), |source| {
+            let (path, text, span) = source.written(span);
+            let before = text.get(..large(span.start)).unwrap_or(text);
+            (path, before.matches('\n').count() + 1)
+        })
     }
 }

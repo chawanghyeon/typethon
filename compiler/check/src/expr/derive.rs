@@ -51,7 +51,7 @@ impl FnCx<'_, '_> {
         };
         let told = match how {
             Derive::Name => self.text_literal(&name, span),
-            Derive::Front => self.text_literal(self.front_of(class), span),
+            Derive::Front => self.text_literal(&self.front_of(class), span),
             _ => self.literal_int(i64::from(class.0), span),
         };
         vec![StmtKind::Return(Some(told))]

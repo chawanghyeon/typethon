@@ -1,5 +1,5 @@
 use types::syntax::diagnostics::{Code, Edit, Fix, Span};
-use types::syntax::{self as ast, ExprKind as Ast, Name, StmtKind as Written};
+use types::syntax::{self as ast, ExprKind as Ast, Name};
 use types::{ClassId, ExprId, Type};
 
 use crate::Checked;
@@ -124,15 +124,6 @@ impl FnCx<'_, '_> {
         let of = Type::Tuple(all.iter().cloned().collect());
         let text = format!("the position in {of} must be a number written in the program, because {why}");
         self.fail_with(Code::InvalidIndex, span, text, Fix::help(help))
-    }
-
-    pub(crate) fn unknown_statement<T>(&mut self, stmt: &ast::Stmt) -> Checked<T> {
-        if !matches!(stmt.kind, Written::Import(_)) {
-            return self.unsupported("this statement here", stmt.span);
-        }
-        let text = "an import in a branch or a loop gives its name on some paths only, and every name is known when the program compiles";
-        let fix = Fix::help("move it to the top of the file, or to the first lines of the function");
-        self.fail_with(Code::UnsupportedSyntax, stmt.span, text, fix)
     }
 
     pub(crate) fn hidden_variable<T>(&mut self, name: &Name, inner: &Name, span: Span) -> Checked<T> {

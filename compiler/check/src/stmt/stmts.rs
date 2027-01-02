@@ -119,7 +119,7 @@ impl<'a> FnCx<'_, 'a> {
             Ast::Nonlocal(names) => self.declared_first(names, stmt.span),
             Ast::Other(what) => self.unsupported(what, stmt.span),
             Ast::Delete(targets) => self.deleted(targets, stmt.span),
-            _ => self.unknown_statement(stmt),
+            _ => self.unsupported("this statement here", stmt.span),
         }
     }
 
@@ -159,6 +159,9 @@ impl<'a> FnCx<'_, 'a> {
 
     fn global(&mut self, name: &Name, span: Span) {
         if self.world.units[self.scope.unit].found.value(name).is_none() {
+            if !self.world.input.sources.text(span).starts_with("global") {
+                return;
+            }
             let text =
                 format!("`{name}` is not a module value: assign it at the top level, as `{name} = ...`");
             self.world.error(Code::UnsupportedSyntax, span, text);

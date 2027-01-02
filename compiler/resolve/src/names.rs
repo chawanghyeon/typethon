@@ -331,20 +331,34 @@ impl<'a> Reader<'a, '_> {
         }
     }
 
+    fn is_members(&self, id: ExprId) -> bool {
+        let exprs = &self.file.module.exprs;
+        let class = exprs[id].name().and_then(|name| match self.found.bound(name)? {
+            Bound::Class(at) => self.found.classes.get(*at),
+            _ => None,
+        });
+        let ends = |base: &ExprId| {
+            let name = exprs[*base].name().map_or("", |name| name);
+            name.ends_with("Enum") || name.ends_with("Flag")
+        };
+        class.is_some_and(|(class, _)| class.bases.iter().any(ends))
+    }
+
     fn is_type(&self, id: ExprId) -> bool {
         let exprs = &self.file.module.exprs;
         match &exprs[id].kind {
-            ExprKind::Subscript(of, _) => self.is_type(*of),
+            ExprKind::Subscript(of, at) => self.is_type(*of) && !(self.is_text(*at) && self.is_members(*of)),
             ExprKind::Binary(Binary::BitOr, left, right) => self.is_type(*left) || self.is_type(*right),
-            ExprKind::Name(name) => {
-                let is_class = match self.found.bound(name) {
-                    Some(Bound::From(from, what)) => (self.file.defines)(from, what),
-                    bound => matches!(bound, Some(Bound::Class(_) | Bound::Alias(_))),
-                };
-                let is_builtin = BUILT.contains(&&**name);
-                is_class || (is_builtin && self.found.bound(name).is_none()) || self.is_form(name)
-            }
+            ExprKind::Name(name) => self.is_class(name) || self.is_form(name),
             _ => false,
+        }
+    }
+
+    fn is_class(&self, name: &str) -> bool {
+        match self.found.bound(name) {
+            Some(Bound::From(from, what)) => (self.file.defines)(from, what),
+            None => BUILT.contains(&name),
+            bound => matches!(bound, Some(Bound::Class(_) | Bound::Alias(_))),
         }
     }
 

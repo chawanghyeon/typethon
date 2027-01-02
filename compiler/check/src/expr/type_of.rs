@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Fix, Span, large};
+use types::syntax::diagnostics::{Code, Fix, Span, home_part, large};
 use types::syntax::{self as ast, Compare, ExprKind as Ast, Literal, Name};
 use types::{ClassId, ExprId, ExprKind, Type};
 
@@ -107,7 +107,10 @@ impl FnCx<'_, '_> {
         self.by_member(made, span, |cx, one| {
             let front = match cx.of(one).class() {
                 Some(class) if cx.exact_class(one).is_none() => cx.told_by_object((class, FRONTS), one, span),
-                class => cx.text_literal(class.map_or(FRONT, |class| cx.front_of(class)), span),
+                class => {
+                    let front = class.map_or_else(|| FRONT.to_owned(), |class| cx.front_of(class));
+                    cx.text_literal(&front, span)
+                }
             };
             let name = cx.type_name(one, span)?;
             let end = cx.text_literal("'>", span);
@@ -150,9 +153,9 @@ impl FnCx<'_, '_> {
         Ok(self.running_name(class, made, span))
     }
 
-    pub(super) fn front_of(&self, class: ClassId) -> &'static str {
-        let decl = self.world.infos[large(class.0)].decl;
-        if self.world.class_decls[decl].in_program() { "<class '__main__." } else { FRONT }
+    pub(super) fn front_of(&self, class: ClassId) -> String {
+        let decl = &self.world.class_decls[self.world.infos[large(class.0)].decl];
+        if decl.in_program() { format!("{FRONT}{}.", home_part(&decl.decl.name)) } else { FRONT.to_owned() }
     }
 
     pub(crate) fn running_name(&mut self, class: ClassId, made: ExprId, span: Span) -> ExprId {
@@ -170,7 +173,8 @@ impl FnCx<'_, '_> {
         let Some(class) = of.class() else { return plain_name(of) };
         let decl = self.world.infos[large(class.0)].decl;
         let name = self.world.python_name(decl);
-        if self.world.class_decls[decl].in_program() { format!("__main__.{name}") } else { name.to_string() }
+        let decl = &self.world.class_decls[decl];
+        if decl.in_program() { format!("{}.{name}", home_part(&decl.decl.name)) } else { name.to_string() }
     }
 
     fn type_among(&mut self, first: ast::ExprId, second: ast::ExprId, span: Span) -> Checked<Option<ExprId>> {

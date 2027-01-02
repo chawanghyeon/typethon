@@ -86,6 +86,7 @@ impl FnCx<'_, '_> {
             hoped.bind(self.world, result, wanted);
             hoped.keep_one_of(self.world, &decl.vars);
         }
+        let is_table = |id| call.keywords.iter().any(|word| word.name.is_none() && word.value == id);
         let mut made = Vec::new();
         let (mut waiting, mut values) = (Vec::new(), Vec::new());
         let places: Vec<usize> = written.iter().map(|(at, _)| at + skipped).collect();
@@ -107,7 +108,7 @@ impl FnCx<'_, '_> {
             let value = self.given_for(annotation, id, call, (&mut binding, &mut hoped));
             let value = value.inspect_err(|_| self.mixes = outer)?;
             values.push((decl.params[at + skipped].name.clone(), self.of(value)));
-            made.push(Some(value));
+            made.push((!is_table(id)).then_some(value));
         }
         self.mixes = outer;
         self.bind_fields(&mut binding, of, &values);

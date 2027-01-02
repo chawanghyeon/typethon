@@ -45,6 +45,7 @@ def lacking[T](table: dict[str, T], name: str, wanted: str, how: str) -> None:
 def check_keywords[T](
     table: dict[str, T],
     name: str,
+    home: str,
     placed: str,
     written: str,
     known: str,
@@ -54,7 +55,8 @@ def check_keywords[T](
 ) -> bool:
     for key in table:
         if key in written.split():
-            raise TypeError(f"__main__.{name}() got multiple values for keyword argument '{key}'")
+            called = name.removesuffix(".__init__").removesuffix(".__new__")
+            raise TypeError(f"{home}.{called}() got multiple values for keyword argument '{key}'")
     for key in table:
         if key in placed.split():
             raise TypeError(f"{name}() got multiple values for argument '{key}'")

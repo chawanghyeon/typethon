@@ -37,7 +37,7 @@ impl Loading<'_, '_> {
         };
         match &stmt.kind {
             Written::Function(function) => {
-                vec![(function.name.clone(), Some(self.world.input.sources.line(stmt.span)))]
+                vec![(function.name.clone(), Some(self.world.input.sources.place(stmt.span).1))]
             }
             Written::Class(class) => vec![(class.name.clone(), None)],
             Written::Alias { name, .. } => vec![(name.clone(), None)],
@@ -131,7 +131,8 @@ impl Loading<'_, '_> {
     fn later(&self, id: ExprId, coming: &BTreeSet<Name>) -> Option<(Name, ExprId)> {
         match &self.exprs[id].kind {
             Ast::Name(name) => {
-                (coming.contains(name) && !self.given.contains_key(name)).then(|| (name.clone(), id))
+                let is_read = !self.is_quoted(self.exprs[id].span) && coming.contains(name);
+                (is_read && !self.given.contains_key(name)).then(|| (name.clone(), id))
             }
             Ast::Lambda(_) => None,
             _ => inner(self.exprs, id).into_iter().find_map(|part| self.later(part, coming)),

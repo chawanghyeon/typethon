@@ -305,9 +305,11 @@ impl Out<'_> {
             let base = class.base.map_or("null".to_owned(), |base| self.kinds.info(base));
             let shows = class.shows.map_or("null".to_owned(), |shows| self.symbol(shows));
             let (drops, copies) = (self.glue(Glue::Drop, &of), self.glue(Glue::Copy, &of));
-            let name = self.texts.name(&class.name);
+            let whole = class.home.as_ref().filter(|home| &***home != "__main__");
+            let whole = whole.map_or_else(|| class.name.to_string(), |home| format!("{home}.{}", class.name));
+            let name = self.texts.name(&whole);
             let mut slots: Vec<String> = vec![format!("ptr {base}"), format!("ptr {name}")];
-            slots.push(format!("i64 {}", class.name.len()));
+            slots.push(format!("i64 {}", whole.len()));
             slots.push(format!("i64 {}", self.kinds.bytes(&of)));
             slots.extend([shows, drops, copies].map(|one| format!("ptr {one}")));
             slots.extend(self.kinds.tables.row(id).iter().map(|cell| self.cell(id, &of, *cell)));

@@ -225,6 +225,7 @@ pub struct Field {
 #[derive(Debug, Clone, Default)]
 pub struct Class {
     pub name: Name,
+    pub home: Option<Name>,
     pub fields: Vec<Field>,
     pub base: Option<ClassId>,
     pub is_open: bool,

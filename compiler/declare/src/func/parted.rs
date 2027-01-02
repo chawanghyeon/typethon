@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use types::syntax::Literal;
-use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix, large};
+use types::syntax::diagnostics::{APART, Code, Diagnostic, Edit, Fix, large};
 use types::{ExprId, ExprKind, FuncId, Function, LocalId, Mode, Stmt, StmtKind, Type};
 
 use crate::world::{PROGRAM, World};
@@ -107,7 +107,10 @@ fn holds_lent(of: &Type) -> bool {
 impl World<'_> {
     fn may_lend(&self, function: &Function) -> bool {
         let func = self.func(function.id);
-        let is_shown = !self.input.is_program && !func.name.starts_with('_') && func.scope.vars.is_empty();
+        let is_shown = !self.input.is_program
+            && !func.name.starts_with(['_'])
+            && !func.name.contains(APART)
+            && func.scope.vars.is_empty();
         let result = &function.result;
         let is_kept = self.classes.is_shared(result) || self.classes.holds_on(result);
         let is_function = result.class().is_some_and(|class| self.classes[class].is_function);

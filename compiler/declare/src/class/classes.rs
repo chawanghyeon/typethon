@@ -1,7 +1,7 @@
 use resolve::Bound;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use types::syntax::diagnostics::{large, small};
+use types::syntax::diagnostics::{APART, home_part, large, small};
 use types::syntax::{self as ast, ExprKind, Name, StmtKind};
 use types::{Class, ClassId, Field, FuncId, Type};
 
@@ -135,6 +135,11 @@ impl<'a> World<'a> {
         self.made_class(decl, args)
     }
 
+    fn home_shown(&self, decl: usize) -> Option<Name> {
+        let name = &self.class_decls[decl].decl.name;
+        (self.input.is_program && name.contains(APART)).then(|| home_part(name).into())
+    }
+
     fn made_class(&mut self, decl: usize, args: Vec<Type>) -> ClassId {
         let class = &self.class_decls[decl];
         let mut name = class.decl.own_name();
@@ -150,8 +155,10 @@ impl<'a> World<'a> {
         let (is_open, is_error) = (class.is_open, self.is_error_class(decl));
         let borrows = args.iter().any(|of| self.classes.borrows(of));
         let id = ClassId(small(self.infos.len()));
+        let home = self.home_shown(decl);
         self.classes.0.push(Class {
             name,
+            home,
             is_open,
             is_iterator,
             is_manager: lends_raw(&args, is_iterator),

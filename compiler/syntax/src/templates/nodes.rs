@@ -7,7 +7,7 @@ use ruff_python_ast::visitor::transformer::{Transformer, walk_expr};
 use ruff_python_ast::{AtomicNodeIndex, ExprContext, Identifier};
 use ruff_text_size::TextRange;
 
-pub(super) fn name(text: &str, range: TextRange) -> py::Expr {
+pub(crate) fn name(text: &str, range: TextRange) -> py::Expr {
     py::Expr::Name(py::ExprName {
         node_index: AtomicNodeIndex::NONE,
         range,
@@ -16,7 +16,7 @@ pub(super) fn name(text: &str, range: TextRange) -> py::Expr {
     })
 }
 
-pub(super) fn attribute(of: py::Expr, text: &str, range: TextRange) -> py::Expr {
+pub(crate) fn attribute(of: py::Expr, text: &str, range: TextRange) -> py::Expr {
     py::Expr::Attribute(py::ExprAttribute {
         node_index: AtomicNodeIndex::NONE,
         range,
@@ -72,7 +72,7 @@ pub(super) fn dots(range: TextRange) -> py::Expr {
     py::Expr::EllipsisLiteral(py::ExprEllipsisLiteral { node_index: AtomicNodeIndex::NONE, range })
 }
 
-pub(super) fn text(value: &str, range: TextRange) -> py::Expr {
+pub(crate) fn text(value: &str, range: TextRange) -> py::Expr {
     let literal = py::StringLiteral {
         range,
         node_index: AtomicNodeIndex::NONE,
@@ -177,7 +177,7 @@ impl Transformer for Used {
     }
 }
 
-pub(super) fn names_in<'s>(body: impl Iterator<Item = &'s py::Stmt>) -> BTreeSet<String> {
+pub(crate) fn names_in<'s>(body: impl Iterator<Item = &'s py::Stmt>) -> BTreeSet<String> {
     let used = Used(RefCell::default());
     body.for_each(|stmt| used.visit_stmt(&mut stmt.clone()));
     used.0.into_inner()

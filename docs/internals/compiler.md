@@ -49,6 +49,16 @@ other one may name what typethon lacks. The values come from the `__facts__` of 
 literal, `platform@macos` only on that system. The imports under `if TYPE_CHECKING:` stand in its place, and a `try` that only
 imports what typethon has loses its `except ImportError`. Rust decides the same by `#[cfg]`, before names are resolved.
 
+A program of several files is one unit, as all files of a Rust crate are. `driver/src/project.rs` finds a file where CPython would, and
+`syntax/src/files.rs` puts the text of each file that an import reaches before the line that imports it, which is the order CPython loads them in.
+`diagnostics/src/parts.rs` keeps which part of the joined text came from which file, so an error, a fix and a traceback name the real one.
+`files/linked.rs` then gives each name of another file its module, as `shop.store` and `add` joined by a letter no program can write, and takes the
+imports of project files out. What one joined program cannot do as CPython does is refused in `files/refused.rs`: a name imported with `from` that
+its own file gives another value, a cycle that reaches a name too early, and a file that only an import inside a function loads and whose
+loading could be noticed (`files/quiet.rs`). An extension module is refused where another file holds a class or a value that a function gives
+again, because Python would have a second one. `hoisted.rs` lifts the imports of the library inside functions to the top of the file under a name of
+their own, and `declared.rs` gives the annotation of `version: str` to the assignment that follows.
+
 `templates.rs` runs next and applies each decorator of the program whose types use a `ParamSpec`. For `@timed` above
 `def add(a: int, b: int = 2) -> int` it writes four things in place of the function: `add$of`, which is the function with plain
 positional parameters; `timed$add`, a copy of the decorator in which `P` is `[int, int]` and `func(*args, **kwargs)` is

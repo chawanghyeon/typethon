@@ -36,12 +36,6 @@ def made(n: int) -> inout[list[int]]:
     return [n]
 
 
-def rough(loud: bool) -> float:
-    if loud:
-        from math import sqrt
-    return 1.0
-
-
 def shadowed() -> int:
     total = 1
 

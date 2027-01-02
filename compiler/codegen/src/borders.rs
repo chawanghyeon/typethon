@@ -1,5 +1,6 @@
 use std::fmt::Write;
 
+use mir::types::syntax::diagnostics::APART;
 use mir::types::syntax::{Literal, Passing};
 use mir::types::{FuncId, ParamType, Start, Type};
 
@@ -181,7 +182,7 @@ pub(crate) fn module(out: &mut Out, name: &str) -> String {
     for value in program
         .values
         .iter()
-        .filter(|v| !v.changes && !v.is_library && !v.name.starts_with('_') && !v.name.contains('$'))
+        .filter(|v| !v.changes && !v.is_library && !v.name.starts_with('_') && !v.name.contains(['$', APART]))
     {
         let (Some(start), Some(of)) = (&value.start, number(&value.kind)) else {
             continue;

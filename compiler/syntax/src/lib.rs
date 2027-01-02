@@ -1,9 +1,12 @@
 mod around;
 mod decided;
+mod declared;
 mod decorated;
 mod docs;
 mod exprs;
+mod files;
 mod given;
+mod hoisted;
 mod imported;
 mod made;
 mod nested;
@@ -19,6 +22,7 @@ mod updates;
 pub use decided::Around;
 pub use decorated::{decorator_name, root_name};
 pub use diagnostics;
+pub use files::{Files, Found};
 pub use imported::FORMS;
 pub use tree::{
     Binary, Call, Case, Class, Compare, Expr, ExprId, ExprKind, Exprs, Function, Handler, Import, ImportName,
@@ -58,10 +62,18 @@ fn parsed(file: u32, text: &str) -> Result<py::ModModule, Diagnostic> {
     Ok(parsed.into_syntax())
 }
 
-pub fn read_around(file: u32, text: &str, around: &Around) -> Result<Module, Diagnostic> {
-    let mut whole = parsed(file, text)?;
+pub fn read_around(file: u32, text: &str, around: &Around) -> Result<Module, Vec<Diagnostic>> {
+    let mut whole = parsed(file, text).map_err(|error| vec![error])?;
+    if let Some(files) = around.files.filter(|_| file == 0) {
+        let errors = files::linked(files, text, &mut whole.body);
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+    }
     decided::decided(&mut whole.body, around);
     if file == 0 {
+        declared::declared(&mut whole.body);
+        hoisted::hoisted(text, &mut whole.body);
         templates::expanded(&mut whole.body);
     }
     Ok(made(file, text, &whole))

@@ -2,7 +2,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use driver::{Applies, Home, Kind, build, checked, mended};
+use driver::{Applies, Home, Kind, build, checked, mended_files};
 
 const USAGE: &str = "usage: typethon check FILE [--module] [--fix [--unsafe-fixes]] [--json]
        typethon build FILE [--module] [-o OUT]
@@ -46,12 +46,18 @@ fn mend(home: &Home, asked: &Asked, (shown, text): (&str, String)) -> Result<Str
     let Some(most) = asked.mends.filter(|_| asked.command == "check") else {
         return Ok(text);
     };
-    let (fixed, count) = mended(home, (shown, &text), asked.kind, most);
-    if count > 0 {
-        std::fs::write(&asked.file, &fixed).map_err(|e| format!("cannot write {shown}: {e}\n"))?;
-        told(&format!("fixed {count} error{} in {shown}\n", if count == 1 { "" } else { "s" }));
+    let (mut fixed, count) = mended_files(home, (shown, &text), asked.kind, most);
+    let is_new = |path: &str, text: &str| std::fs::read_to_string(path).map_or(true, |old| old != text);
+    fixed.retain(|path, text| is_new(path, text));
+    for (path, text) in &fixed {
+        std::fs::write(path, text).map_err(|e| format!("cannot write {path}: {e}\n"))?;
     }
-    Ok(fixed)
+    if count > 0 {
+        let files: Vec<&str> = fixed.keys().map(String::as_str).collect();
+        let plural = if count == 1 { "" } else { "s" };
+        told(&format!("fixed {count} error{plural} in {}\n", files.join(", ")));
+    }
+    Ok(fixed.remove(shown).unwrap_or(text))
 }
 
 fn done(asked: &Asked) -> Result<ExitCode, String> {

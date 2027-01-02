@@ -361,5 +361,16 @@ no longer inlined, stand without their reason; and `unused.rs` of `xtask` counts
 
 ## Questions
 
-None is open. The user decided on 2027-01-02 that the Linux container has click, typer and numpy, and that all tests may take 90 s in
+1. **Files that a module shares with Python.** A class in a file that two extension modules use, or that Python also imports, must exist once, so
+   that `except Missing` catches what the module raises. Before: `shop/store.py` imports `Missing` from `shop/errors.py`, and the build stops with "this
+   module would hold a `Missing` of its own". After: `typethon build --module shop/errors.py shop/store.py` makes one extension that
+   holds both files, and Python finds each under its own name. Stage 4 did not plan this, and today's compiler has it for the files that
+   `[tool.typethon] modules` lists.
+2. **Wheels and the import hook.** `typethon.backend` (wheels) and `typethon.importer` (build on import) are written in Python and call the
+   older compiler, so stage 6 deletes them, and no stage says what takes their place. Before: `uv build` packs the modules that
+   `pyproject.toml` lists. After, by the plan as it stands: only `typethon build --module FILE` is left.
+3. **Folders in the tests.** `cargo xtask` runs each program of `tests/new` as one file, so the 50 programs of several files are compared
+   with CPython by a script outside the repository. May `xtask` also run a folder with a `main.py`?
+
+The user decided on 2027-01-02 that the Linux container has click, typer and numpy, and that all tests may take 90 s in
 stage 5, between the 60 s of stage 3 and the 120 s of stage 6. `limits.toml`, which only the user changes, has no table for stage 5 yet.

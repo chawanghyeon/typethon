@@ -20,7 +20,7 @@ fn untabbed(text: &str) -> String {
     out
 }
 
-fn cleaned(text: &str) -> String {
+pub(crate) fn cleaned(text: &str) -> String {
     let text = untabbed(text);
     let lines: Vec<&str> = text.split('\n').collect();
     let indent = |line: &str| line.len() - line.trim_start_matches(' ').len();

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::ops::Index;
 use std::sync::Arc;
 
-use diagnostics::{Span, large, small};
+use diagnostics::{APART, Span, large, small};
 
 pub type Name = Arc<str>;
 
@@ -316,7 +316,7 @@ pub struct Exprs {
 
 impl Class {
     pub fn own_name(&self) -> Name {
-        self.name.rsplit_once('.').map_or_else(|| self.name.clone(), |(_, own)| own.into())
+        self.name.rsplit_once(['.', APART]).map_or_else(|| self.name.clone(), |(_, own)| own.into())
     }
 
     pub fn assigned<'a>(&'a self, exprs: &'a Exprs) -> impl Iterator<Item = (&'a Name, ExprId, Span)> {

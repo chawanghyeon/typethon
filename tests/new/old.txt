@@ -956,6 +956,9 @@ run/modules/http_headers_without_a_name.py
 run/modules/http_server_closed_twice.py
 run/modules/http_server_translate_path.py
 run/modules/http_status.py
+run/modules/import_in_branches.py
+run/modules/import_in_function.py
+run/modules/import_kept_in_place.py
 run/modules/import_name_given_again.py
 run/modules/import_named_like_another.py
 run/modules/imported_members.py

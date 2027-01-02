@@ -1,5 +1,5 @@
 mod filled;
-mod nodes;
+pub(crate) mod nodes;
 mod shape;
 mod signature;
 

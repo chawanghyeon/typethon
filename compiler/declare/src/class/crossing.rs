@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use types::syntax::diagnostics::{Code, Fix, Span, large, small};
+use types::syntax::diagnostics::{APART, Code, Fix, Span, large, small};
 use types::syntax::{self as ast, Name};
 use types::{ClassId, FuncId, Mode, Offered, ParamType, Start, Type};
 
@@ -25,7 +25,7 @@ struct Refused {
 type Crosses = Result<(), Refused>;
 
 fn is_open(name: &str) -> bool {
-    !name.starts_with('_') && !name.contains('$')
+    !name.starts_with('_') && !name.contains(['$', APART])
 }
 
 fn refused<T>(span: Span, text: impl Into<String>, help: impl Into<String>) -> Result<T, Refused> {

@@ -1,4 +1,4 @@
-use types::syntax::diagnostics::{Code, Span, large};
+use types::syntax::diagnostics::{Code, Span, home_part, large, own_part};
 use types::syntax::{self as ast, ExprKind as Ast, Name, Passing};
 use types::{ClassId, ExprId, ExprKind, FuncId, ParamType, Start, Type};
 
@@ -80,7 +80,8 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn aim_of_fields(&self, class: ClassId, order: &[usize]) -> Aim {
-        let Shape { name, fields, rules } = self.world.shape_of(class);
+        let Shape { fields, rules, .. } = self.world.shape_of(class);
+        let name = &self.world.class_decls[self.world.infos[large(class.0)].decl].decl.name;
         let wanted = |at: &usize| Wanted {
             name: fields[*at].name.clone(),
             how: if rules[*at].by_name { Passing::Keyword } else { Passing::Either },
@@ -165,8 +166,9 @@ impl FnCx<'_, '_> {
             let needed = |one: &&Wanted| one.how == how && matches!(one.other, Other::None);
             joined(table.open().filter(needed).map(|one| &one.name))
         };
+        let (home, shown) = (home_part(&table.aim.shown), own_part(&table.aim.shown));
         let texts =
-            [&*table.aim.shown, &placed, &written, &known, &lacks(Passing::Either), &lacks(Passing::Keyword)];
+            [shown, home, &placed, &written, &known, &lacks(Passing::Either), &lacks(Passing::Keyword)];
         let mut args = vec![table.read];
         args.extend(texts.map(|text| self.text_literal(text, span)));
         args.push(self.truth_of(table.takes_rest(), span));

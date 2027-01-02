@@ -6,10 +6,11 @@ use check::Input;
 use diagnostics::{Code, Diagnostic, Fix, Sources, Span, large};
 use mir::Body;
 use store::key;
-use syntax::{Around, Module, Name};
+use syntax::{Around, Files, Module, Name};
 use types::{FuncId, Function, Program, Type};
 
 use crate::Home;
+use crate::project::{self, Kept};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -25,6 +26,7 @@ pub(crate) struct Made {
 pub struct Checked {
     pub(crate) key: String,
     pub(crate) sources: Sources,
+    files: Files,
     kind: Kind,
     made: OnceLock<Made>,
 }
@@ -34,9 +36,8 @@ impl Checked {
         if let Some(made) = self.made.get() {
             return Ok(made);
         }
-        let own = self.sources.0.first().map_or(("", ""), |own| (own.path.as_str(), own.text.as_str()));
-        let mut sources = home.sources(own.0, own.1);
-        let made = read(home, &mut sources, self.kind).and_then(|read| analysed(home, &sources, &read));
+        let mut sources = home.sources(&self.files);
+        let made = stages(home, (&mut sources, &self.files), self.kind);
         let made = made.map_err(|errors| io::Error::other(diagnostics::shown(&errors, &sources)))?;
         Ok(self.made.get_or_init(|| made))
     }
@@ -68,29 +69,36 @@ fn key_of(home: &Home, sources: &Sources, kind: Kind) -> String {
     let names = own_names(path, kind == Kind::Program);
     let own = sources.0.iter().enumerate().filter(|(at, _)| !(1..=home.library.len()).contains(at));
     let own = own.flat_map(|(_, source)| [source.path.as_str(), source.text.as_str()]);
+    let parts = sources.0.iter().flat_map(|source| &source.parts);
+    let parts: Vec<String> = parts.map(|part| format!("{}:{}", part.path, part.start)).collect();
     let kind = if kind == Kind::Program { "program" } else { "module" };
     let first = ["passed", home.edition(), kind].into_iter().chain(names.iter().map(|(_, text)| &**text));
-    let all: Vec<&str> = first.chain(own).collect();
+    let all: Vec<&str> = first.chain(own).chain(parts.iter().map(String::as_str)).collect();
     key(&all)
 }
 
 pub fn checked(home: &Home, path: &str, text: &str, kind: Kind) -> Result<Checked, Refused> {
-    let mut sources = home.sources(path, text);
-    let read = match read(home, &mut sources, kind) {
+    let files = project::joined((path, text), &Kept::new(), kind);
+    let mut sources = home.sources(&files);
+    let refused = |mut errors: Vec<Diagnostic>, sources: Sources| {
+        project::settled(&mut errors, &sources, &files);
+        Refused { errors, sources }
+    };
+    let read = match read(home, (&mut sources, &files), kind) {
         Ok(read) => read,
-        Err(errors) => return Err(Refused { errors, sources }),
+        Err(errors) => return Err(refused(errors, sources)),
     };
     let key = key_of(home, &sources, kind);
     let store = home.store().ok();
     if store.is_some_and(|store| store.find(&key).is_some()) {
-        return Ok(Checked { key, sources, kind, made: OnceLock::new() });
+        return Ok(Checked { key, sources, files, kind, made: OnceLock::new() });
     }
     match analysed(home, &sources, &read) {
         Ok(made) => {
             let _ = store.map(|store| store.tell(&key, ""));
-            Ok(Checked { key, sources, kind, made: OnceLock::from(made) })
+            Ok(Checked { key, sources, files, kind, made: OnceLock::from(made) })
         }
-        Err(errors) => Err(Refused { errors, sources }),
+        Err(errors) => Err(refused(errors, sources)),
     }
 }
 
@@ -98,9 +106,16 @@ pub fn check_text(home: &Home, path: &str, text: &str, kind: Kind) -> String {
     checked(home, path, text, kind).err().map_or_else(String::new, |refused| refused.text())
 }
 
-pub(crate) fn stages(home: &Home, sources: &mut Sources, kind: Kind) -> Result<Made, Vec<Diagnostic>> {
-    let read = read(home, sources, kind)?;
-    analysed(home, sources, &read)
+pub(crate) fn stages(
+    home: &Home,
+    (sources, files): (&mut Sources, &Files),
+    kind: Kind,
+) -> Result<Made, Vec<Diagnostic>> {
+    let made = read(home, (sources, files), kind).and_then(|read| analysed(home, sources, &read));
+    made.map_err(|mut errors| {
+        project::settled(&mut errors, sources, files);
+        errors
+    })
 }
 
 fn own_names(path: &Path, is_program: bool) -> Vec<(&'static str, Name)> {
@@ -116,12 +131,13 @@ fn own_names(path: &Path, is_program: bool) -> Vec<(&'static str, Name)> {
     vec![("__name__", name.into())]
 }
 
-fn read(home: &Home, sources: &mut Sources, kind: Kind) -> Result<Read, Vec<Diagnostic>> {
+fn read(home: &Home, (sources, files): (&mut Sources, &Files), kind: Kind) -> Result<Read, Vec<Diagnostic>> {
     let text = sources.0.first().map_or("", |source| source.text.as_str());
     let is_program = kind == Kind::Program;
-    let around = Around { text_of: &|name| home.text_of(name, is_program).map(|(_, text)| text), is_program };
-    let mut module = syntax::read_around(0, text, &around).map_err(|error| vec![error])?;
-    let modules = home.imported(&module, sources, &around).map_err(|error| vec![error])?;
+    let text_of = |name: &str| home.text_of(name, is_program).map(|(_, text)| text);
+    let around = Around { text_of: &text_of, is_program, files: Some(files) };
+    let mut module = syntax::read_around(0, text, &around)?;
+    let modules = home.imported(&module, sources, &around)?;
     if !is_program {
         let has = |name: &str| home.home_of(name).is_some_and(|home| *home == *name);
         module.packages_loaded(|name| check::is_package(name) && !has(name));

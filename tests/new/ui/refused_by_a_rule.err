@@ -19,60 +19,53 @@ error[invalid-type-form]: `inout[...]` is written around the whole type of a par
    |                     ^^^^^^^^^^^^^^^^
    = help: leave it out, or rename what hides the type
 
-error[unsupported-syntax]: an import in a branch or a loop gives its name on some paths only, and every name is known when the program compiles
-  --> refused_by_a_rule.py:41:9
-   |
-41 |         from math import sqrt
-   |         ^^^^^^^^^^^^^^^^^^^^^
-   = help: move it to the top of the file, or to the first lines of the function
-
 error[name-conflict]: `step` reads the `total` outside this function, which has another `total` of its own
-  --> refused_by_a_rule.py:51:5
+  --> refused_by_a_rule.py:45:5
    |
-51 |     def wrap(total: int) -> int:
+45 |     def wrap(total: int) -> int:
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: rename one of the two variables `total`
 
 error[invalid-argument-type]: this must be a function that is called with each item, got int
-  --> refused_by_a_rule.py:59:30
+  --> refused_by_a_rule.py:53:30
    |
-59 |     print(sorted([3, 1], key=k), kept(own([1])), "\ud800")
+53 |     print(sorted([3, 1], key=k), kept(own([1])), "\ud800")
    |                              ^
    = help: write a lambda, or the name of a function or a method
 
 error[unsupported-syntax]: `own` stands only in a signature, where it tells every caller the contract
-  --> refused_by_a_rule.py:59:39
+  --> refused_by_a_rule.py:53:39
    |
-59 |     print(sorted([3, 1], key=k), kept(own([1])), "\ud800")
+53 |     print(sorted([3, 1], key=k), kept(own([1])), "\ud800")
    |                                       ^^^^^^^^
    = help: write the value itself: `[1]` (safe fix)
 
 error[invalid-syntax]: half of a surrogate pair is no character, and a `str` holds characters only, as UTF-8 has no form for it
-  --> refused_by_a_rule.py:59:50
+  --> refused_by_a_rule.py:53:50
    |
-59 |     print(sorted([3, 1], key=k), kept(own([1])), "\ud800")
+53 |     print(sorted([3, 1], key=k), kept(own([1])), "\ud800")
    |                                                  ^^^^^^^^
    = help: write the character itself, as `\U0001f600`, or the replacement character `\ufffd`
 
 error[invalid-return-type]: `__iadd__` changes its object and returns `self`, and this one may return another Money
-  --> refused_by_a_rule.py:61:5
+  --> refused_by_a_rule.py:55:5
    |
-61 |     money += 2
+55 |     money += 2
    |     ^^^^^^^^^^
    = help: end every path of it with `return self`; for a new object define the method without the `i`, as `__add__`, which `x += y` calls where a class has no `__iadd__`
 
 error[invalid-index]: the position in tuple[int, str] must be a number written in the program, because its items have different types
-  --> refused_by_a_rule.py:64:15
+  --> refused_by_a_rule.py:58:15
    |
-64 |         print(mixed[i])
+58 |         print(mixed[i])
    |               ^^^^^^^^
    = help: read it with a number written out, or keep items of one type in a list
 
 error[invalid-argument-type]: `astuple` of a field that is list[Coin]: CPython puts a deep copy of the object in the tuple
-  --> refused_by_a_rule.py:65:11
+  --> refused_by_a_rule.py:59:11
    |
-65 |     print(astuple(Bag([Coin(1)])))
+59 |     print(astuple(Bag([Coin(1)])))
    |           ^^^^^^^^^^^^^^^^^^^^^^^
    = help: give `astuple` a dataclass whose fields are values that never change or such dataclasses, or write the tuple out, as `(x.name, len(x.items))`
 
-11 errors
+10 errors
