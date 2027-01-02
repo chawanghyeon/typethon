@@ -1,4 +1,5 @@
 pub mod absent;
+mod applied;
 pub(crate) mod as_written;
 pub mod builtins;
 pub(crate) mod import_fixes;

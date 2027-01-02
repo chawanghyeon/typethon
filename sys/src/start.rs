@@ -86,7 +86,7 @@ fn traceback(state: &State) -> String {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn tt_finish(state: &mut State, raised: bool) -> c_int {
+unsafe extern "C" fn tt_tell(state: &mut State, raised: bool) -> c_int {
     flush(state);
     let mut code = c_int::from(raised);
     if raised {
@@ -96,11 +96,17 @@ unsafe extern "C" fn tt_finish(state: &mut State, raised: bool) -> c_int {
         code = left.map_or(code, |(code, _)| code);
         crate::state::forget(state);
     }
+    code
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_finish(state: &mut State, code: c_int) -> c_int {
+    flush(state);
     if state.live != 0 && std::env::var_os(LEAKS).is_some() {
         eprintln!("{} block(s) were never freed", state.live);
         return LEAKED;
     }
-    if state.failed && !raised { FAILED_WRITE } else { code }
+    if state.failed && code == 0 { FAILED_WRITE } else { code }
 }
 
 #[unsafe(no_mangle)]

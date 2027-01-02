@@ -1,0 +1,8 @@
+error[unsupported-syntax]: typethon calls `atexit.register` only where a call is written
+ --> library_call_as_a_decorator.py:4:2
+  |
+4 | @atexit.register
+  |  ^^^^^^^^^^^^^^^
+  = help: write `atexit.register(bye)` below the function (safe fix)
+
+1 error

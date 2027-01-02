@@ -191,6 +191,7 @@ pub struct Program {
     pub starts: Option<FuncId>,
     pub ends: Ends,
     pub fails: Fails,
+    pub runs_last: Option<FuncId>,
     pub error: Type,
     pub offered: Offered,
     pub copied: Copied,

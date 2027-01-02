@@ -711,6 +711,7 @@ run/functions/async_timeout.py
 run/functions/async_timeout_object.py
 run/functions/async_timeout_zero.py
 run/functions/async_values.py
+run/functions/async_wait_for_apart.py
 run/functions/async_wait_for_due_together.py
 run/functions/async_wait_for_gathered.py
 run/functions/async_wait_for_no_time.py
@@ -942,6 +943,8 @@ run/modules/library_bisect_any_items.py
 run/modules/library_calls_no_method.py
 run/modules/library_chainmap_child.py
 run/modules/library_chainmap_setdefault.py
+run/modules/library_contextvars.py
+run/modules/library_contextvars_tasks.py
 run/modules/library_copy.py
 run/modules/library_counter.py
 run/modules/library_decimal_context.py
@@ -1320,6 +1323,7 @@ run/ownership/match_captures.py
 run/ownership/module_values_end_as_object.py
 run/ownership/module_values_end_beside_special_method.py
 run/ownership/module_values_end_by_base_class.py
+run/ownership/module_values_end_by_function_value.py
 run/ownership/module_values_end_emptied.py
 run/ownership/module_values_end_in_order.py
 run/ownership/moved_fields.py

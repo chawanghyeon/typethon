@@ -1,6 +1,7 @@
 from collections.abc import Callable, Generator
 from typing import Self
 
+from _contexts import State, copied_context, running_context, switched
 from typethon import borrow, inout, own
 
 
@@ -112,6 +113,7 @@ class Core:
         self.waits_on: Link | None = None
         self.listener: Link | None = None
         self.crowd: Crowd | None = None
+        self.context: Cell[State] | None = None
 
 
 def crowd(link: Link) -> borrow[Crowd]:
@@ -515,8 +517,10 @@ def stepped(link: Link) -> None:
     LOOP.current = link
     LOOP.throws = core.throws
     state = WAITING
+    is_apart = core.context is not None or running_context() is not None
+    before = switched(core.context) if is_apart else None
     try:
-        if core.job.step():
+        if core.job is not None and core.job.step():
             state = DONE
     except CancelledError as error:
         core.error = error
@@ -527,6 +531,8 @@ def stepped(link: Link) -> None:
         core.error = error
         state = FAILED
     LOOP.current = None
+    if is_apart or running_context() is not None:
+        core.context = switched(before)
     if state == DONE and core.is_asked:
         state = CANCELLED
     if state != WAITING:
@@ -607,6 +613,7 @@ def create_task[T](coro: own[Generator[None, None, T]], *, name: str | None = No
     core = raw_at(link.core, 0)
     core.job = Work(coro, answer, link.core)
     core.place = len(LOOP.live)
+    core.context = copied_context()
     LOOP.live.append(link)
     soon(link)
     return Task(link, answer)

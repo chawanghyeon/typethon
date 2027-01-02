@@ -337,6 +337,7 @@ impl<'a> World<'a> {
                 .chain([fails.too_deep, fails.too_early, fails.closed, fails.last_words])
                 .for_each(|id| self.function(id));
         }
+        let runs_last = self.runs_last();
         let error = self.library_class(classes::BASE_EXCEPTION).map(|decl| self.class_type(decl, Vec::new()));
         let mut seen = 0;
         while let Some(class) = self.classes.0.get(seen) {
@@ -369,7 +370,10 @@ impl<'a> World<'a> {
             func.is_whole()
         });
         let offered = self.offered();
-        self.drop_unused(&fails, offered.calls.into_iter().flatten().chain(offered.given.iter().copied()));
+        self.drop_unused(
+            &fails,
+            offered.calls.into_iter().chain([runs_last]).flatten().chain(offered.given.iter().copied()),
+        );
         let gives: Vec<_> = (0..self.funcs.len()).map(|at| self.gives_of(FuncId(small(at)))).collect();
         let written: BTreeSet<_> = self.done.iter().map(|done| done.id).collect();
         let mut signatures = Vec::new();
@@ -407,6 +411,7 @@ impl<'a> World<'a> {
             starts,
             ends,
             fails,
+            runs_last,
             error,
             offered,
             copied,

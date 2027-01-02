@@ -1,0 +1,10 @@
+module 0
+module awaited module 2 2
+module a module 5
+module b module 3
+module c module 4
+2 module
+before the task
+after the task
+cleaned up cancelled task
+cancelled after the task

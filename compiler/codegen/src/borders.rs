@@ -9,9 +9,8 @@ use crate::glue::Glue;
 fn started(out: &Out) -> String {
     out.unit.program.starts.map_or(String::new(), |starts| {
         format!(
-            "  %failed = call i1 {}()\n  br i1 %failed, label %{}, label %runs\nruns:\n",
-            out.symbol(starts),
-            if out.unit.program.ends.reads { "over" } else { "ends" }
+            "  %failed = call i1 {}()\n  store i1 %failed, ptr %skips\n  br i1 %failed, label %over, label %runs\nruns:\n",
+            out.symbol(starts)
         )
     })
 }
@@ -49,7 +48,7 @@ fn ended(out: &mut Out) -> String {
 
 pub(crate) fn main(out: &mut Out, name: &str) -> String {
     out.declare("tt_start", "void @tt_start(ptr, i32, ptr)");
-    out.declare("tt_finish", "i32 @tt_finish(ptr, i1 zeroext)");
+    out.declare("tt_finish", "i32 @tt_finish(ptr, i32)");
     let starts = started(out);
     let entry = out.unit.program.entry.map(|entry| format!("  %ran = call i1 {}()\n", out.symbol(entry)));
     let runs = entry.map_or(String::new(), |entry| format!("{entry}  store i1 %ran, ptr %raised\n"));
@@ -57,9 +56,13 @@ pub(crate) fn main(out: &mut Out, name: &str) -> String {
     let fine = if runs.is_empty() { "  store i1 false, ptr %raised\n" } else { "" };
     let ends = ended(out);
     out.declare("tt_take", "void @tt_take(ptr, ptr)");
+    out.declare("tt_tell", "i32 @tt_tell(ptr, i1 zeroext)");
+    let lasts = out.unit.program.runs_last.map(|last| format!("  call i1 {}()\n", out.symbol(last)));
+    let lasts = lasts.unwrap_or_default();
+    let skips = if out.unit.program.ends.reads { "%is_skipped" } else { "false" };
     let says = out.symbol(out.unit.program.fails.last_words);
     format!(
-        "define i32 @{name}(i32 %n, ptr %args) {{\n  %raised = alloca i1\n  %error = alloca {{ ptr, ptr }}\n  store i1 {raised}, ptr %raised\n  call void @tt_start(ptr @tt_state, i32 %n, ptr %args)\n{starts}{fine}{runs}  br label %ends\nends:\n{ends}  br label %over\nover:\n  %left = load i1, ptr %raised\n  br i1 %left, label %tells, label %told\ntells:\n  call void @tt_take(ptr @tt_state, ptr %error)\n  call i1 {says}(ptr %error)\n  %last = load {{ ptr, ptr }}, ptr %error\n  store {{ ptr, ptr }} %last, ptr getelementptr (i8, ptr @tt_state, i64 8)\n  br label %told\ntold:\n  %code = call i32 @tt_finish(ptr @tt_state, i1 zeroext %left)\n  ret i32 %code\n}}\n"
+        "define i32 @{name}(i32 %n, ptr %args) {{\n  %raised = alloca i1\n  %skips = alloca i1\n  %error = alloca {{ ptr, ptr }}\n  store i1 {raised}, ptr %raised\n  store i1 false, ptr %skips\n  call void @tt_start(ptr @tt_state, i32 %n, ptr %args)\n{starts}{fine}{runs}  br label %over\nover:\n  %left = load i1, ptr %raised\n  br i1 %left, label %tells, label %told\ntells:\n  call void @tt_take(ptr @tt_state, ptr %error)\n  call i1 {says}(ptr %error)\n  %last = load {{ ptr, ptr }}, ptr %error\n  store {{ ptr, ptr }} %last, ptr getelementptr (i8, ptr @tt_state, i64 8)\n  br label %told\ntold:\n  %code = call i32 @tt_tell(ptr @tt_state, i1 zeroext %left)\n{lasts}  %is_skipped = load i1, ptr %skips\n  br i1 {skips}, label %over_all, label %ends\nends:\n{ends}  br label %over_all\nover_all:\n  %whole = call i32 @tt_finish(ptr @tt_state, i32 %code)\n  ret i32 %whole\n}}\n"
     )
 }
 

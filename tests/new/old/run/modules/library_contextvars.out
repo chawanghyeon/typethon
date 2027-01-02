@@ -1,0 +1,25 @@
+start nobody 0 None ('none', -1)
+LookupError
+anonymous None None
+user depth 7 given
+depth 3
+depth 2
+depth 1
+depth 0
+bob
+ann
+RuntimeError True
+ValueError True
+unset again
+'left' eve
+inside inside 10 None ('request', 1)
+inside inside 20 None ('request', 1)
+outside outside, later 0 None ('request', 1)
+inside inside 30 None ('request', 1)
+again inside 20 None ('request', 1)
+from inside outside, later
+after the error failed 20 None ('request', 1)
+RuntimeError True
+ValueError True
+empty nobody 0 None ('none', -1)
+end here 0 None ('request', 1)

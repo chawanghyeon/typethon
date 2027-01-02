@@ -1,0 +1,12 @@
+ann ann
+bob ann
+eve ann
+late 3
+late ignores the cancel
+late
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ignores the cancel
+cancelled
+True
+unhandled errors in a TaskGroup (1 sub-exception) 1
+unhandled errors in a TaskGroup (1 sub-exception) 1
+late

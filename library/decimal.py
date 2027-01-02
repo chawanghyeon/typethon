@@ -1,6 +1,7 @@
 from typing import NamedTuple, Self
 
 from _naturals import added, divided, limbs_of, order, root, shifted, taken_from, text_of, times
+from _contexts import Entry, changed_context, next_number, on_switch, running_context
 from typethon import Raw, inout
 
 __all__ = [
@@ -36,8 +37,8 @@ __lacks__ = {
     "BasicContext": "write `Context(prec=9, rounding=ROUND_HALF_UP)`",
     "DefaultContext": "write `Context()`, or change what `getcontext()` gives",
     "ExtendedContext": "its operations give NaN where others raise; write `Context(prec=9)`",
-    "HAVE_CONTEXTVAR": "each program has one context",
-    "HAVE_THREADS": "each program has one context",
+    "HAVE_CONTEXTVAR": "each task has a context of its own",
+    "HAVE_THREADS": "each task has a context of its own",
 }
 
 ROUND_DOWN = "ROUND_DOWN"
@@ -307,31 +308,65 @@ class Context:
 current: Context = Context()
 
 
+BASE: Context = current
+IS_TOLD: Cell[bool] = cell(False)
+OWN: int = next_number()
+
+
+class Kept(Entry):
+    def __init__(self, context: Context) -> None:
+        self.context: Context = context
+
+
+def own_context() -> Context | None:
+    state = running_context()
+    if state is None:
+        return None
+    entry = state.at().values.get(OWN)
+    if entry is None:
+        return None
+    held = entry.at()
+    return held.context if isinstance(held, Kept) else None
+
+
+def turned() -> None:
+    global current
+    current = own_context() or BASE
+
+
 def getcontext() -> Context:
-    return current
+    found = own_context()
+    if found is not None:
+        return found
+    made = Context()
+    setcontext(made)
+    return made
 
 
 def setcontext(context: Context) -> None:
     global current
+    if not IS_TOLD.at():
+        raw_put(IS_TOLD.spot, 0, True)
+        on_switch(turned)
+    made: Entry = Kept(context)
+    changed_context().at().values[OWN] = cell(made)
     current = context
 
 
 @handle
 class localcontext:  # noqa: N801
     def __init__(self, ctx: Context | None = None, *, prec: int | None = None, rounding: str | None = None) -> None:
-        made = current if ctx is None else ctx
+        made = getcontext() if ctx is None else ctx
         self.made: Context = Context(made.prec if prec is None else prec, made.rounding if rounding is None else rounding)
-        self.before: Context = current
+        self.before: Context = self.made
 
     def __enter__(self: inout[Self]) -> Context:
-        global current
-        self.before = current
-        current = self.made
+        self.before = getcontext()
+        setcontext(self.made)
         return self.made
 
     def __exit__(self, kind: type[BaseException] | None, error: BaseException | None, trace: object) -> None:
-        global current
-        current = self.before
+        setcontext(self.before)
 
 
 def size_of(value: int) -> int:

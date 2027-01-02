@@ -3,12 +3,15 @@ use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, ExprKind as Ast, Literal, Name, Passing};
 use types::{Constant, ExprId, FuncId, FuncType, Mode, ParamType, Type};
 
+use crate::call::args::Sent;
 use crate::call::functions::Aim;
 use crate::context::FnCx;
 use crate::{Checked, Failed};
 use declare::func::funcs::{Func, Key, Scope, has};
 use declare::func::functions::{CALLS, Target, param};
 use declare::world::in_program;
+
+const KEEPS: &str = "keeps_call";
 
 pub(crate) struct Maker<'a> {
     unit: usize,
@@ -33,7 +36,11 @@ impl<'a> FnCx<'_, 'a> {
         let decl = of.found.functions[at].0;
         let exprs = &of.module.exprs;
         let gives = decl.answer().is_some_and(|id| matches!(exprs[id].kind, Ast::Lambda(_)));
-        (gives || has(exprs, &decl.decorators, "binds")).then_some(Maker { unit, decl, call })
+        (gives || ["binds", KEEPS].iter().any(|how| has(exprs, &decl.decorators, how))).then_some(Maker {
+            unit,
+            decl,
+            call,
+        })
     }
 
     pub(super) fn aim_made(
@@ -298,6 +305,20 @@ impl<'a> FnCx<'_, 'a> {
         };
         let front = aim.front.iter().map(|(one, _)| *one);
         self.aimed(&aim.target, front.chain(values).collect(), span).map(Some)
+    }
+
+    pub(crate) fn call_kept(&mut self, id: ast::ExprId, span: Span) -> Checked<Option<ExprId>> {
+        let Some(Maker { unit, decl, call }) = self.binder(id) else { return Ok(None) };
+        if !has(&self.world.units[unit].module.exprs, &decl.decorators, KEEPS) {
+            return Ok(None);
+        }
+        let of = self.world.callable(FuncType { params: Vec::new(), result: Type::None })?;
+        let value = self.expected(id, Some(&of))?;
+        let found =
+            self.world.units[unit].found.functions.iter().position(|(one, _)| std::ptr::eq(*one, decl));
+        let func = self.world.plain(unit, found.ok_or(Failed)?)?;
+        let call = ast::Call { callee: call.callee, args: vec![call.callee], keywords: Vec::new() };
+        self.invoke(func, Sent { own: None, call: &call, made: vec![Some(value)] }, span).map(Some)
     }
 
     pub(crate) fn made_alone(&mut self, id: ast::ExprId, span: Span) -> Checked<Option<ExprId>> {

@@ -66,6 +66,9 @@ impl FnCx<'_, '_> {
         wanted: Option<&Type>,
     ) -> Checked<ExprId> {
         let span = self.exprs[id].span;
+        if let Some(made) = self.call_kept(id, span)? {
+            return Ok(made);
+        }
         if let Some(made) = self.made_alone(id, span)? {
             return Ok(made);
         }
