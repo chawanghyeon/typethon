@@ -1,0 +1,21 @@
+k=1&k=2
+k=%28%271%27%2C+2%29 k=a
+%E9=%FC %3F=%3F
+p=P%28a%3D1%2C+b%3D%27x%27%29 p=None&q=True
+{'a': ['1', '2'], 'b': [''], 'c': ['']} [('a', 'é')]
+a/b%20c~%C3%A9 a%2Fb %zzAéé� b'A\xff'
+../x http://a/b/x
+//h/q http://h/q
+?z http://a/b/c/d;p?z
+#f http://a/b/c/d;p?q#f
+ http://a/b/c/d;p?q
+g;x=1/../y http://a/b/c/y
+http:g http://a/b/c/g
+/./g http://a/g
+../../../g http://a/g
+SplitResult(scheme='http', netloc='u:p@[::1]:80', path='/a', query='b', fragment='c') ::1 80 u p http://u:p@[::1]:80/a?b#c
+Port could not be cast to integer value as 'x'
+Port out of range 0-65535
+Port could not be cast to integer value as '-1'
+x ['1']
+y ['2']

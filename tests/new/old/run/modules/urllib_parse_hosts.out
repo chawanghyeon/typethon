@@ -1,0 +1,42 @@
+ValueError("netloc 'a\u2047b.com' contains invalid characters under NFKC normalization")
+'b.com' None
+ValueError("netloc 'a\u2100b.com' contains invalid characters under NFKC normalization")
+'b.com' None
+ValueError("netloc 'a\u2106b.com' contains invalid characters under NFKC normalization")
+'b.com' None
+ValueError("netloc 'a\u2a74b.com' contains invalid characters under NFKC normalization")
+'b.com' None
+ValueError("netloc 'a\ufe13b.com' contains invalid characters under NFKC normalization")
+'b.com' None
+ValueError("netloc 'a\ufe55b.com' contains invalid characters under NFKC normalization")
+'b.com' None
+ValueError("netloc 'a\ufe5fb.com' contains invalid characters under NFKC normalization")
+'b.com' None
+ValueError("netloc 'a\ufe6bb.com' contains invalid characters under NFKC normalization")
+'b.com' None
+ValueError("netloc 'a\uff03b.com' contains invalid characters under NFKC normalization")
+'b.com' None
+ValueError("netloc 'a\uff0fb.com' contains invalid characters under NFKC normalization")
+'b.com' None
+ValueError("netloc 'a\uff1ab.com' contains invalid characters under NFKC normalization")
+'b.com' None
+ValueError("netloc 'a\uff1fb.com' contains invalid characters under NFKC normalization")
+'b.com' None
+ValueError("netloc 'a\uff20b.com' contains invalid characters under NFKC normalization")
+'b.com' None
+'a\uff21b.com' None
+'b.com' None
+'a\uac00b.com' None
+'b.com' None
+'a\xe9b.com' None
+'b.com' None
+'a:0' 0
+'a:65535' 65535
+ValueError('Port out of range 0-65535')
+ValueError('Port out of range 0-65535')
+'a:000000000000000000000080' 80
+'a:' None
+ValueError("Port could not be cast to integer value as '8a'")
+ValueError("Port could not be cast to integer value as '\u0661'")
+ValueError("netloc 'a\uff0fb' contains invalid characters under NFKC normalization")
+ValueError("netloc 'a\uff0fb' contains invalid characters under NFKC normalization")

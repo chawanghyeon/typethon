@@ -1,0 +1,4 @@
+netloc 'a／b' contains invalid characters under NFKC normalization
+netloc 'it's／b' contains invalid characters under NFKC normalization
+netloc '"a"℀' contains invalid characters under NFKC normalization
+netloc 'a\b＠c' contains invalid characters under NFKC normalization

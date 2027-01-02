@@ -872,6 +872,7 @@ run/modules/argparse_shown_by_command.py
 run/modules/argparse_texts_like_hidden_names.py
 run/modules/argparse_type_error_shown.py
 run/modules/argparse_values.py
+run/modules/bracketed_hosts.py
 run/modules/broadcast_address.py
 run/modules/calendar_bad_month.py
 run/modules/changed_globals.py
@@ -910,12 +911,14 @@ run/modules/files_closed_entered.py
 run/modules/files_opened_last.py
 run/modules/files_used_once.py
 run/modules/fnmatch_many_stars.py
+run/modules/getpass_prompt.py
 run/modules/glob_fnmatch.py
 run/modules/glob_stars_below_no_folder.py
 run/modules/global_unpacked.py
 run/modules/groupby_key_as_read.py
 run/modules/guard_environ_changed.py
 run/modules/guard_logging_level_by_name.py
+run/modules/guard_webbrowser.py
 run/modules/gzip_damaged.py
 run/modules/gzip_files.py
 run/modules/hash_copied.py
@@ -956,6 +959,7 @@ run/modules/library_heapq_any_items.py
 run/modules/library_heapq_bisect.py
 run/modules/library_html.py
 run/modules/library_html_parser.py
+run/modules/library_inspect_cleandoc.py
 run/modules/library_ipaddress.py
 run/modules/library_ipaddress_networks.py
 run/modules/library_itertools_more.py
@@ -967,6 +971,7 @@ run/modules/library_product_of_call.py
 run/modules/library_product_repeat_once.py
 run/modules/library_renamed_imports.py
 run/modules/library_shlex.py
+run/modules/library_small_calls.py
 run/modules/library_stat.py
 run/modules/library_statistics_string_textwrap.py
 run/modules/library_string_template.py
@@ -987,7 +992,9 @@ run/modules/logging_logger_set.py
 run/modules/logging_module_logger_set.py
 run/modules/logging_record_template.py
 run/modules/makedirs_dot.py
+run/modules/mimetypes_url_hosts.py
 run/modules/module_alias_asyncio.py
+run/modules/module_aliases.py
 run/modules/module_constants.py
 run/modules/module_name_at_top_level.py
 run/modules/module_name_shadowed.py
@@ -1097,6 +1104,12 @@ run/modules/tomllib_errors.py
 run/modules/tomllib_load.py
 run/modules/typing_names.py
 run/modules/unsupported_operation.py
+run/modules/urlencode_bytes.py
+run/modules/urlencode_doseq.py
+run/modules/urlencode_pairs.py
+run/modules/urllib_parse_hosts.py
+run/modules/urllib_parse_module.py
+run/modules/urlsplit_quoted_host.py
 run/modules/value_before_same_named_method.py
 run/modules/values_like_library_ones.py
 run/modules/zip_level_refused.py
@@ -1395,6 +1408,7 @@ run/strings/bytes_more_methods.py
 run/strings/bytes_owned.py
 run/strings/capwords.py
 run/strings/encode_with_surrogate_handlers.py
+run/strings/error_handler_names.py
 run/strings/file_as_items.py
 run/strings/files_binary.py
 run/strings/files_errors.py

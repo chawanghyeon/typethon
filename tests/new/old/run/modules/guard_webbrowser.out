@@ -1,0 +1,3 @@
+page http://localhost/a?b=c
+page http://localhost
+True True

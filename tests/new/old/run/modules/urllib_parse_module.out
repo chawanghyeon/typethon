@@ -1,0 +1,6 @@
+SplitResult(scheme='https', netloc='example.com', path='/search path/é', query='q=a b&lang=en&q=c', fragment='top') example.com None
+/search%20path/%C3%A9 x+y%2Fz A b
+a b en missing
+https://example.com/x?y=1 top
+a=1+2&b=%C3%A9 a=x&a=y
+http://h/p?q=1 [('a', '1'), ('b', ' ')]

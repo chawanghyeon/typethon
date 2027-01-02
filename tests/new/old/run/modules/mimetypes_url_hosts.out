@@ -1,0 +1,14 @@
+http://[::1]/a.html ('text/html', None)
+http://me@[::1]:80/a.html ('text/html', None)
+http://[::1/a.html ValueError: Invalid IPv6 URL
+http://::1]/a.html ValueError: Invalid IPv6 URL
+http://[nope]/a.html ValueError: 'nope' does not appear to be an IPv4 or IPv6 address
+http://[127.0.0.1]/a.html ValueError: An IPv4 address cannot be in brackets
+http://x[::1]/a.html ValueError: Invalid IPv6 URL
+http://[::1]x/a.html ValueError: Invalid IPv6 URL
+http://[v1.a]/a.html ('text/html', None)
+http://[vz.a]/a.html ValueError: IPvFuture address is invalid
+//[nope]/a.html ValueError: 'nope' does not appear to be an IPv4 or IPv6 address
+http://a／b/c.html ValueError: netloc 'a／b' contains invalid characters under NFKC normalization
+http://bücher/c.html;v=1?q#f ('text/html', None)
+data:text/html;x,[nope] ('text/html', None)

@@ -26,6 +26,7 @@ __all__ = [
     "O_APPEND",
     "O_CREAT",
     "O_EXCL",
+    "O_NOCTTY",
     "O_NONBLOCK",
     "O_RDONLY",
     "O_RDWR",
@@ -163,6 +164,7 @@ O_RDWR = 2
 
 if sys.platform == "darwin":
     O_NONBLOCK = 4
+    O_NOCTTY = 131072
     O_APPEND = 8
     O_SYNC = 128
     O_CREAT = 512
@@ -174,6 +176,7 @@ else:
     O_TRUNC = 512
     O_APPEND = 1024
     O_NONBLOCK = 2048
+    O_NOCTTY = 256
     O_SYNC = 1052672
 
 

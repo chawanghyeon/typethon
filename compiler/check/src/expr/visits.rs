@@ -23,9 +23,18 @@ impl FnCx<'_, '_> {
                 self.informed(visitor, &format!("on_{of}"), (Vec::new(), vec![value]), span)
             }
             Type::Union(_) => self.by_member(value, span, |cx, one| cx.visits(visitor, one, span)),
-            Type::Tuple(all) => self.visits_parts(visitor, value, all, span),
+            Type::Tuple(all) if !self.takes_whole_tuples(visitor) => {
+                self.visits_parts(visitor, value, all, span)
+            }
+            Type::Tuple(_) => self.informed(visitor, "on_whole_tuple", (vec![of.clone()], vec![value]), span),
             _ => self.visits_object(visitor, value, &of, span),
         }
+    }
+
+    fn takes_whole_tuples(&self, visitor: ExprId) -> bool {
+        self.of(visitor)
+            .class()
+            .is_some_and(|class| self.world.find_method(class, "on_whole_tuple").is_some())
     }
 
     fn visits_object(&mut self, visitor: ExprId, value: ExprId, of: &Type, span: Span) -> Checked<ExprId> {

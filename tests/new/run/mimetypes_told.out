@@ -1,0 +1,13 @@
+a.html ('text/html', None) ('text/html', None)
+b.tar.gz ('application/x-tar', 'gzip') ('application/x-tar', 'gzip')
+c.tgz ('application/x-tar', 'gzip') ('application/x-tar', 'gzip')
+d (None, None) (None, None)
+.png (None, None) (None, None)
+e.PNG ('image/png', None) ('image/png', None)
+f.jpg ('image/jpeg', None) ('image/jpeg', None)
+data:,x ('text/plain', None) ('text/plain', None)
+data:image/png;base64,x ('image/png', None) ('image/png', None)
+.jpg ['.txt', '.bat']
+('text/x-mine', None) .mine
+['.oth', '.oth2'] ('text/css', None)
+.tar.gz gzip

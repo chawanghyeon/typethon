@@ -45,6 +45,7 @@ mod start;
 mod state;
 mod streams;
 mod strings;
+mod terminal;
 mod text;
 mod traces;
 mod trees;

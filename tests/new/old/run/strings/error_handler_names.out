@@ -1,0 +1,26 @@
+strict bytearray(b'abc') UnicodeEncodeError 'ascii' codec can't encode character '\xe9' in position 0: ordinal not in range(128) bytearray(b'\xc3\xa9')
+3 b'abc' abc abc
+UnicodeEncodeError 'ascii' codec can't encode character '\xe9' in position 0: ordinal not in range(128) ab
+ignore bytearray(b'abc') bytearray(b'!') bytearray(b'\xc3\xa9')
+3 b'abc' abc abc
+2 b'!' ab
+replace bytearray(b'abc') bytearray(b'?!') bytearray(b'\xc3\xa9')
+3 b'abc' abc abc
+2 b'?!' ab
+xmlcharrefreplace bytearray(b'abc') bytearray(b'&#233;!') bytearray(b'\xc3\xa9')
+3 b'abc' abc abc
+2 b'&#233;!' ab
+surrogateescape bytearray(b'abc') UnicodeEncodeError 'ascii' codec can't encode character '\xe9' in position 0: ordinal not in range(128) bytearray(b'\xc3\xa9')
+3 b'abc' abc abc
+UnicodeEncodeError 'ascii' codec can't encode character '\xe9' in position 0: ordinal not in range(128) ab
+surrogatepass bytearray(b'abc') UnicodeEncodeError 'ascii' codec can't encode character '\xe9' in position 0: ordinal not in range(128) bytearray(b'\xc3\xa9')
+3 b'abc' abc abc
+UnicodeEncodeError 'ascii' codec can't encode character '\xe9' in position 0: ordinal not in range(128) ab
+no such bytearray(b'abc') LookupError unknown error handler name 'no such' bytearray(b'\xc3\xa9')
+3 b'abc' abc abc
+LookupError unknown error handler name 'no such' ab
+bytearray(b'abc') 3 b'abc' abc
+bytearray(b'abc') 3 b'abc' abc
+a a aÿ
+a� a� aÿ
+LookupError unknown error handler name 'no such' LookupError unknown error handler name 'no such' aÿ

@@ -1,0 +1,7 @@
+a=1+2&b=c%3Ad&a=%C3%A9%26%3D a=1+2&b=c:d&a=%C3%A9%26%3D
+n=1&m=2 n=1.5&m=2.0
+a=x&b=y ''
+k=1&k=2 k=v+w
+q=a+b
+a=1%202&b=c%3Ad&a=%C3%A9%26%3D a%20b=c%2Fd%20e
+a+b=c/d

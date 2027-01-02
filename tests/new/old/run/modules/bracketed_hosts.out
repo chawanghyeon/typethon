@@ -1,0 +1,26 @@
+[::1] ::1 /x
+[::1]:80 ::1 /x
+me@[fe80::1%eth0]:8 fe80::1%eth0 /x
+[v1.a] v1.a /x
+[v1] IPvFuture address is invalid
+[vZ.a] IPvFuture address is invalid
+[v.a] IPvFuture address is invalid
+[va.] IPvFuture address is invalid
+[1.2.3.4] An IPv4 address cannot be in brackets
+[zz] 'zz' does not appear to be an IPv4 or IPv6 address
+[::1 Invalid IPv6 URL
+a] Invalid IPv6 URL
+[::1]] Invalid IPv6 URL
+[[::1] '[::1' does not appear to be an IPv4 or IPv6 address
+[] '' does not appear to be an IPv4 or IPv6 address
+a[::1] Invalid IPv6 URL
+[::1]a Invalid IPv6 URL
+a]b[c Invalid IPv6 URL
+[::ffff:1.2.3.4] ::ffff:1.2.3.4 /x
+[1::2::3] '1::2::3' does not appear to be an IPv4 or IPv6 address
+[::1/8] Invalid IPv6 URL
+[<!--::1]:80 '<!--::1' does not appear to be an IPv4 or IPv6 address
+[::1%] '::1%' does not appear to be an IPv4 or IPv6 address
+[v1.a:b] v1.a:b /x
+[12345::] '12345::' does not appear to be an IPv4 or IPv6 address
+u:p@h:1 h /x
