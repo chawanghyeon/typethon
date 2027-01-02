@@ -200,7 +200,7 @@ impl<'a> Start<'a> {
     }
 }
 
-fn mentions(exprs: &Exprs, id: ExprId, is_it: impl Fn(&Name) -> bool) -> bool {
+pub fn mentions(exprs: &Exprs, id: ExprId, is_it: impl Fn(&Name) -> bool) -> bool {
     let mut found = false;
     walk(exprs, id, &mut |one| found |= exprs[one].name().is_some_and(&is_it));
     found

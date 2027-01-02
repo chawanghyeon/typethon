@@ -395,7 +395,9 @@ impl FnCx<'_, '_> {
         };
         let is_other = |p: &(Name, Passing, bool)| p.1 == Passing::Named;
         let takes = |p: &(Name, Passing, bool)| !is_other(p) && p.1 != Passing::Rest;
-        let own = params.iter().position(|p| p.0 == *word && takes(p));
+        let gathers = params.iter().any(is_other);
+        let is_by_name = |p: &(Name, Passing, bool)| takes(p) && !(gathers && p.1 == Passing::Position);
+        let own = params.iter().position(|p| p.0 == *word && is_by_name(p));
         match own.or_else(|| params.iter().position(is_other)) {
             Some(at) if params[at].1 == Passing::Position => {
                 let text = format!("`{name}` takes `{word}` by position only");

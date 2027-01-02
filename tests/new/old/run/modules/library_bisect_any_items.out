@@ -1,0 +1,9 @@
+1 3 3 5
+['ann', 'ann', 'bob', 'bob', 'bob', 'cat', 'dee', 'eve']
+2 1 2
+[(1, 'a'), (2, 'b'), (3, 'c'), (4, 'd')] 1 2
+1 2 2
+[Entry(rank=1, label='low'), Entry(rank=5, label='left'), Entry(rank=5, label='mid'), Entry(rank=5, label='right'), Entry(rank=7, label='new'), Entry(rank=9, label='high')]
+1 2
+[('x', 10), ('y', 20), ('w', 25), ('z', 30)]
+0

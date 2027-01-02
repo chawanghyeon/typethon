@@ -1,0 +1,20 @@
+tim likes kung paos and $5, tim!
+ann likes teas and $5, ann!
+bob likes teas and $5, bob!
+tim likes ${what}s and $5, tim!
+no placeholders 
+1-2.3 4x $é
+missing 'y'
+1 $y
+Invalid placeholder in string: line 2, col 1
+a
+$
+Invalid placeholder in string: line 2, col 4
+ab
+cd $ e
+Invalid placeholder in string: line 1, col 1
+${x
+Invalid placeholder in string: line 1, col 1
+${}
+Invalid placeholder in string: line 1, col 1
+$1

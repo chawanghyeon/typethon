@@ -370,7 +370,8 @@ impl FnCx<'_, '_> {
                 None => one,
             });
         }
-        if test.is_none() && (self.told_by_store(made, wanted) || self.is_error(&of)?) {
+        let is_told = !self.scope.in_program() || self.told_by_store(made, wanted);
+        if test.is_none() && (is_told || self.is_error(&of)?) {
             return Ok((self.truth_of(false, span), Sides::default()));
         }
         let Some(test) = test else {

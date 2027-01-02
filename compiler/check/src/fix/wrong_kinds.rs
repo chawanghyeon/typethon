@@ -9,7 +9,7 @@ use declare::name::names::classes;
 impl FnCx<'_, '_> {
     fn sequence(&self, of: &Type) -> Option<&'static str> {
         match of {
-            Type::Str => Some("string"),
+            Type::Str => Some("text"),
             _ if self.world.args_as(of, classes::BYTES).is_some() => Some("bytes"),
             _ => self.world.args_as(of, classes::LIST).map(|_| "list"),
         }

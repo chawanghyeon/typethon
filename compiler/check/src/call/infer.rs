@@ -98,6 +98,7 @@ impl FnCx<'_, '_> {
         for (inside, id) in waiting {
             self.bind_function((&mut binding, &known), inside, id)?;
         }
+        self.bind_unsaid(decl, &mut binding, &values);
         self.bind_items(decl, &mut binding, span)?;
         let mut args = Vec::new();
         for (name, found) in vars.iter().zip(binding.found) {

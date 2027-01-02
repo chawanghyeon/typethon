@@ -1,0 +1,31 @@
+'* The quick'
+'  brown fox jumped'
+'  over the lazy-dog.'
+'  It was an extraord'
+'  inarilylongword'
+'  day. Next   line'
+'  here.'
+* The quick       brown fox
+  jumped over the lazy-dog.
+  It was an
+  extraordinarilylongword day.
+  Next   line here.
+['The quick', 'brown fox jumped', 'over the lazy- [...]']
+['The quick', 'brown fox jumped...']
+['The quick', 'brown fox', 'jumped over', 'the lazy-dog.', 'It was an', 'extraordinarilylongword', 'day. Next', 'line here.']
+['The quick\tbrown fox jumped over the ', 'lazy-dog.  It was an ', 'extraordinarilylongword day.\nNext   line', ' here.']
+['One ends.  Two begins.  three']
+['a   b'] [] a
+b
+c
+Hello [...] Hello..
+> a
+> 
+> b
+
+> a
+
+> b
+
+invalid width 0 (must be > 0)
+placeholder too large for max width

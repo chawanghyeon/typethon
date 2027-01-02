@@ -1,0 +1,10 @@
+aepfel oel  strae None 32 {228: 'ae', 246: 'oe', 223: None}
+xycxy {97: 120, 98: 121} 120
+c1 é+b
+xbzz ae
+ab=c bxx
+bxxd
+the first two maketrans arguments must have equal length
+{}
+string keys in translate table must be of length 1
+character mapping must be in range(0x110000)

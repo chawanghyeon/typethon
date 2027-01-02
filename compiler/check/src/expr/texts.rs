@@ -238,6 +238,10 @@ impl FnCx<'_, '_> {
             Shown::Str => self.shown_text(made, span)?,
         };
         let of = self.of(value);
+        if self.is_open_union(&of) {
+            return self
+                .by_member(value, span, |cx, one| cx.specified((one, Shown::Plain), text, maker, span));
+        }
         if let Some((name, numbers)) = self.known_spec(text).and_then(|spec| quick_spec(&of, &spec)) {
             let number = |one| self.add(ExprKind::Literal(Literal::Int(one)), Type::Int, span);
             let args = [maker, value].into_iter().chain(numbers.map(number)).collect();

@@ -259,7 +259,8 @@ impl<'a> FnCx<'_, 'a> {
 
     fn read_later(&mut self, arg: ast::ExprId, span: Span) -> Checked<ExprId> {
         let made = self.iterating(arg)?;
-        if self.world.classes.is_iterator(&self.of(made)) && !matches!(self.exprs[arg].kind, Ast::Call(_)) {
+        let is_named = self.scope.in_program() && !matches!(self.exprs[arg].kind, Ast::Call(_));
+        if is_named && self.world.classes.is_iterator(&self.of(made)) {
             let shown = self.world.input.sources.text(span);
             let name = self.world.text(self.scope.unit, arg);
             let text = format!("`{shown}` cannot use the iterator `{name}`");

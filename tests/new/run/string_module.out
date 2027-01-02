@@ -1,0 +1,13 @@
+abcdefghijklmnopqrstuvwxyz 0123456789 0123456789abcdefABCDEF 01234567
+'!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~' ' \t\n\r\x0b\x0c' 100 XYZ
+Hello Big World A-B-C
+2
+Kim owes apples $5, Kim
+Lee owes pears $5, Lee Kim owes ${what}s $5, Kim
+3 of 4 1.5
+no 'b'
+Invalid placeholder in string: line 2, col 3
+Invalid placeholder in string: line 1, col 4
+no 'a_'
+Invalid placeholder in string: line 1, col 1
+$ z $who owes ${what}s $$5, $who

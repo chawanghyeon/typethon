@@ -218,6 +218,7 @@ run/classes/with_held_manager.py
 run/classes/with_made_by_function.py
 run/classes/with_method_result.py
 run/classes/without_fields.py
+run/collections/accumulate_and_bisect.py
 run/collections/any_all_nested_loops.py
 run/collections/any_item_of_either.py
 run/collections/any_items_sorted.py
@@ -249,6 +250,7 @@ run/collections/empty_by_name.py
 run/collections/empty_dict_filled_by_update.py
 run/collections/empty_dict_spread_only.py
 run/collections/empty_for_optional.py
+run/collections/empty_heap_told_by_its_first_push.py
 run/collections/empty_literal_reassigned.py
 run/collections/empty_tables_told_by_what_is_joined.py
 run/collections/enum_keys.py
@@ -273,6 +275,7 @@ run/collections/index_checks_kept.py
 run/collections/index_checks_reborrowed.py
 run/collections/index_checks_shared.py
 run/collections/index_given_inside_its_subscript.py
+run/collections/insort_key_first.py
 run/collections/int_enum_set_order.py
 run/collections/item_added_to_the_last_one.py
 run/collections/items_beside_a_method.py
@@ -698,14 +701,22 @@ run/modules/all_in_program.py
 run/modules/changed_globals.py
 run/modules/groupby_key_as_read.py
 run/modules/itertools_checked_at_the_call.py
+run/modules/library_bisect_any_items.py
 run/modules/library_copy.py
+run/modules/library_heapq_any_items.py
+run/modules/library_heapq_bisect.py
 run/modules/library_itertools_more.py
 run/modules/library_product_of_call.py
 run/modules/library_product_repeat_once.py
+run/modules/library_statistics_string_textwrap.py
+run/modules/library_string_template.py
+run/modules/library_string_template_names.py
+run/modules/library_textwrap_options.py
 run/modules/module_alias_asyncio.py
 run/modules/module_constants.py
 run/modules/python_header.py
 run/modules/quoted_annotations.py
+run/modules/statistics_of_equal_data.py
 run/modules/typing_names.py
 run/modules/value_before_same_named_method.py
 run/modules/values_like_library_ones.py
@@ -956,6 +967,7 @@ run/strings/bytes_joined_from_generator.py
 run/strings/bytes_methods.py
 run/strings/bytes_more_methods.py
 run/strings/bytes_owned.py
+run/strings/capwords.py
 run/strings/encode_with_surrogate_handlers.py
 run/strings/float_of_str.py
 run/strings/format_map_templates.py
@@ -1000,6 +1012,7 @@ run/strings/string_parts.py
 run/strings/strings.py
 run/strings/substring_search_exhaustive.py
 run/strings/template_digits_of_scripts.py
+run/strings/translate_tables.py
 run/strings/word_count.py
 ui/classes/abstract_built.py
 ui/classes/abstract_without_abc.py

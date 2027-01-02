@@ -7,6 +7,7 @@ mod families;
 pub(crate) mod fit;
 mod frames;
 pub(crate) mod functions;
+mod gathered;
 pub(crate) mod given;
 pub(crate) mod infer;
 pub(crate) mod iterators;

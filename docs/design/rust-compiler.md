@@ -146,6 +146,10 @@ difference is listed; no other expected output changes. The output of CPython is
 |---|---|
 | `math` | an integer result past 64 bits raises `OverflowError`; `gamma` and `lgamma` may differ in the last digit, because the C compiler of CPython joins a product and a sum into one step on some processors |
 | `itertools` | `tee` is refused, as its parts share one iterator; `starmap` takes pairs; `product`, `chain` and `zip_longest` take inputs of different types up to three or four, and more of one type; a group of `groupby` keeps its items after the next group is asked for; `count` stops at 64 bits |
+| `heapq` | `merge` reads one item at a time from two inputs, and the whole of each from more, or with `key=` or `reverse=` |
+| `statistics` | `mean`, `median`, `quantiles` and the variances of ints have the type `int \| float`; `geometric_mean`, `harmonic_mean`, `correlation`, `NormalDist` and weights are missing |
+| `string` | `Formatter` is refused |
+| all | where versions of CPython differ, as `textwrap` with a width of one letter and `quantiles` of one point, a library does what the newest does |
 
 ### Stage 3
 
