@@ -17,7 +17,23 @@ struct Removal {
     failed: Option<(PathBuf, Error)>,
 }
 
+#[cfg(target_os = "macos")]
+fn unlocked(path: &Path) {
+    use std::ffi::{CString, c_char, c_int};
+    use std::os::unix::ffi::OsStrExt;
+    unsafe extern "C" {
+        fn lchflags(path: *const c_char, flags: u32) -> c_int;
+    }
+    if let Ok(path) = CString::new(path.as_os_str().as_bytes()) {
+        unsafe { lchflags(path.as_ptr(), 0) };
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn unlocked(_: &Path) {}
+
 fn opened_up(path: &Path) {
+    path.parent().into_iter().chain([path]).for_each(unlocked);
     let is_folder = fs::symlink_metadata(path).is_ok_and(|known| known.is_dir());
     for folder in path.parent().into_iter().chain(is_folder.then_some(path)) {
         let _ = fs::set_permissions(folder, Permissions::from_mode(0o700));

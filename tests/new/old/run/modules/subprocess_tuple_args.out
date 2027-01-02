@@ -1,0 +1,10 @@
+constant a b c constant more
+CompletedProcess(args=('echo', 'hi'), returncode=0, stdout=b'hi\n')
+b'bytes\n' text
+0 1 0
+piped
+<Popen: returncode: 0 args: ('cat',)> CompletedProcess(args=['echo', 'list'], returncode=0, stdout='list\n')
+Command '('sh', '-c', 'exit 3')' returned non-zero exit status 3. 3
+CompletedProcess(args=('false',), returncode=1)
+Command '('false',)' returned non-zero exit status 1.
+list index out of range

@@ -1,0 +1,4 @@
+CalledProcessError(3, 'exit 3') Command 'exit 3' returned non-zero exit status 3. ran
+CalledProcessError(1, ['false', "it's"])
+[1, 2]
+TimeoutExpired(['sleep', '2'], 0.5) Command '['sleep', '2']' timed out after 0.5 seconds

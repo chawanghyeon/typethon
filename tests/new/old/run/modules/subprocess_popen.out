@@ -1,0 +1,30 @@
+'a\n'
+'b\n'
+'c\n'
+3 3 3 ['sh', '-c', 'echo a; echo b; echo c >&2; exit 3'] True
+b'one\n'
+b'two\nthree\n'
+['é', 'a\n', 'bü', 'c\nd']
+0
+b'hellohellohello'
+0 <Popen: returncode: 0 args: ['cat']>
+1000000 True 'done\n' <Popen: returncode: 0 args: ['sh', '-c', 'cat; echo done >&2']>
+x
+z
+ 0 0
+ping
+pong
+'' 0
+[Errno 32] Broken pipe
+None
+Command '['sleep', '5']' timed out after 0.1 seconds
+-15 <Popen: returncode: -15 args: ['sleep', '5']>
+b'' -9
+0.1 ['sh', '-c', 'echo early; sleep 0.4; echo late']
+['early', 'late']
+[Errno 2] No such file or directory: '/no/such/program'
+0
+0
+['first', 'second', 'third']
+['first', 'second', 'third']
+['0', '1', '2']

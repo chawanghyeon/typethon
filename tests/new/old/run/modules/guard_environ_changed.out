@@ -1,0 +1,11 @@
+value é two
+key TT_SECOND
+one é two é two
+one:more made
+{'TT_FIRST': 'again', 'TT_SECOND': 'é two', 'TT_THIRD': 'made', 'TT_FOURTH': '4', 'TT_FIFTH': '5', 'TT_SIXTH': '6'}
+5 None none
+False ['TT_FOURTH', 'TT_SECOND', 'TT_THIRD']
+missing 'TT_FIRST'
+missing 'TT_FIRST'
+illegal environment variable name
+embedded null byte

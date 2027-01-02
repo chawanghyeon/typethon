@@ -1,8 +1,9 @@
-use types::syntax::diagnostics::large;
+use types::syntax::diagnostics::{large, small};
 use types::syntax::{Binary, ExprId as AstId, ExprKind as Ast, Name, TypeVar};
-use types::{FuncType, Type};
+use types::{ClassId, FuncType, Type};
 
 use crate::kind::kinds::stands_as;
+use crate::name::names::classes;
 use crate::world::World;
 
 pub struct Binding<'v> {
@@ -151,6 +152,9 @@ impl Binding<'_> {
         if count == 1 && world.is_any(got) {
             return vec![got.clone()];
         }
+        if world.special(self.unit, name).as_deref() == Some("IO") {
+            return world.item_of_file(got).into_iter().collect();
+        }
         let wanted = world.class_named(self.unit, name);
         let above = got.class().map(|class| world.classes.lines_above(class)).unwrap_or_default();
         let infos = above.into_iter().map(|id| &world.infos[large(id.0)]);
@@ -187,6 +191,17 @@ impl Binding<'_> {
 }
 
 impl World<'_> {
+    fn item_of_file(&self, file: &Type) -> Option<Type> {
+        let decl = Some(self.infos[large(file.class()?.0)].decl);
+        if decl == self.library_class(classes::TEXT_IO) {
+            return Some(Type::Str);
+        }
+        let bytes =
+            self.library_class(classes::BYTES).filter(|_| decl == self.library_class(classes::BINARY_IO))?;
+        let at = self.infos.iter().position(|info| info.decl == bytes)?;
+        Some(self.type_of(ClassId(small(at))))
+    }
+
     pub fn told_by_place(&self, (unit, at): (usize, usize), given: &FuncType) -> Option<Vec<Type>> {
         let (decl, _) = self.units[unit].found.functions[at];
         let vars = self.vars_of(unit, decl);

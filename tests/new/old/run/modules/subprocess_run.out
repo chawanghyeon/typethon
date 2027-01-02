@@ -1,0 +1,28 @@
+utf
+
+0 'hi\n' ''
+0 b'bytes\n' b''
+'out\nerr\n'
+0
+3 'e\n'
+Command '['sh', '-c', 'echo e >&2; exit 3']' returned non-zero exit status 3.
+b'abc\n'
+b'xyz'
+/
+hey
+3
+1000000
+b''
+b'out\n' out
+hi (4, 'no')
+0 1 0
+Command '['false']' returned non-zero exit status 1. 1 ['false']
+Command '['sh', '-c', 'echo o; echo e >&2; exit 2']' returned non-zero exit status 2. 'o\n' 'e\n'
+Command 'exit 5' returned non-zero exit status 5.
+Command '['sh', '-c', 'kill -9 $$']' died with <Signals.SIGKILL: 9>. -9
+['sleep', '5'] True
+[Errno 2] No such file or directory: 'no-such-program-typethon'
+[Errno 2] No such file or directory: '/no/such/directory'
+stdin and input arguments may not both be used.
+stdout and stderr arguments may not be used with capture_output.
+fine

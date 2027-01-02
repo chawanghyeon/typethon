@@ -40,7 +40,7 @@ unsafe extern "C" {
     fn unsetenv(name: *const c_char) -> c_int;
 }
 
-fn small(number: i64) -> c_int {
+pub(crate) fn small(number: i64) -> c_int {
     c_int::try_from(number).unwrap_or(c_int::MAX)
 }
 
@@ -70,9 +70,16 @@ fn piped(into: *mut i64) -> Result<i64> {
     Ok(0)
 }
 
-fn parts(all: &[u8]) -> impl Iterator<Item = &OsStr> {
+pub(crate) fn parts(all: &[u8]) -> impl Iterator<Item = &OsStr> {
     all.split_inclusive(|byte| *byte == 0)
         .map(|part| OsStr::from_bytes(part.strip_suffix(&[0]).unwrap_or(part)))
+}
+
+pub(crate) fn settings<'t>(pairs: Text) -> impl Iterator<Item = (&'t OsStr, &'t OsStr)> {
+    parts(pairs.bytes()).filter_map(|pair| {
+        let at = pair.as_bytes().iter().skip(1).position(|byte| *byte == b'=')? + 1;
+        Some((OsStr::from_bytes(&pair.as_bytes()[..at]), OsStr::from_bytes(&pair.as_bytes()[at + 1..])))
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -146,11 +153,7 @@ unsafe extern "C" fn tt_process_become(
     let mut command = Command::new(path.read());
     command.arg0(words.next().unwrap_or_default()).args(words);
     if has {
-        let known = parts(pairs.bytes()).filter_map(|pair| {
-            let at = pair.as_bytes().iter().skip(1).position(|byte| *byte == b'=')? + 1;
-            Some((OsStr::from_bytes(&pair.as_bytes()[..at]), OsStr::from_bytes(&pair.as_bytes()[at + 1..])))
-        });
-        command.env_clear().envs(known);
+        command.env_clear().envs(settings(pairs));
     }
     told(Err(command.exec()))
 }

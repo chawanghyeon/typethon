@@ -1,7 +1,7 @@
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 
 use crate::sinks::{now, put_to};
-use crate::start::measure;
+use crate::start::{end_by_pipe, measure};
 use crate::state::{State, Text};
 
 fn put(state: *mut State, text: &[u8]) -> bool {
@@ -39,7 +39,11 @@ fn held(state: &mut State, text: &[u8]) {
 
 fn sent(state: &mut State, text: &[u8]) {
     let mut out = std::io::stdout().lock();
-    state.failed |= out.write_all(text).and_then(|()| out.flush()).is_err();
+    let done = out.write_all(text).and_then(|()| out.flush());
+    if done.as_ref().is_err_and(|error| error.kind() == ErrorKind::BrokenPipe) {
+        end_by_pipe();
+    }
+    state.failed |= done.is_err();
 }
 
 pub(crate) fn flush(state: &mut State) {

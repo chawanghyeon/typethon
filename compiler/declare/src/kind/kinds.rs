@@ -1,5 +1,5 @@
 use resolve::Bound;
-use types::syntax::diagnostics::{Code, Fix, Span};
+use types::syntax::diagnostics::{Code, Fix, Span, large};
 use types::syntax::{Binary, ExprId, ExprKind, Literal, Name};
 use types::{FuncType, Mode, Type};
 
@@ -369,11 +369,13 @@ fn library_form(world: &mut World, scope: &Scope, what: &str, inside: ExprId) ->
 }
 
 fn file_form(world: &mut World, scope: &Scope, id: ExprId, inside: ExprId) -> Checked<Type> {
-    let exprs = &world.units[scope.unit].module.exprs;
-    let span = exprs[id].span;
-    match exprs[inside].name().map(|of| &**of) {
-        Some("str") => special(world, scope, "TextIO", span),
-        Some("bytes") => special(world, scope, "BinaryIO", span),
+    let span = world.units[scope.unit].module.exprs[id].span;
+    let bytes = world.library_class(classes::BYTES).unwrap_or(usize::MAX);
+    match annotated(world, scope, inside)? {
+        Type::Str => special(world, scope, classes::TEXT_IO, span),
+        of if of.class().is_some_and(|class| world.infos[large(class.0)].decl == bytes) => {
+            special(world, scope, classes::BINARY_IO, span)
+        }
         _ => unknown_form(world, scope, id),
     }
 }

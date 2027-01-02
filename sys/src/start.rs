@@ -4,6 +4,7 @@ use std::io::{IsTerminal, Write};
 use crate::output::flush;
 use crate::state::{KEPT, State};
 
+const NO_READER: c_int = 13;
 const ROOM: usize = 256 * 1024;
 const FAILED_WRITE: c_int = 120;
 const LEAKED: c_int = 99;
@@ -57,8 +58,21 @@ pub(crate) fn measure(state: &mut State) {
     state.stack_end = if end.is_null() { end } else { end.wrapping_byte_add(ROOM.min(size / 2)) };
 }
 
+unsafe extern "C" {
+    fn signal(number: c_int, how: usize) -> usize;
+    fn raise(number: c_int) -> c_int;
+}
+
+pub(crate) fn end_by_pipe() {
+    unsafe {
+        signal(NO_READER, 0);
+        raise(NO_READER);
+    }
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn tt_start(state: &mut State, count: c_int, args: *const *const c_char) {
+    unsafe { signal(NO_READER, 1) };
     measure(state);
     state.given = (count.try_into().unwrap_or(0), args);
     state.is_terminal = std::io::stdout().is_terminal();

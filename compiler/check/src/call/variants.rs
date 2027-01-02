@@ -12,6 +12,8 @@ use declare::func::owning::INOUT;
 use declare::name::names::classes;
 use declare::world::in_program;
 
+const MADE: &str = "__made";
+
 impl FnCx<'_, '_> {
     pub(super) fn variant(
         &self,
@@ -21,6 +23,14 @@ impl FnCx<'_, '_> {
     ) -> Option<usize> {
         let name = &self.world.units[unit].found.functions[at].0.name;
         self.variant_named((unit, name), call, is_only)
+    }
+
+    pub(super) fn usual_form(&self, (unit, name): (usize, &str)) -> Option<usize> {
+        let found = &self.world.units[unit].found;
+        [name, &format!("{name}{MADE}")].into_iter().find_map(|name| match found.bound(name) {
+            Some(Bound::Function(at)) => Some(*at),
+            _ => None,
+        })
     }
 
     pub(super) fn variant_named(
@@ -35,14 +45,17 @@ impl FnCx<'_, '_> {
         let only = is_only.then(|| format!("{name}__only"));
         let last = if is_only { "_only" } else { "" };
         let count = is_plain.then(|| format!("{name}__{}{last}", call.args.len()));
-        let is_none = |id: ast::ExprId| matches!(self.exprs[id].kind, Ast::Literal(ast::Literal::None));
-        let takes = |word: &ast::Name| match found.bound(name) {
-            Some(Bound::Function(at)) => {
-                found.functions[*at].0.params.iter().any(|param| param.name == *word)
+        let is_left = |word: &&ast::Name, value: ast::ExprId| {
+            let Some(at) = self.usual_form((unit, name)) else { return false };
+            let mut params = found.functions[at].0.params.iter();
+            let Some(param) = params.find(|param| param.name == **word) else { return false };
+            let exprs = &self.world.units[unit].module.exprs;
+            match (&self.exprs[value].kind, param.default.map(|id| &exprs[id].kind)) {
+                (Ast::Literal(ast::Literal::None), _) => true,
+                (Ast::Literal(given), Some(Ast::Literal(usual))) => given == usual,
+                _ => false,
             }
-            _ => false,
         };
-        let is_left = |word: &&ast::Name, value| is_none(value) && takes(word);
         let words = || {
             let named = call.keywords.iter().filter_map(|word| Some((word.name.as_ref()?, word.value)));
             named.filter(|(word, value)| !is_left(word, *value)).map(|(word, _)| word)

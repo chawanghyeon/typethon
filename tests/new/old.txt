@@ -618,6 +618,7 @@ run/exceptions/raised_as_base.py
 run/exceptions/raised_as_two_bases.py
 run/exceptions/raised_while_closing.py
 run/exceptions/recursion_is_caught.py
+run/exceptions/repr_of_a_failed_command.py
 run/exceptions/repr_of_arguments.py
 run/exceptions/return_closes_iterators.py
 run/exceptions/second_names.py
@@ -874,6 +875,7 @@ run/modules/glob_fnmatch.py
 run/modules/glob_stars_below_no_folder.py
 run/modules/global_unpacked.py
 run/modules/groupby_key_as_read.py
+run/modules/guard_environ_changed.py
 run/modules/import_name_given_again.py
 run/modules/import_named_like_another.py
 run/modules/imported_members.py
@@ -917,6 +919,7 @@ run/modules/open_chosen_modes.py
 run/modules/os_descriptors.py
 run/modules/os_environ.py
 run/modules/os_environ_constants.py
+run/modules/os_environ_copied.py
 run/modules/os_files.py
 run/modules/os_links.py
 run/modules/os_path.py
@@ -936,6 +939,7 @@ run/modules/pathlib_own_read_text.py
 run/modules/pathlib_resolve_missing.py
 run/modules/pathlib_rglob_patterns.py
 run/modules/pathlib_walk.py
+run/modules/popen_left.py
 run/modules/print_texts_between_writes.py
 run/modules/python_header.py
 run/modules/quoted_annotations.py
@@ -970,8 +974,16 @@ run/modules/statistics_of_equal_data.py
 run/modules/stdout_encoding.py
 run/modules/strftime_long.py
 run/modules/stringio_line_ends_kept.py
+run/modules/subprocess_closed_input.py
+run/modules/subprocess_environment.py
+run/modules/subprocess_errors.py
+run/modules/subprocess_popen.py
+run/modules/subprocess_run.py
+run/modules/subprocess_signal_names.py
+run/modules/subprocess_tuple_args.py
 run/modules/sys_values.py
 run/modules/tempdir_asked_twice.py
+run/modules/tempdir_dropped.py
 run/modules/tempdir_moved.py
 run/modules/tempfile_prefix_folder.py
 run/modules/tempfile_shutil.py

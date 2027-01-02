@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, Name, Passing};
-use types::{ExprId, ExprKind, FuncId, Mode, ParamType, Type};
+use types::{ExprId, ExprKind, FuncId, LocalId, Mode, ParamType, Type};
 
 use crate::context::FnCx;
 use crate::{Checked, Failed};
@@ -433,9 +433,9 @@ impl FnCx<'_, '_> {
             given[at] = Some(if in_order {
                 value
             } else {
-                let is_kept = params[at].mode == Mode::Keep;
-                let (local, read) = if is_kept { self.kept(value) } else { self.lent(value) };
-                kept.push((local, value));
+                let (held, read) =
+                    if params[at].mode == Mode::Keep { self.held_own(value) } else { self.held_lent(value) };
+                kept.push(held);
                 read
             });
         }
@@ -449,6 +449,22 @@ impl FnCx<'_, '_> {
         let call = self.called((id, is_virtual), args, result, span);
         Ok(self.after_all(kept, call, span))
     }
+
+    fn held_own(&mut self, value: ExprId) -> ((LocalId, ExprId), ExprId) {
+        let (local, read) = self.kept(value);
+        ((local, value), read)
+    }
+
+    fn held_lent(&mut self, value: ExprId) -> ((LocalId, ExprId), ExprId) {
+        let ExprKind::Into(inner) = self.tree[value].kind else {
+            let (local, read) = self.lent(value);
+            return ((local, value), read);
+        };
+        let (held, read) = self.held_lent(inner);
+        let (of, span) = (self.of(value), self.tree[value].span);
+        (held, self.add(ExprKind::Into(read), of, span))
+    }
+
     fn left_out(
         &mut self,
         param: &ParamType,

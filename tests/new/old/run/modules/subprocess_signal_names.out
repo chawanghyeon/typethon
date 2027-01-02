@@ -1,0 +1,35 @@
+Command '['tool']' died with <Signals.SIGHUP: 1>.
+Command '['tool']' died with <Signals.SIGINT: 2>.
+Command '['tool']' died with <Signals.SIGQUIT: 3>.
+Command '['tool']' died with <Signals.SIGILL: 4>.
+Command '['tool']' died with <Signals.SIGTRAP: 5>.
+Command '['tool']' died with <Signals.SIGABRT: 6>.
+Command '['tool']' died with <Signals.SIGEMT: 7>.
+Command '['tool']' died with <Signals.SIGFPE: 8>.
+Command '['tool']' died with <Signals.SIGKILL: 9>.
+Command '['tool']' died with <Signals.SIGBUS: 10>.
+Command '['tool']' died with <Signals.SIGSEGV: 11>.
+Command '['tool']' died with <Signals.SIGSYS: 12>.
+Command '['tool']' died with <Signals.SIGPIPE: 13>.
+Command '['tool']' died with <Signals.SIGALRM: 14>.
+Command '['tool']' died with <Signals.SIGTERM: 15>.
+Command '['tool']' died with <Signals.SIGURG: 16>.
+Command '['tool']' died with <Signals.SIGSTOP: 17>.
+Command '['tool']' died with <Signals.SIGTSTP: 18>.
+Command '['tool']' died with <Signals.SIGCONT: 19>.
+Command '['tool']' died with <Signals.SIGCHLD: 20>.
+Command '['tool']' died with <Signals.SIGTTIN: 21>.
+Command '['tool']' died with <Signals.SIGTTOU: 22>.
+Command '['tool']' died with <Signals.SIGIO: 23>.
+Command '['tool']' died with <Signals.SIGXCPU: 24>.
+Command '['tool']' died with <Signals.SIGXFSZ: 25>.
+Command '['tool']' died with <Signals.SIGVTALRM: 26>.
+Command '['tool']' died with <Signals.SIGPROF: 27>.
+Command '['tool']' died with <Signals.SIGWINCH: 28>.
+Command '['tool']' died with <Signals.SIGINFO: 29>.
+Command '['tool']' died with <Signals.SIGUSR1: 30>.
+Command '['tool']' died with <Signals.SIGUSR2: 31>.
+Command '['tool']' died with unknown signal 32.
+Command '['tool']' died with unknown signal 99.
+Command '['tool']' returned non-zero exit status 0.
+Command '['tool']' returned non-zero exit status 2.

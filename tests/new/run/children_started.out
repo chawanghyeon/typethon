@@ -1,0 +1,23 @@
+['git', 'version']
+0
+b'/usr/bin/true\n'
+True
+/
+
+2 bad
+  False
+['a', 'b']
+0
+q CompletedProcess(args=['echo', 'q'], returncode=0, stdout=b'q\n', stderr=b'')
+7 7
+sh
+
+to my own output
+a
+b
+b''
+y
+ -9 CompletedProcess(args=['sh', '-c', 'yes | head -1'], returncode=0, stdout='y\n', stderr='')
+not captured
+IndexError list index out of range
+[Errno 13] Permission denied: '/etc/hosts' /etc/hosts

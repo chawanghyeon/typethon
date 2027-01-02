@@ -1,0 +1,15 @@
+error[invalid-assignment]: bool is not known to be one of the values of Literal[True] | None
+ --> child_text_is_written_out.py:5:60
+  |
+5 |     return subprocess.run(words, capture_output=True, text=is_text).stdout
+  |                                                            ^^^^^^^
+  = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+error[optional-value]: `error.stderr` may be None, so typethon cannot call `.strip()`
+  --> child_text_is_written_out.py:12:16
+   |
+12 |         return error.stderr.strip()
+   |                ^^^^^^^^^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+2 errors
