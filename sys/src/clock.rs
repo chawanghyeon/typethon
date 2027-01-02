@@ -2,7 +2,6 @@ use std::ffi::{CStr, CString, c_char, c_int, c_long};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::time::Duration;
 
-use crate::output::flush;
 use crate::state::{State, Str, Text};
 
 const MONOTONIC: c_int = if cfg!(target_os = "macos") { 6 } else { 1 };
@@ -115,13 +114,6 @@ unsafe extern "C" fn tt_monotonic(_state: &mut State) -> f64 {
     unsafe { clock_gettime(MONOTONIC, &raw mut now) };
     let [seconds, rest] = now.map(|part| u64::try_from(part).unwrap_or(0));
     (Duration::from_secs(seconds) + Duration::from_nanos(rest)).as_secs_f64()
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn tt_pause(state: &mut State, seconds: f64) -> bool {
-    flush(state);
-    std::thread::sleep(Duration::try_from_secs_f64(seconds).unwrap_or(Duration::ZERO));
-    false
 }
 
 #[unsafe(no_mangle)]

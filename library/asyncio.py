@@ -44,6 +44,12 @@ def monotonic() -> float: ...
 def pause(seconds: float) -> None: ...
 
 
+def interrupt_taken() -> bool: ...
+
+
+def interrupt_held(is_held: bool) -> None: ...
+
+
 class CancelledError(BaseException):
     pass
 
@@ -625,8 +631,14 @@ def run[T](main: own[Generator[None, None, T]]) -> T:
     if LOOP.is_running:
         raise RuntimeError("asyncio.run() cannot be called from a running event loop")
     LOOP.is_running = True
+    is_told = False
     task = create_task(main)
-    until_done(task.link)
+    interrupt_held(True)
+    while not until_done(task.link):
+        if is_told:
+            break
+        is_told = True
+        cancel(task.link)
     exit, LOOP.exit = LOOP.exit, None
     ended = gathering(living(), True)
     for link in living():
@@ -643,13 +655,19 @@ def run[T](main: own[Generator[None, None, T]]) -> T:
         closed(left.pop())
     if exit is not None:
         settled(exit)
+    interrupt_held(False)
+    if is_told and task.cancelled():
+        raise KeyboardInterrupt()
     return task.result()
 
 
-def until_done(link: Link) -> None:
+def until_done(link: Link) -> bool:
     while state_of(link) == WAITING and LOOP.exit is None:
         turn(True)
+        if interrupt_taken():
+            return False
     turn(False)
+    return True
 
 
 def closed(link: Link) -> None:

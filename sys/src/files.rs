@@ -4,6 +4,7 @@ use std::io::{Error, ErrorKind, IsTerminal, Read, Result, Seek, SeekFrom, Write}
 use std::mem::ManuallyDrop;
 use std::os::fd::{FromRawFd, IntoRawFd};
 
+use crate::interrupts::stops;
 use crate::state::{State, Str, Text};
 use crate::strings::{signed, size};
 
@@ -38,7 +39,7 @@ pub(crate) fn told(done: Result<i64>) -> i64 {
 fn again(mut work: impl FnMut() -> Result<usize>) -> i64 {
     loop {
         match work() {
-            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) if !stops(&error) => {}
             done => return told(done.map(signed)),
         }
     }

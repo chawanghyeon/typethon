@@ -603,6 +603,7 @@ run/exceptions/finalized_once.py
 run/exceptions/finally.py
 run/exceptions/generator_exit_caught.py
 run/exceptions/generators.py
+run/exceptions/guard_keyboard_interrupt.py
 run/exceptions/handler_name_assigned.py
 run/exceptions/index_missing.py
 run/exceptions/iterator_closed_before_handler.py

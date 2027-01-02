@@ -6,6 +6,7 @@ use std::str::FromStr;
 
 use crate::children::again;
 use crate::hosts::address_text;
+use crate::interrupts::stops;
 use crate::processes::{done, shown, small, text};
 use crate::state::{State, Str, Text};
 use crate::strings::{signed, size};
@@ -261,7 +262,7 @@ fn moved(mut work: impl FnMut() -> isize) -> i64 {
         if count >= 0 {
             return signed(count.unsigned_abs());
         }
-        if Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+        if stops(&Error::last_os_error()) {
             return wrong();
         }
     }

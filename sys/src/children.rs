@@ -1,11 +1,12 @@
 use std::ffi::{OsStr, c_int, c_short};
-use std::io::{Error, ErrorKind, PipeReader, PipeWriter, Result};
+use std::io::{Error, PipeReader, PipeWriter, Result};
 use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
 use crate::files::{lent, told};
+use crate::interrupts::stops;
 use crate::processes::{parts, settings, small};
 use crate::state::{State, Text};
 
@@ -156,7 +157,7 @@ pub(crate) fn again(mut work: impl FnMut() -> c_int) -> i64 {
     loop {
         let found = work();
         let error = Error::last_os_error();
-        if found >= 0 || error.kind() != ErrorKind::Interrupted {
+        if found >= 0 || stops(&error) {
             return if found < 0 { told(Err(error)) } else { i64::from(found) };
         }
     }

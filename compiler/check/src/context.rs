@@ -221,7 +221,9 @@ impl<'w, 'a> FnCx<'w, 'a> {
             let made = self.never_body(span).unwrap_or_default();
             return made.into_iter().map(|kind| Stmt { kind, span }).collect();
         }
-        let mut made = self.block(self.body);
+        let is_loaded = self.world.func(self.id).decl.is_none();
+        let mut made = if is_loaded { self.heeds(self.world.func(self.id).span, true) } else { Vec::new() };
+        made.extend(self.block(self.body));
         if !self.learned {
             self.check_nested();
         }

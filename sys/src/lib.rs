@@ -18,6 +18,7 @@ mod formats;
 mod frames;
 mod heap;
 mod hosts;
+mod interrupts;
 mod json;
 mod letters;
 mod loaded;

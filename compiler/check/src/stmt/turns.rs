@@ -13,6 +13,9 @@ use declare::read::given::names_in;
 
 pub(crate) type LostOver = BTreeMap<u32, BTreeSet<(Name, Vec<Name>)>>;
 
+const HEED: &str = "heed_interrupt";
+const HEAR: &str = "hear_interrupts";
+
 #[derive(Default)]
 pub(crate) struct Turns {
     left: Vec<Narrowed>,
@@ -127,11 +130,19 @@ impl<'a> FnCx<'_, 'a> {
         made
     }
 
+    pub(crate) fn heeds(&mut self, span: Span, is_start: bool) -> Vec<Stmt> {
+        let hears = self.world.hears && self.scope.in_program();
+        let name = if is_start { HEAR } else { HEED };
+        let call = hears.then(|| self.library_called(name, Vec::new(), span).ok()).flatten();
+        call.into_iter().map(|call| Stmt { kind: StmtKind::Expr(call), span }).collect()
+    }
+
     pub(crate) fn looped(&mut self, inside: &'a ast::Loop, turn: Turn) -> (Vec<Stmt>, Vec<Stmt>) {
         let leaves = std::mem::replace(&mut self.leaves, turn.leaves);
         self.turns.push(Turns::default());
         self.loops += 1;
-        let body = self.block(&inside.body);
+        let mut body = self.heeds(turn.at, false);
+        body.extend(self.block(&inside.body));
         self.loops -= 1;
         self.leaves = leaves;
         let turns = self.turns.pop().unwrap_or_default();

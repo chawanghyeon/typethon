@@ -168,7 +168,14 @@ def sleep(seconds: int | float, /) -> None:
         raise OverflowError("timestamp out of range for C PyTime_t")
     if seconds < 0:
         raise ValueError("sleep length must be non-negative")
-    pause(float(seconds))
+    until = monotonic() + seconds
+    left = float(seconds)
+    while True:
+        pause(left)
+        heed_interrupt()
+        left = until - monotonic()
+        if left <= 0.0:
+            return
 
 
 def tzset() -> None:

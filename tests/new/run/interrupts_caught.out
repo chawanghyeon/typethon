@@ -1,0 +1,10 @@
+counted KeyboardInterrupt()
+on
+off
+run stopped
+goes on to the next wait
+cancelled False
+worker ends
+served
+True
+ignored

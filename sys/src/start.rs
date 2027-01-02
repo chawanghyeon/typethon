@@ -90,6 +90,7 @@ unsafe extern "C" fn tt_tell(state: &mut State, raised: bool) -> c_int {
     flush(state);
     let mut code = c_int::from(raised);
     if raised {
+        state.is_interrupted = state.error.name() == "KeyboardInterrupt";
         let left = state.error.exit();
         let said = left.as_ref().map_or_else(|| traceback(state), |(_, said)| said.clone());
         let _ = std::io::stderr().write_all(said.as_bytes());
@@ -105,6 +106,9 @@ unsafe extern "C" fn tt_finish(state: &mut State, code: c_int) -> c_int {
     if state.live != 0 && std::env::var_os(LEAKS).is_some() {
         eprintln!("{} block(s) were never freed", state.live);
         return LEAKED;
+    }
+    if state.is_interrupted {
+        crate::interrupts::end_by_interrupt();
     }
     if state.failed && code == 0 { FAILED_WRITE } else { code }
 }

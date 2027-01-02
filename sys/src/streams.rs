@@ -1,6 +1,7 @@
 use std::ffi::CStr;
 use std::io::{Read, Write};
 
+use crate::interrupts::stops;
 use crate::start::measure;
 use crate::state::{State, Str, Text};
 use crate::strings::{signed, size};
@@ -54,9 +55,12 @@ unsafe extern "C" fn tt_stdin_ask(state: *mut State) -> bool {
         return raised;
     }
     let mut room = [0; ROOM];
-    let (count, failed) = match std::io::stdin().lock().read(&mut room) {
-        Ok(count) => (count, 0),
-        Err(error) => (0, i64::from(error.raw_os_error().unwrap_or(5))),
+    let (count, failed) = loop {
+        match std::io::stdin().lock().read(&mut room) {
+            Ok(count) => break (count, 0),
+            Err(error) if !stops(&error) => {}
+            Err(error) => break (0, i64::from(error.raw_os_error().unwrap_or(5))),
+        }
     };
     let ahead = ahead(unsafe { &mut *state });
     ahead.given(&room[..count]);

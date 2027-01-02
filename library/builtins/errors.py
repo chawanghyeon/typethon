@@ -247,7 +247,32 @@ def os_error_text(code: int) -> str: ...
 def os_error_kind(code: int) -> int: ...
 
 
+def interrupt_told() -> bool: ...
+
+
+def raw_interrupted() -> bool: ...
+
+
+def interrupts_heard() -> None: ...
+
+
+def hear_interrupts() -> None:
+    interrupts_heard()
+
+
+def stop_told() -> None:
+    if interrupt_told():
+        raise KeyboardInterrupt()
+
+
+def heed_interrupt() -> None:
+    if raw_interrupted():
+        stop_told()
+
+
 def os_error(code: int, text: str, name: str | None = None) -> OSError:
+    if code == 4:
+        heed_interrupt()
     match os_error_kind(code):
         case 1:
             return FileNotFoundError(code, text, name)

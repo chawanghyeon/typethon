@@ -3,6 +3,7 @@ use crate::deep::Waiting;
 use crate::heap::Heap;
 use std::ffi::{c_int, c_void};
 use std::mem::MaybeUninit;
+use std::sync::atomic::AtomicBool;
 
 pub(crate) const KEPT: usize = 32;
 pub(crate) const HELD: usize = 8192;
@@ -222,6 +223,8 @@ pub(crate) struct State {
     pub(crate) waiting: Waiting,
     pub(crate) live: i64,
     pub(crate) heap: Heap,
+    pub(crate) is_told: AtomicBool,
+    pub(crate) ears: *mut crate::interrupts::Ears,
     pub(crate) thread: usize,
     pub(crate) writer: Option<Writer>,
     pub(crate) flusher: Option<Flusher>,
@@ -243,6 +246,7 @@ pub(crate) struct State {
     pub(crate) classes: *mut Vec<crate::objects::Class>,
     pub(crate) raised: *mut Vec<usize>,
     pub(crate) ending: *mut Vec<*mut c_void>,
+    pub(crate) is_interrupted: bool,
     pub(crate) is_terminal: bool,
     pub(crate) keeps_traces: bool,
     pub(crate) passed: usize,
@@ -255,6 +259,7 @@ pub(crate) struct State {
 const _: () = assert!(size_of::<State>() <= 2048 * 8);
 const _: () = assert!(std::mem::offset_of!(State, error) == 8 && std::mem::offset_of!(State, waiting) == 24);
 const _: () = assert!(std::mem::offset_of!(State, live) == 40 && std::mem::offset_of!(State, heap) == 48);
+const _: () = assert!(std::mem::offset_of!(State, is_told) == 1648);
 
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn tt_alloc(state: &mut State, size: usize) -> *mut c_void {

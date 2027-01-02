@@ -324,6 +324,9 @@ def status_of(pid: int, blocks: bool) -> int | None:
     found = child_wait(pid, blocks, into)
     status = raw_at(into, 0)
     raw_free(into)
+    if found == -4:
+        heed_interrupt()
+        return status_of(pid, blocks)
     if found == 0:
         return None
     return waitstatus_to_exitcode(status) if found > 0 else 0

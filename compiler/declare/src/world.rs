@@ -85,6 +85,7 @@ pub struct World<'a> {
     pub told: BTreeMap<(FuncId, Name), Type>,
     pub plain: BTreeMap<ClassId, ClassId>,
     pub has_parts: bool,
+    pub hears: bool,
     pub open_fields: Vec<OpenField>,
     pub undeclared: Vec<(Span, Name)>,
     pub stored: BTreeMap<(ClassId, ClassId), Span>,
@@ -131,6 +132,7 @@ impl<'a> World<'a> {
             told: BTreeMap::new(),
             plain: BTreeMap::new(),
             has_parts: false,
+            hears: false,
             open_fields: Vec::new(),
             undeclared: Vec::new(),
             stored: BTreeMap::new(),
@@ -138,6 +140,7 @@ impl<'a> World<'a> {
             modules: BTreeMap::new(),
         };
         world.unit(world.input.program, world.input.is_program);
+        world.hears = world.input.is_program && world.names_interrupt();
         let library = world.input.library;
         for module in library {
             world.unit(module, false);
@@ -156,6 +159,11 @@ impl<'a> World<'a> {
         world.decorator_imports();
         world.class_rules();
         world
+    }
+
+    fn names_interrupt(&self) -> bool {
+        let mut exprs = self.input.program.exprs.iter();
+        exprs.any(|expr| expr.name().is_some_and(|name| **name == *classes::INTERRUPT))
     }
 
     fn unit(&mut self, module: &'a ast::Module, is_program: bool) {

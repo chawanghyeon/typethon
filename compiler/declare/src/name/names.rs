@@ -297,6 +297,7 @@ names! {
     ASSERTION_ERROR = "AssertionError",
     ASYNC_GENERATOR = "AsyncGenerator",
     BASE_EXCEPTION = "BaseException",
+    INTERRUPT = "KeyboardInterrupt",
     BINARY_IO = "BinaryIO",
     BYTES = "bytes",
     CALLABLE = "Callable",

@@ -118,6 +118,7 @@ def signal(signalnum: int, handler: Handlers) -> Handlers:
 
 def raise_signal(signalnum: int) -> None:
     signal_raised(signalnum)
+    heed_interrupt()
 
 
 def valid_signals() -> set[Signals]:
