@@ -43,6 +43,7 @@ impl<'o, 'a> FuncOut<'o, 'a> {
             self.frame();
         }
         self.locals();
+        self.keeps_caller();
         if is_recursive && !gives {
             self.stack_check();
         }
@@ -266,7 +267,7 @@ impl<'o, 'a> FuncOut<'o, 'a> {
         }
     }
 
-    fn trace_place(&mut self, span: Span) -> String {
+    pub(crate) fn trace_place(&mut self, span: Span) -> String {
         let sources = self.out.unit.sources;
         let path = sources.0.get(large(span.file)).map_or("", |s| s.path.as_str());
         let name: Name = self.out.signature(self.body.id).name.clone();

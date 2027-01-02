@@ -1,0 +1,33 @@
+import os
+import warnings
+
+import warnings_cross as m
+
+
+def show(caught):
+    for w in caught:
+        print(w.category.__name__, str(w.message), os.path.basename(w.filename), w.lineno)
+
+
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    m.old("a")
+    m.here("text")
+    m.through("b")
+    print(m.Box(-1).size, isinstance(caught[2].message, m.ToolWarning))
+show(caught)
+with warnings.catch_warnings():
+    warnings.simplefilter("error")
+    print(m.caught("stop"))
+    try:
+        m.old("raised")
+    except DeprecationWarning as error:
+        print("raised", error)
+    try:
+        m.here("raised")
+    except UserWarning as error:
+        print("raised", error)
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("default")
+    print(m.caught("once"), m.caught("once"))
+show(caught)

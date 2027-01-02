@@ -30,6 +30,7 @@ pub enum Derive {
     Text,
     Call,
     Name,
+    Front,
     Number,
     Label,
     Part(u32),
@@ -160,6 +161,8 @@ impl<'a> Func<'a> {
 pub const SHOWS: &str = "$show";
 
 pub const NAMES: &str = "$name";
+
+pub const FRONTS: &str = "$front";
 
 pub const NUMBERS: &str = "$number";
 
@@ -328,7 +331,7 @@ impl<'a> World<'a> {
             Derive::Equal | Derive::Less | Derive::LessEq => Type::Bool,
             Derive::Same | Derive::SameWithin(_) => Type::Bool,
             Derive::Hash | Derive::Number | Derive::Offer | Derive::Family => Type::Int,
-            Derive::Name => Type::Str,
+            Derive::Name | Derive::Front => Type::Str,
             Derive::Call => self.call_params(self.classes.bare(of), of).1,
             Derive::Show | Derive::Text => Type::None,
             _ => gives,

@@ -2,7 +2,9 @@ use types::syntax::diagnostics::{large, small};
 use types::syntax::{Binary, ExprId as AstId, ExprKind as Ast, Name, TypeVar};
 use types::{ClassId, FuncType, Type};
 
-use crate::kind::kinds::stands_as;
+use crate::Checked;
+use crate::func::funcs::Scope;
+use crate::kind::kinds::{annotated, stands_as};
 use crate::name::names::classes;
 use crate::world::World;
 
@@ -26,10 +28,25 @@ impl Binding<'_> {
         true
     }
 
-    pub fn classes(&mut self, world: &World, annotation: AstId, more: Vec<Type>) {
+    pub fn usual(&mut self, world: &mut World, vars: &[TypeVar]) -> Checked<()> {
+        let scope = Scope { unit: self.unit, vars: Vec::new(), own: None };
+        for (name, found) in self.vars.iter().zip(&mut self.found).filter(|(_, found)| found.is_none()) {
+            if let Some(usual) = vars.iter().find(|var| var.name == *name).and_then(|var| var.default) {
+                *found = Some(annotated(world, &scope, usual)?);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn classes(&mut self, world: &World, (annotation, vars): (AstId, &[TypeVar]), more: Vec<Type>) {
         let Ast::Subscript(_, inside) = world.units[self.unit].module.exprs[annotation].kind else { return };
         let name = world.units[self.unit].module.exprs[inside].name();
+        let is_bound = vars.iter().any(|var| Some(&var.name) == name && var.bound.is_some());
         if let Some(at) = self.vars.iter().position(|var| Some(var) == name) {
+            if let ([only], true) = (more.as_slice(), is_bound) {
+                self.found[at] = Some(only.clone());
+                return;
+            }
             let known = match self.found[at].take() {
                 Some(Type::Tuple(all)) => all.to_vec(),
                 _ => Vec::new(),

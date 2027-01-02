@@ -1,0 +1,5 @@
+DeprecationWarning held False
+ToolWarning tool is old False
+UserWarning this is a text True
+ToolWarning that is a text False
+ToolWarning written here False

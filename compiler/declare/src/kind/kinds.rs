@@ -295,6 +295,7 @@ fn class(world: &mut World, unit: usize, (decl, args): (usize, Vec<Type>), span:
     let args = with_defaults(world, decl, args)?;
     if args.len() == wanted {
         world.endless_class(decl, span)?;
+        world.class_within_bounds(decl, &args, span)?;
         return Ok(world.class_type(decl, args));
     }
     let name = &world.class_decls[decl].decl.name;

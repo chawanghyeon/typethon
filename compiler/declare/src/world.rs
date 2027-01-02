@@ -56,6 +56,7 @@ pub struct World<'a> {
     pub made: BTreeMap<Key, FuncId>,
     pub(crate) symbols: BTreeSet<Name>,
     pub class_decls: Vec<ClassDecl<'a>>,
+    pub class_parts: BTreeSet<Name>,
     pub(crate) reach: Option<Reach>,
     pub(crate) written: BTreeMap<Name, Arc<Writes>>,
     pub infos: Vec<ClassInfo>,
@@ -101,6 +102,7 @@ impl<'a> World<'a> {
             made: BTreeMap::new(),
             symbols: BTreeSet::new(),
             class_decls: Vec::new(),
+            class_parts: BTreeSet::new(),
             reach: None,
             written: BTreeMap::new(),
             infos: Vec::new(),
@@ -164,13 +166,13 @@ impl<'a> World<'a> {
         self.errors.append(&mut file.errors);
         let unit = self.units.len();
         let (classes, values) = (self.class_decls.len(), self.values.len());
-        for (decl, _) in &found.classes {
-            self.class_decls.push(ClassDecl::new(unit, &module.exprs, decl));
-        }
+        let made = found.classes.iter().map(|(decl, _)| ClassDecl::new(unit, &module.exprs, decl));
+        self.class_decls.extend(made);
         for at in 0..found.values.len() {
             self.values.push(Global { unit, at, kind: None });
         }
         self.units.push(Unit { module, found, classes, values });
+        self.note_class_parts(classes);
     }
 
     fn offer(&mut self) {

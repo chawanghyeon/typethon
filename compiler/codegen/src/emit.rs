@@ -7,6 +7,7 @@ use mir::types::syntax::diagnostics::{Sources, large};
 use mir::types::{FuncId, Program, Signature, Type};
 
 use crate::borders;
+use crate::callers::{Callers, GLOBAL};
 use crate::func::FuncOut;
 use crate::glue::Glue;
 use crate::kinds::{Kinds, Texts};
@@ -37,6 +38,7 @@ pub(crate) struct Out<'a> {
     pub(crate) glued: BTreeMap<(Glue, Type), String>,
     pub(crate) marks: Marks,
     pub(crate) waiting: Vec<(Glue, Type)>,
+    pub(crate) callers: Callers,
     written: BTreeSet<FuncId>,
 }
 
@@ -60,6 +62,7 @@ pub fn emit(unit: &Unit, entry: &Entry) -> String {
         declared: BTreeMap::new(),
         values: unit.program.values.iter().map(|value| marks.mark(&value.name)).collect(),
         deep_frames: false,
+        callers: Callers::of(unit),
         written: unit.bodies.iter().map(|body| body.id).collect(),
         glued: BTreeMap::new(),
         marks: Marks::default(),
@@ -79,7 +82,7 @@ pub fn emit(unit: &Unit, entry: &Entry) -> String {
     out.globals();
     code.push_str(&out.infos());
     code.push_str(&out.glues());
-    let mut whole = format!("{STATE}{TEXTS}{DECLARED}{}{}", out.frames(), out.kinds.declared());
+    let mut whole = format!("{STATE}{GLOBAL}{TEXTS}{DECLARED}{}{}", out.frames(), out.kinds.declared());
     whole.push_str(&out.texts.out);
     whole.push_str(&out.constants);
     whole.push_str(&code);

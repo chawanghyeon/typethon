@@ -307,7 +307,7 @@ class Fields:
             raise TypeError(f"a tuple of {self.at + 1} values cannot hold the {count} of this format")
 
 
-def taken[G: tuple[Value, ...]](layout: Layout, data: bytes, base: int) -> G:
+def taken[G](layout: Layout, data: bytes, base: int) -> G:
     rows: list[G] = []
     reader = Fields(layout, data, base)
     rows.append(raw_take_as(reader, rows))

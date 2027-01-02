@@ -1,0 +1,11 @@
+-1 True
+DeprecationWarning a is old warnings_cross.caller 14
+UserWarning text warnings_cross.py 14
+ToolWarning text warnings_cross.py 15
+DeprecationWarning b is old warnings_cross.py 19
+ToolWarning a negative size warnings_cross.caller 17
+RuntimeWarning: stop
+raised raised is old
+raised raised
+not raised not raised
+RuntimeWarning once warnings_cross.py 24

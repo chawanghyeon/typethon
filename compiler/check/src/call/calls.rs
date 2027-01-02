@@ -156,6 +156,7 @@ impl FnCx<'_, '_> {
             ("issubclass", Some(id)) if self.is_exit_class(id) => {
                 self.class_test(call, span).map(|(test, _)| Some(test))
             }
+            ("issubclass", Some(id)) => self.class_of_type_test(id, call, span),
             ("getattr" | "hasattr", _) => self.by_name(name, call, span),
             ("vars", _) => self.open_whole(call, span),
             ("next", _) if call.keywords.is_empty() => self.next_item(call, span).map(Some),
@@ -288,6 +289,7 @@ impl FnCx<'_, '_> {
                 }
             }
         }
+        self.world.class_within_bounds(decl, &args, span)?;
         let class = self.world.class(decl, args);
         self.construct_class(class, (call, made), span)
     }

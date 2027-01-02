@@ -1,6 +1,9 @@
-use types::Type;
+use types::syntax::diagnostics::{Code, Span};
 use types::syntax::{self as ast, ExprId as AstId, Name, Passing};
+use types::{ExprId, Type};
 
+use crate::Checked;
+use crate::call::infer::plain_name;
 use crate::context::FnCx;
 use declare::class::unset::mentions;
 use declare::func::infer::Binding;
@@ -12,6 +15,30 @@ impl FnCx<'_, '_> {
             self.bind_gathered(decl, binding, values);
             self.bind_left_out(decl, binding, values);
         }
+    }
+
+    pub(super) fn within_bounds(
+        &mut self,
+        (unit, decl): (usize, &ast::Function),
+        told: &[(Name, Type)],
+        (given, span): (&[(usize, Option<ExprId>)], Span),
+    ) -> Checked<()> {
+        let Some(outside) = self.world.outside_bounds(unit, &decl.vars, told)? else {
+            return Ok(());
+        };
+        let exprs = &self.world.units[unit].module.exprs;
+        let names = |at: usize| {
+            decl.params[at].annotation.is_some_and(|id| mentions(exprs, id, |one| *one == outside.var))
+        };
+        let wrong = given.iter().find(|(at, _)| names(*at)).and_then(|(_, made)| *made);
+        let span = wrong.map_or(span, |made| self.tree[made].span);
+        let text = format!(
+            "`{}` of `{}` {}",
+            outside.var,
+            plain_name(&decl.name, self.world.is_builtin(unit, &decl.name)),
+            outside.text
+        );
+        self.fail(Code::InvalidArgumentType, span, text)
     }
 
     fn bind_gathered(&self, decl: &ast::Function, binding: &mut Binding, values: &[(Name, Type)]) {

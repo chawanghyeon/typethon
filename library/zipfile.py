@@ -7,6 +7,7 @@ from stat import filemode
 from struct import pack
 from time import gmtime, localtime, struct_time, time
 from typethon import borrow, inout, own
+from warnings import warn
 from zlib import Z_FINISH, Z_NO_FLUSH, Z_SYNC_FLUSH
 
 __all__ = [
@@ -206,6 +207,8 @@ class Entry:
             raise BadZipFile("Corrupt unicode path extra field (0x7075): invalid utf-8 bytes") from wrong
         if name != "":
             self.filename = until_null(name)
+        else:
+            warn("Empty unicode path extra field (0x7075)", stacklevel=2)
 
     def header(self: inout[Self], zip64: bool | None) -> bytes:
         is_later = self.flag_bits & LATER != 0
@@ -695,6 +698,8 @@ class Archive:
         if self.can_seek:
             self.raw.at().seek(self.start, 0)
         info.header_offset = self.here()
+        if info.filename in self.named:
+            warn(f"Duplicate name: {info.filename!r}", stacklevel=2)
         if self.mode == "r":
             raise ValueError("write() requires mode 'w', 'x', or 'a'")
         must_be_known(info.compress_type)
@@ -1048,6 +1053,8 @@ class ZipFile:
 
     @comment.setter
     def comment(self: inout[Self], comment: bytes) -> None:
+        if len(comment) > 65535:
+            warn("Archive comment is too long; truncating to 65535 bytes", stacklevel=2)
         self.__held.at().comment = comment[:65535]
         self.__held.at().is_changed = True
 
@@ -1135,8 +1142,11 @@ class ZipFile:
         if shown != entry.orig_filename:
             raise BadZipFile(f"File name in directory {entry.orig_filename!r} and header {name!r} differ.")
         place = entry.header_offset + FILE_SIZE + number(head, 26, 2) + number(head, 28, 2)
-        if 0 <= entry.stop < place + entry.compress_size and entry.stop != entry.header_offset:
-            raise BadZipFile(f"Overlapped entries: {entry.orig_filename!r} (possible zip bomb)")
+        if 0 <= entry.stop < place + entry.compress_size:
+            overlap = f"Overlapped entries: {entry.orig_filename!r} (possible zip bomb)"
+            if entry.stop != entry.header_offset:
+                raise BadZipFile(overlap)
+            warn(overlap, stacklevel=2)
         password = b"" if pwd is None or entry.flag_bits & 1 == 0 else pwd
         if entry.flag_bits & 1 != 0 and password == b"":
             raise RuntimeError(f"File {entry.filename!r} is encrypted, password required for extraction")

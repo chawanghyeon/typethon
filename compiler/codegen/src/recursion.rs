@@ -5,24 +5,26 @@ use mir::{Body, Callee, End};
 
 use crate::emit::Unit;
 
+pub(crate) fn callees(callee: Callee, program: &Program) -> Vec<FuncId> {
+    let func = match callee {
+        Callee::Direct(func) => return vec![func],
+        Callee::Virtual(func) => func,
+    };
+    let classes = &program.classes.0;
+    let slot = classes.iter().find_map(|class| class.slots.iter().position(|one| *one == Some(func)));
+    let filled = |at: usize| classes.iter().filter_map(move |class| *class.slots.get(at)?);
+    slot.into_iter().flat_map(filled).collect()
+}
+
+pub(crate) fn called(body: &Body) -> impl Iterator<Item = Callee> {
+    body.blocks.iter().filter_map(|block| match &block.end {
+        End::Call { callee, .. } => Some(*callee),
+        _ => None,
+    })
+}
+
 fn calls(body: &Body, program: &Program) -> Vec<FuncId> {
-    let mut called = Vec::new();
-    for block in &body.blocks {
-        match &block.end {
-            End::Call { callee: Callee::Direct(func), .. } => called.push(*func),
-            End::Call { callee: Callee::Virtual(func), .. } => {
-                let classes = &program.classes.0;
-                let slot =
-                    classes.iter().find_map(|class| class.slots.iter().position(|one| *one == Some(*func)));
-                called.extend(
-                    slot.iter()
-                        .flat_map(|at| classes.iter().filter_map(|class| class.slots.get(*at)?.as_ref())),
-                );
-            }
-            _ => {}
-        }
-    }
-    called
+    called(body).flat_map(|callee| callees(callee, program)).collect()
 }
 
 struct Visit {

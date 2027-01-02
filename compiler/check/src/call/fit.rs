@@ -193,6 +193,11 @@ impl FnCx<'_, '_> {
     }
 
     pub(crate) fn own_class(&self, name: &Name) -> Option<ClassId> {
+        if !self.scope.in_program()
+            && let Some((_, told)) = self.scope.vars.iter().find(|(var, _)| var == name)
+        {
+            return told.class();
+        }
         let func = self.world.func(self.id);
         let first = func.decl.filter(|_| func.has(self.exprs, "classmethod"))?.params.first()?;
         let is_it = first.name == *name && !self.is_variable(name);

@@ -38,7 +38,7 @@ pub enum Bound {
     Value(usize),
     From(Name, Name),
     Module(Name),
-    Var(Option<ExprId>),
+    Var(ExprId),
     Alias(ExprId),
 }
 
@@ -303,8 +303,8 @@ impl<'a> Reader<'a, '_> {
         if self.names_offered(name, value) {
             return true;
         }
-        let bound = if let Some(call) = called(exprs, value, "TypeVar") {
-            Bound::Var(call.keywords.first().map(|bound| bound.value))
+        let bound = if called(exprs, value, "TypeVar").is_some() {
+            Bound::Var(value)
         } else if called(exprs, value, "NewType").is_some()
             || self.is_type(value)
             || self.is_second_name(value)

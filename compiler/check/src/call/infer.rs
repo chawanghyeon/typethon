@@ -95,8 +95,8 @@ impl FnCx<'_, '_> {
             let annotation = decl.params[at + skipped].annotation;
             if let Some(annotation) = self.takes_classes(unit, annotation) {
                 let classes = self.error_classes(id)?;
-                binding.classes(self.world, annotation, classes);
-                made.push(Some(self.literal(&ast::Literal::None, span)?));
+                binding.classes(self.world, (annotation, &decl.vars), classes);
+                made.push(Some(self.literal(&ast::Literal::None, self.exprs[id].span)?));
                 continue;
             }
             if let Some(inside) = self.callable_written(unit, annotation, id) {
@@ -116,33 +116,47 @@ impl FnCx<'_, '_> {
         for (inside, id) in waiting {
             self.bind_function((&mut binding, &known), inside, id)?;
         }
+        binding.usual(self.world, &decl.vars)?;
         self.bind_unsaid(decl, &mut binding, &values);
         self.bind_items(decl, &mut binding, span)?;
-        let mut args = Vec::new();
-        for (name, found) in vars.iter().zip(binding.found) {
-            let Some(found) = found.or_else(|| may_open.then_some(Type::Unknown)) else {
-                self.holds_no_items((unit, decl), call, places.into_iter().zip(&made))?;
-                let shown = self.callee_shown(unit, &decl.name, call);
-                let text = format!("nothing here tells what `{name}` of `{shown}` is");
-                let fix = Fix::help("give the variable that takes the result its type");
-                return self.fail_with(Code::InvalidCall, span, text, fix);
-            };
-            args.push(found);
-        }
+        let found =
+            binding.found.into_iter().map(|found| found.or_else(|| may_open.then_some(Type::Unknown)));
+        let found: Vec<_> = found.collect();
+        let given: Vec<_> = places.into_iter().zip(made.iter().copied()).collect();
+        let args = self.all_told((unit, decl), (vars, found), (call, &given), span)?;
+        let told: Vec<_> = known.into_iter().chain(vars.iter().cloned().zip(args.iter().cloned())).collect();
+        self.within_bounds((unit, decl), &told, (&given, span))?;
         if !may_open && args.iter().any(Type::is_unknown) { Err(Failed) } else { Ok((args, made)) }
     }
 
-    fn holds_no_items<'m>(
+    fn all_told(
+        &mut self,
+        (unit, decl): (usize, &ast::Function),
+        (vars, found): (&[Name], Vec<Option<Type>>),
+        (call, given): (&ast::Call, &[(usize, Option<ExprId>)]),
+        span: Span,
+    ) -> Checked<Vec<Type>> {
+        if let Some(at) = found.iter().position(Option::is_none) {
+            self.holds_no_items((unit, decl), call, given)?;
+            let shown = self.callee_shown(unit, &decl.name, call);
+            let text = format!("nothing here tells what `{}` of `{shown}` is", vars[at]);
+            let fix = Fix::help("give the variable that takes the result its type");
+            return self.fail_with(Code::InvalidCall, span, text, fix);
+        }
+        Ok(found.into_iter().flatten().collect())
+    }
+
+    fn holds_no_items(
         &mut self,
         (unit, decl): (usize, &ast::Function),
         call: &ast::Call,
-        made: impl Iterator<Item = (usize, &'m Option<ExprId>)>,
+        given: &[(usize, Option<ExprId>)],
     ) -> Checked<()> {
-        for (at, value) in made {
+        for (at, value) in given.iter().copied() {
             let (Some(value), Some(head)) = (value, self.container(unit, decl.params[at].annotation)) else {
                 continue;
             };
-            let got = self.of(*value);
+            let got = self.of(value);
             let is_plain = matches!(got, Type::Int | Type::Float | Type::Bool | Type::None | Type::Str);
             let is_tuple = &*head == "list" && self.world.sides_of(&got).is_some();
             if is_plain || is_tuple {
@@ -150,7 +164,7 @@ impl FnCx<'_, '_> {
                 let article = if &*head == "Iterable" { "an" } else { "a" };
                 let text =
                     format!("`{}` of `{shown}` must be {article} {head}, got {got}", decl.params[at].name);
-                return self.fail(Code::InvalidArgumentType, self.tree[*value].span, text);
+                return self.fail(Code::InvalidArgumentType, self.tree[value].span, text);
             }
         }
         Ok(())

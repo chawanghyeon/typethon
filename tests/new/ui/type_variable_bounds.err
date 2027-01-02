@@ -1,0 +1,13 @@
+error[invalid-argument-type]: `T` of `keep` must be Animal, got str
+  --> type_variable_bounds.py:22:16
+   |
+22 |     print(keep("a"), two(2.5))
+   |                ^^^
+
+error[invalid-argument-type]: `N` of `two` must be one of int, str, got float
+  --> type_variable_bounds.py:22:26
+   |
+22 |     print(keep("a"), two(2.5))
+   |                          ^^^
+
+2 errors

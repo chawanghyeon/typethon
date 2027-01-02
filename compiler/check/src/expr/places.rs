@@ -181,9 +181,7 @@ impl FnCx<'_, '_> {
         if let Some(held) = self.stop_read(of, name) {
             return self.name(&held, span);
         }
-        if let Some(value) = self.asks_type(of)
-            && let Some(made) = self.type_attribute(value, name, span)?
-        {
+        if let Some(made) = self.part_of_type(of, name, span)? {
             return Ok(made);
         }
         if &**name == "__name__" && self.is_exit_class(of) {
@@ -203,6 +201,15 @@ impl FnCx<'_, '_> {
         }
         let made = self.iterating(of)?;
         self.attribute_of(made, name, span)
+    }
+
+    fn part_of_type(&mut self, of: ast::ExprId, name: &Name, span: Span) -> Checked<Option<ExprId>> {
+        if let Some(value) = self.asks_type(of)
+            && let Some(made) = self.type_attribute(value, name, span)?
+        {
+            return Ok(Some(made));
+        }
+        self.only_asked(of, name, span)
     }
 
     fn module_part(&mut self, of: ast::ExprId, name: &Name, span: Span) -> Option<Checked<ExprId>> {

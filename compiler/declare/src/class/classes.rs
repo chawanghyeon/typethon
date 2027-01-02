@@ -7,7 +7,7 @@ use types::{Class, ClassId, Field, FuncId, Type};
 
 use crate::class::data::{Data, Rule};
 use crate::class::enums::Members;
-use crate::func::funcs::{Derive, EQUALS, Func, Key, NAMES, NUMBERS, SHOWS, Scope, has};
+use crate::func::funcs::{Derive, EQUALS, FRONTS, Func, Key, NAMES, NUMBERS, SHOWS, Scope, has};
 use crate::func::functions::CALLS;
 use crate::func::signatures;
 use crate::kind::kinds;
@@ -371,8 +371,13 @@ impl<'a> World<'a> {
     }
 
     pub fn method_with(&mut self, id: ClassId, name: &str, args: Vec<Type>) -> Option<FuncId> {
-        let told =
-            [(SHOWS, Derive::Show), (NAMES, Derive::Name), (NUMBERS, Derive::Number), (EQUALS, Derive::Same)];
+        let told = [
+            (SHOWS, Derive::Show),
+            (NAMES, Derive::Name),
+            (FRONTS, Derive::Front),
+            (NUMBERS, Derive::Number),
+            (EQUALS, Derive::Same),
+        ];
         if let (EQUALS, [Type::Class(within, _)]) = (name, args.as_slice()) {
             return Some(self.derived(Derive::SameWithin(*within), &self.own_type(id)));
         }

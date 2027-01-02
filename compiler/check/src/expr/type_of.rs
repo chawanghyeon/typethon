@@ -6,19 +6,59 @@ use crate::Checked;
 use crate::context::FnCx;
 use crate::stmt::narrow::Sides;
 use crate::stmt::tests::Tested;
-use declare::func::funcs::{Derive, NAMES, NUMBERS};
+use declare::class::setters::CLASS_PART;
+use declare::func::funcs::{Derive, FRONTS, NAMES, NUMBERS};
 use declare::name::names::functions;
 
+const FRONT: &str = "<class '";
+
 impl FnCx<'_, '_> {
-    pub(super) fn asks_type(&self, id: ast::ExprId) -> Option<ast::ExprId> {
+    pub(crate) fn class_of_type_test(
+        &mut self,
+        of: ast::ExprId,
+        call: &ast::Call,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        let Some(value) = self.asks_type(of) else { return Ok(None) };
+        let args = [value].into_iter().chain(call.args[1..].iter().copied()).collect();
+        let call = ast::Call { callee: call.callee, args, keywords: Vec::new() };
+        self.class_test(&call, span).map(|(test, _)| Some(test))
+    }
+
+    pub(crate) fn asks_type(&mut self, id: ast::ExprId) -> Option<ast::ExprId> {
         match &self.exprs[id].kind {
             Ast::Call(call) if self.is_builtin(call.callee, "type") => match call.args[..] {
                 [value] if call.keywords.is_empty() => Some(value),
                 _ => None,
             },
             Ast::Attribute(value, name) if &**name == "__class__" => Some(*value),
+            Ast::Attribute(of, name) if self.is_class_part(*of, name) => {
+                self.classes_asked.insert(*of);
+                Some(id)
+            }
             _ => None,
         }
+    }
+
+    fn is_class_part(&mut self, of: ast::ExprId, name: &Name) -> bool {
+        if !self.world.class_parts.contains(name) {
+            return false;
+        }
+        let Some(class) = self.quiet_type(of).class() else {
+            return false;
+        };
+        let func = self.world.method(class, name).map(|func| self.world.func(func));
+        func.is_some_and(|func| func.has(&self.world.units[func.scope.unit].module.exprs, CLASS_PART))
+    }
+
+    pub(super) fn only_asked<T>(&mut self, of: ast::ExprId, name: &Name, span: Span) -> Checked<Option<T>> {
+        if self.classes_asked.contains(&of) || !self.is_class_part(of, name) {
+            return Ok(None);
+        }
+        let text = format!("`{name}` is a class, and typethon keeps no class in a variable");
+        let fix =
+            Fix::help(format!("use it where it stands, as `issubclass(x.{name}, C)` or `x.{name}.__name__`"));
+        self.fail_with(Code::UnsupportedSyntax, span, text, fix)
     }
 
     pub(super) fn type_attribute(
@@ -65,12 +105,10 @@ impl FnCx<'_, '_> {
         let made = self.expr(value)?;
         let made = self.any_behind(made);
         self.by_member(made, span, |cx, one| {
-            let class = cx.of(one).class();
-            let is_own = class.is_some_and(|class| {
-                let decl = cx.world.infos[large(class.0)].decl;
-                cx.world.class_decls[decl].in_program()
-            });
-            let front = cx.text_literal(if is_own { "<class '__main__." } else { "<class '" }, span);
+            let front = match cx.of(one).class() {
+                Some(class) if cx.exact_class(one).is_none() => cx.told_by_object((class, FRONTS), one, span),
+                class => cx.text_literal(class.map_or(FRONT, |class| cx.front_of(class)), span),
+            };
             let name = cx.type_name(one, span)?;
             let end = cx.text_literal("'>", span);
             let shown = cx.library(functions::STR_ADD, vec![front, name], span)?;
@@ -112,9 +150,19 @@ impl FnCx<'_, '_> {
         Ok(self.running_name(class, made, span))
     }
 
+    pub(super) fn front_of(&self, class: ClassId) -> &'static str {
+        let decl = self.world.infos[large(class.0)].decl;
+        if self.world.class_decls[decl].in_program() { "<class '__main__." } else { FRONT }
+    }
+
     pub(crate) fn running_name(&mut self, class: ClassId, made: ExprId, span: Span) -> ExprId {
-        let func = self.world.derived(Derive::Name, &self.world.own_type(class));
-        self.world.reach(class, NAMES, Vec::new(), None);
+        self.told_by_object((class, NAMES), made, span)
+    }
+
+    fn told_by_object(&mut self, (class, what): (ClassId, &str), made: ExprId, span: Span) -> ExprId {
+        let how = if what == NAMES { Derive::Name } else { Derive::Front };
+        let func = self.world.derived(how, &self.world.own_type(class));
+        self.world.reach(class, what, Vec::new(), None);
         self.add(ExprKind::Virtual(func, vec![made]), Type::Str, span)
     }
 

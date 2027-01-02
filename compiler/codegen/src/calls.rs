@@ -1,6 +1,7 @@
 use mir::types::{FuncId, Mode, Signature, Type, natives};
 use mir::{Block, Callee, End, Operand, Place};
 
+use crate::callers;
 use crate::func::FuncOut;
 use crate::glue::SLOTS;
 use crate::kinds::{Kinds, PAIR};
@@ -28,7 +29,9 @@ impl FuncOut<'_, '_> {
             let at = self.address(into);
             all.insert(0, format!("ptr {at}"));
         }
+        self.tells_caller(*callee, block);
         let made = self.line(&format!("call {whole} {target}({})", all.join(", ")));
+        self.forgets_caller(*callee);
         if signature.result == Type::Never {
             self.passed(block.span);
             return self.add(&format!("br label %b{}", unwind.0));
@@ -94,12 +97,7 @@ impl FuncOut<'_, '_> {
         let answer = into.map(|into| self.address(into));
         match self.out.native(func) {
             Native::Inline(line) => {
-                let mut whole = line.to_owned();
-                for (at, arg) in args.iter().enumerate() {
-                    let made = self.bits(arg);
-                    whole = whole.replace(&format!("{{{at}}}"), &made);
-                }
-                let made = self.line(&whole);
+                let made = self.inlined(line, args);
                 self.answered(&signature.result, answer.as_deref(), &made);
             }
             Native::Raw if matches!(&*signature.name, natives::STEP | natives::THROW) => {
@@ -111,7 +109,7 @@ impl FuncOut<'_, '_> {
                 self.answered(&signature.result, answer.as_deref(), &more);
                 return self.guard(&raised, block, (next.0, unwind.0));
             }
-            Native::Raw => self.raw(signature, args, answer.as_deref()),
+            Native::Raw => self.raw_or_caller(signature, args, answer.as_deref()),
             Native::Called { name, raises } => {
                 let given = self.sent(args, signature);
                 let of = self.out.kinds.held(&signature.result);
@@ -124,6 +122,22 @@ impl FuncOut<'_, '_> {
             }
         }
         self.add(&format!("br label %b{}", next.0));
+    }
+
+    fn raw_or_caller(&mut self, signature: &Signature, args: &[Operand], answer: Option<&str>) {
+        match callers::saved(&signature.name) {
+            Some(saved) => self.answered(&signature.result, answer, saved),
+            None => self.raw(signature, args, answer),
+        }
+    }
+
+    fn inlined(&mut self, line: &str, args: &[Operand]) -> String {
+        let mut whole = line.to_owned();
+        for (at, arg) in args.iter().enumerate() {
+            let made = self.bits(arg);
+            whole = whole.replace(&format!("{{{at}}}"), &made);
+        }
+        self.line(&whole)
     }
 
     pub(crate) fn answered(&mut self, of: &Type, into: Option<&str>, made: &str) {

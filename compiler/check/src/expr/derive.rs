@@ -35,12 +35,12 @@ impl FnCx<'_, '_> {
             Derive::Call => self.never_body(span),
             Derive::Label | Derive::Value | Derive::Named | Derive::Find => self.enum_body(how, &of, span),
             Derive::Part(at) => self.part_body(at, &of, span),
-            Derive::Name | Derive::Number => Ok(self.told_body(&of, how == Derive::Name, span)),
+            Derive::Name | Derive::Number | Derive::Front => Ok(self.told_body(&of, how, span)),
         };
         made.unwrap_or_default().into_iter().map(|kind| Stmt { kind, span }).collect()
     }
 
-    fn told_body(&mut self, of: &Type, is_name: bool, span: Span) -> Vec<StmtKind> {
+    fn told_body(&mut self, of: &Type, how: Derive, span: Span) -> Vec<StmtKind> {
         let Some(class) = of.class() else {
             return Vec::new();
         };
@@ -49,8 +49,11 @@ impl FnCx<'_, '_> {
             Some(calls) => self.world.func(calls).name.rsplit('.').next().unwrap_or("").into(),
             None => self.world.python_name(info.decl),
         };
-        let told =
-            if is_name { self.text_literal(&name, span) } else { self.literal_int(i64::from(class.0), span) };
+        let told = match how {
+            Derive::Name => self.text_literal(&name, span),
+            Derive::Front => self.text_literal(self.front_of(class), span),
+            _ => self.literal_int(i64::from(class.0), span),
+        };
         vec![StmtKind::Return(Some(told))]
     }
 

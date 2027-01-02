@@ -1,0 +1,13 @@
+applied ['m', 'n']
+['x', 'y']
+[0, 1]
+3 3
+old 49
+tool <class '__main__.ToolWarning'> <class '__main__.ToolWarning'> ToolWarning
+user ToolWarning('sized')
+4
+['DeprecationWarning', 'ToolWarning'] 2
+raised raised is old ('raised is old',)
+nofile.py:7: UserWarning: text
+nofile.py:7: UserWarning: text
+  x = 1

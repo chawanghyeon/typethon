@@ -1,0 +1,31 @@
+error[invalid-argument-type]: `T` of `escape` must be one of str, bytes, got int
+  --> generic_bounds.py:32:21
+   |
+32 |     print(re.escape(3))
+   |                     ^
+
+error[invalid-argument-type]: `T` of `two` must be one of int, str, got float
+  --> generic_bounds.py:33:15
+   |
+33 |     print(two(2.5))
+   |               ^^^
+
+error[invalid-argument-type]: `T` of `named` must be Named, got int
+  --> generic_bounds.py:34:17
+   |
+34 |     print(named(3))
+   |                 ^
+
+error[invalid-argument-type]: `T` of `keep` must be Animal, got str
+  --> generic_bounds.py:35:16
+   |
+35 |     print(keep("a"))
+   |                ^^^
+
+error[invalid-argument-type]: `T` of `Holder` must be Animal, got int
+  --> generic_bounds.py:36:8
+   |
+36 |     h: Holder[int] = Holder(3)
+   |        ^^^^^^^^^^^
+
+5 errors

@@ -1,0 +1,33 @@
+error[invalid-assignment]: 3 is not known to be one of the values of Literal[1, 2]
+ --> warnings_refused.py:5:68
+  |
+5 |     warnings.warn(f"{name} is old", DeprecationWarning, stacklevel=3)
+  |                                                                    ^
+  = help: write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it
+
+error[invalid-argument-type]: argument 1 of `warn` must be str | Warning, got ValueError
+  --> warnings_refused.py:11:23
+   |
+11 |         warnings.warn(ValueError("not a warning"))
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: `W` of `warn` must be Warning, got ValueError
+  --> warnings_refused.py:12:40
+   |
+12 |         warnings.warn("not a warning", ValueError)
+   |                                        ^^^^^^^^^^
+
+error[unsupported-syntax]: `category` is a class, and typethon keeps no class in a variable
+  --> warnings_refused.py:14:12
+   |
+14 |     kind = caught[0].category
+   |            ^^^^^^^^^^^^^^^^^^
+   = help: use it where it stands, as `issubclass(x.category, C)` or `x.category.__name__`
+
+error[unsupported-syntax]: typethon has no `warnings.showwarning`: write `with warnings.catch_warnings(record=True) as caught:` and go through `caught`
+  --> warnings_refused.py:16:5
+   |
+16 |     warnings.showwarning("text", UserWarning, "file.py", 1)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+5 errors

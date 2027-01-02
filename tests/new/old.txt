@@ -962,6 +962,9 @@ run/modules/library_string_template_names.py
 run/modules/library_tarfile_buffers.py
 run/modules/library_tempfile_files.py
 run/modules/library_textwrap_options.py
+run/modules/library_warnings_catch_first.py
+run/modules/library_warnings_held.py
+run/modules/library_warnings_same_name.py
 run/modules/library_zipfile_errors.py
 run/modules/local_named_as_import.py
 run/modules/local_named_as_module.py

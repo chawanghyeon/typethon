@@ -2,7 +2,7 @@ use types::syntax::diagnostics::Span;
 use types::syntax::{self as ast, Name, StmtKind as Written};
 
 use crate::func::funcs::has;
-use crate::world::in_program;
+use crate::world::{World, in_program};
 
 pub struct ClassDecl<'a> {
     pub unit: usize,
@@ -10,6 +10,8 @@ pub struct ClassDecl<'a> {
     pub is_open: bool,
     setters: Vec<usize>,
 }
+
+pub const CLASS_PART: &str = "class_part";
 
 impl ClassDecl<'_> {
     pub fn in_program(&self) -> bool {
@@ -19,6 +21,18 @@ impl ClassDecl<'_> {
 
 pub fn setter(name: &str) -> Name {
     format!("{name}=").into()
+}
+
+impl World<'_> {
+    pub(crate) fn note_class_parts(&mut self, first: usize) {
+        for class in self.class_decls[first..].iter().filter(|class| !class.in_program()) {
+            let exprs = &self.units[class.unit].module.exprs;
+            self.class_parts.extend(class.decl.body.iter().filter_map(|stmt| match &stmt.kind {
+                Written::Function(f) if has(exprs, &f.decorators, CLASS_PART) => Some(f.name.clone()),
+                _ => None,
+            }));
+        }
+    }
 }
 
 impl<'a> ClassDecl<'a> {

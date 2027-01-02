@@ -204,7 +204,8 @@ impl<'a> FnCx<'_, 'a> {
         };
         let mut classes = Vec::new();
         for id in self.each_class(all) {
-            let class = self.named_error(id)?;
+            let told = self.exprs[id].name().and_then(|name| self.own_class(name));
+            let class = told.map_or_else(|| self.named_error(id), Ok)?;
             classes.push(self.world.type_of(class));
         }
         Ok(classes)

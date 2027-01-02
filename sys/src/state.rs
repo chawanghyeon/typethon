@@ -359,3 +359,14 @@ unsafe extern "C" fn tt_origin_end(state: *mut State, origin: *mut c_void) -> i6
     }
     0
 }
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_place_file(state: &mut State, place: *const Place) -> Str {
+    let file = unsafe { place.as_ref() }.map_or("", |place| place.file.read());
+    Str::new(state, file)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn tt_place_line(_state: &mut State, place: *const Place) -> i64 {
+    unsafe { place.as_ref() }.map_or(0, |place| i64::try_from(place.line).unwrap_or(0))
+}
