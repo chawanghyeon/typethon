@@ -1,0 +1,14 @@
+PosixPath('/a/c')
+[]
+[PosixPath('q')]
+'other s'
+'path p'
+'other 3'
+PurePosixPath('m/x')
+[Entry(place=PosixPath('top/a'), size=1), Entry(place=PosixPath('top/b'), size=2)] a True
+(PosixPath('d/e.txt'), 'd/e')
+[Errno 2] No such file or directory: '/nothing/there' 2 '/nothing/there'
+beside(p: pathlib.Path, name: str) -> pathlib.Path None {'p': 'Path', 'name': 'str', 'return': 'Path'} beside paths_cross
+entries(given: dict[pathlib.Path, int], start: pathlib.Path = PosixPath('top')) -> list[paths_cross.Entry] None {'given': 'dict', 'start': 'Path', 'return': 'list'} entries paths_cross
+mapped(f: collections.abc.Callable[[pathlib.Path], pathlib.Path], p: pathlib.Path) -> tuple[pathlib.Path, str] None {'f': 'Callable', 'p': 'Path', 'return': 'tuple'} mapped paths_cross
+/a/z <class 'pathlib.PurePath'>

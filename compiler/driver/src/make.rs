@@ -152,7 +152,7 @@ fn made(home: &Home, store: &Store, checked: &Checked, (out, kind): (&Path, Kind
     let left = &checked.made(home)?.program.offered.left;
     if kind == Kind::Module && !left.is_empty() {
         let text = format!(
-            "Python cannot be given `{}` yet: a module offers functions, generators, `async` functions, classes, enums, named tuples and exceptions whose parameters, results and fields are numbers, texts, `bytes`, `None`, `Any`, functions, such classes, or lists, tuples, dicts and sets of them; start the name of any other with `_`",
+            "Python cannot be given `{}` yet: a module offers functions, generators, `async` functions, classes, enums, named tuples and exceptions whose parameters, results and fields are numbers, texts, `bytes`, `None`, `Any`, paths, functions, such classes, or lists, tuples, dicts and sets of them; start the name of any other with `_`",
             left.join("`, `")
         );
         return Err(io::Error::other(text));

@@ -255,15 +255,13 @@ impl<'a> FnCx<'_, 'a> {
                 let text = self.world.text(shown.unit, inside);
                 let _ = writeln!(reached.lines, "if {name:?} not in globals(): {name} = {text}");
             }
-            Some(Bound::From(module, part))
-                if resolve::FORMS.contains(&&*part) || !self.world.modules.contains_key(&module) =>
-            {
+            Some(Bound::From(module, part)) => {
                 let _ = writeln!(reached.lines, "from {module} import {part} as {name}");
             }
             Some(Bound::Module(module)) => {
                 let _ = writeln!(reached.lines, "import {module} as {name}");
             }
-            Some(Bound::Class(_) | Bound::Function(_) | Bound::From(..)) => {
+            Some(Bound::Class(_) | Bound::Function(_)) => {
                 let text =
                     format!("Python reads the signature of this function, and it cannot have `{name}`");
                 let help = "give Python a function whose annotations name types of Python";

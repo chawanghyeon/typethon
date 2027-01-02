@@ -5,7 +5,7 @@ use types::{ClassId, FuncId, Mode, Offered, ParamType, Start, Type};
 
 use crate::func::funcs::{Func, Key};
 use crate::func::goes::has_yield;
-use crate::name::names::{Helper, functions};
+use crate::name::names::{Helper, functions, methods};
 use crate::world::{PROGRAM, World};
 
 const REACHED: &str = "a function or class Python reaches cannot take, return or hold";
@@ -299,6 +299,12 @@ impl World<'_> {
                 && !matches!(param.passing, ast::Passing::Rest | ast::Passing::Named)
         };
         func.params.iter().flatten().all(is_plain) && func.result.as_ref().is_none_or(Type::is_bare)
+    }
+
+    pub fn twin(&self, of: &Type) -> Option<ClassId> {
+        let class = of.class()?;
+        let is_ours = self.class_decls[self.infos[large(class.0)].decl].in_program();
+        (!is_ours && self.find_method(class, methods::SENT_OUT).is_some()).then_some(class)
     }
 
     pub fn crosses_as_object(&self, of: &Type) -> Option<ClassId> {

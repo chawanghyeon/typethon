@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from typing import Self
+from typing import Protocol, Self
 
 from typethon import inout, own
 
@@ -213,6 +213,16 @@ def outside_shell(about: list[str], values: list[PackageObject], lasts: bool) ->
     if lasts:
         return made
     return package_call(made, values[: len(values) - len(about[3].split())], "")
+
+
+class PythonTwin(Protocol):
+    def sent_out(self) -> PackageObject: ...
+
+    @staticmethod
+    def is_outside(of: PackageObject) -> bool: ...
+
+    @staticmethod
+    def read_in(of: PackageObject, wanted: str) -> Self: ...
 
 
 @handle

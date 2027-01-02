@@ -1,12 +1,12 @@
 use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, Binary, Compare, ExprKind as Ast, Many, Unary};
-use types::{ExprId, ExprKind, Type};
+use types::{ClassId, ExprId, ExprKind, Type};
 
 use crate::call::objects::Sends;
 use crate::context::FnCx;
 use crate::expr::displays::Step;
 use crate::{Checked, Failed};
-use declare::name::names::{Helper, classes, functions};
+use declare::name::names::{Helper, classes, functions, methods};
 
 const LIST: i64 = 5;
 const TUPLE: i64 = 6;
@@ -105,6 +105,7 @@ impl FnCx<'_, '_> {
             Type::Lent(inner) | Type::To(inner) => self.goes_out(inner),
             _ if self.plain_border(of).is_some() || self.is_object(of) => true,
             _ if self.world.crosses_as_class(of).is_some() || self.error_goes(of) => true,
+            _ if self.world.twin(of).is_some() => true,
             _ if let Some(func) = self.world.func_type(of) => self.function_goes(&func),
             _ => HOLDERS
                 .iter()
@@ -138,6 +139,10 @@ impl FnCx<'_, '_> {
         let of = self.of(made);
         if self.error_goes(&of) || self.world.crosses_as_class(&of).is_some() {
             return self.class_sent(made);
+        }
+        if let Some(class) = self.world.twin(&of) {
+            let func = self.world.method(class, methods::SENT_OUT)?;
+            return self.send(func, made, Vec::new(), span).ok();
         }
         if self.world.func_type(&of).is_some() {
             return self.callable_given(made).ok().flatten();
@@ -225,6 +230,9 @@ impl FnCx<'_, '_> {
         if self.world.crosses_as_value(wanted).is_some() {
             return self.value_read(made, wanted);
         }
+        if let Some(class) = self.world.twin(wanted) {
+            return self.asked_twin((class, methods::READ_IN), vec![made, shown]);
+        }
         match wanted {
             Type::Tuple(all) => self.parts_typed(made, all, title),
             Type::Union(all) => self.member_typed(made, (wanted, all), title),
@@ -247,8 +255,11 @@ impl FnCx<'_, '_> {
     fn member_typed(&mut self, made: ExprId, (whole, all): (&Type, &[Type]), title: &str) -> Option<ExprId> {
         let span = self.tree[made].span;
         let mut order: Vec<&Type> = all.iter().collect();
-        let is_class =
-            |one: &Type| self.world.crosses_as_class(one).is_some() || self.world.func_type(one).is_some();
+        let is_class = |one: &Type| {
+            self.world.crosses_as_class(one).is_some()
+                || self.world.func_type(one).is_some()
+                || self.world.twin(one).is_some()
+        };
         order.sort_by_key(|one| (self.is_object(one), **one == Type::Float, !is_class(one)));
         let (last, tested) = order.split_last()?;
         let read = self.typed_read(made, last, title)?;
@@ -272,7 +283,16 @@ impl FnCx<'_, '_> {
         Some(out)
     }
 
+    fn asked_twin(&mut self, (class, name): (ClassId, &str), args: Vec<ExprId>) -> Option<ExprId> {
+        let (func, span) = (self.world.method(class, name)?, self.tree[*args.first()?].span);
+        let gives = self.result_of(func, span).ok()?;
+        Some(self.add(ExprKind::Call(func, args), gives, span))
+    }
+
     fn is_apart(&mut self, made: ExprId, one: &Type) -> Option<ExprId> {
+        if let Some(class) = self.world.twin(one) {
+            return self.asked_twin((class, methods::IS_OUTSIDE), vec![made]);
+        }
         if self.world.func_type(one).is_none() {
             return self.object_is(made, one);
         }

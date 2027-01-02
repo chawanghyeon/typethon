@@ -1,0 +1,33 @@
+import contextlib
+import io
+import sys
+from pathlib import Path, PurePath
+
+sys.path.append("tests/packages")
+with contextlib.redirect_stdout(io.StringIO()):
+    import tinypkg
+
+import paths_cross
+
+
+def tried(f, *args):
+    try:
+        print(repr(f(*args)))
+    except TypeError as e:
+        print("TypeError")
+
+
+tried(paths_cross.beside, Path("/a/b"), "c")
+tried(paths_cross.maybe)
+tried(paths_cross.maybe, Path("q"))
+for one in ["s", Path("p"), 3]:
+    tried(paths_cross.told, one)
+tried(paths_cross.pure, PurePath("m"))
+found = paths_cross.entries({Path("a"): 1, Path("b"): 2})
+print(found, found[0].place.name, paths_cross.Entry(Path("z"), 3) == paths_cross.Entry(Path("z"), 3))
+tried(paths_cross.mapped, lambda p: p.with_suffix(".txt"), Path("d/e"))
+try:
+    paths_cross.size(Path("/nothing/there"))
+except FileNotFoundError as e:
+    print(e, e.errno, repr(e.filename))
+paths_cross.shown()

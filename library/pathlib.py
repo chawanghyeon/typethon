@@ -7,8 +7,9 @@ from _system import FOLDER, is_kind, list_folder
 from _walk import Walk
 from typethon import borrow, inout, own
 
-__all__ = ["Path", "PosixPath", "PurePath", "PurePosixPath", "UnsupportedOperation"]
+__all__ = ["Path", "PosixPath", "PurePath", "PurePosixPath"]
 __lacks__ = {
+    "UnsupportedOperation": "nothing raises it on macOS and Linux, so leave the handler out",
     "PureWindowsPath": "typethon runs on macOS and Linux, and has the paths of those systems only",
     "WindowsPath": "typethon runs on macOS and Linux, and has the paths of those systems only",
 }
@@ -18,10 +19,6 @@ STEP = 2
 
 
 def owner_name(number: int, is_group: bool) -> str: ...
-
-
-class UnsupportedOperation(NotImplementedError):
-    pass
 
 
 def root_size(text: str) -> int:
@@ -37,6 +34,10 @@ def normal(text: str) -> str:
     parts = [part for part in text[size:].split("/") if part not in ("", ".")]
     whole = text[:size] + "/".join(parts)
     return whole if whole else "."
+
+
+def python_class(name: str) -> PackageObject:
+    return package_part("pathlib", "pathlib", name)
 
 
 def joined(lead: str, parts: tuple[AnyPath, ...]) -> str:
@@ -392,7 +393,21 @@ class PathParts:
 @handle
 @named("PurePosixPath")
 class PurePath(PathParts):
-    pass
+    @inner
+    def sent_out(self) -> PackageObject:
+        return package_call(python_class("PurePath"), [package_of_str(self.text)], "")
+
+    @inner
+    @staticmethod
+    def is_outside(of: PackageObject) -> bool:
+        return package_is_a(of, python_class("PurePath")) and not package_is_a(of, python_class("Path"))
+
+    @inner
+    @staticmethod
+    def read_in(of: PackageObject, wanted: str) -> PurePath:
+        if not PurePath.is_outside(of):
+            not_expected(of, wanted)
+        return PurePath(str(of))
 
 
 def given[T](value: own[T]) -> T:
@@ -460,6 +475,22 @@ class FolderPaths:
 @handle
 @named("PosixPath")
 class Path(PathParts):
+    @inner
+    def sent_out(self) -> PackageObject:
+        return package_call(python_class("Path"), [package_of_str(self.text)], "")
+
+    @inner
+    @staticmethod
+    def is_outside(of: PackageObject) -> bool:
+        return package_is_a(of, python_class("Path"))
+
+    @inner
+    @staticmethod
+    def read_in(of: PackageObject, wanted: str) -> Path:
+        if not Path.is_outside(of):
+            not_expected(of, wanted)
+        return Path(str(of))
+
     @classmethod
     def cwd(cls) -> Path:
         return Path(os.getcwd())
