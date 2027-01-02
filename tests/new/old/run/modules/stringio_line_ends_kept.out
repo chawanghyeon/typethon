@@ -1,0 +1,10 @@
+'a\r\n' 'b' ['\r', 'c\n', '\r', '\r\n', '\xe9d\n', '\n', 'e\r']
+["'a\\r\\n'", "'b\\r'", "'c\\n'", "'\\r'", "'\\r\\n'", "'\\xe9d\\n'", "'\\n'", "'e\\r'"]
+'a\r\nb\rc\n\r\r\n\xe9d\n\ne\r' 'a\r\nb\rc\n\r\r\n\xe9d\n\ne\r'
+'a\r\n' 'b' ['\rc\n', '\r\r\n', '\xe9d\n', '\n', 'e\r']
+["'a\\r\\n'", "'b\\rc\\n'", "'\\r\\r\\n'", "'\\xe9d\\n'", "'\\n'", "'e\\r'"]
+'a\r\nb\rc\n\r\r\n\xe9d\n\ne\r' 'a\r\nb\rc\n\r\r\n\xe9d\n\ne\r'
+'x\r' '\n' 'y\r' 'z' ''
+['name', 'note']
+['a', 'two\r\nlines']
+['b', '']

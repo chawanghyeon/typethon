@@ -215,6 +215,9 @@ impl FnCx<'_, '_> {
         }
         let is_same = got.class().is_some_and(|class| *self.world.classes[class].name == *name);
         let is_stepped = how != ast::Many::Dict && !stops_early && self.world.classes.is_iterator(&got);
+        if let Some(steps) = self.object_steps(made, stops_early, span)? {
+            return Ok(steps);
+        }
         if is_same || !(is_stepped || self.is_looped(made)) {
             return Ok(made);
         }

@@ -1,0 +1,15 @@
+error[borrow-conflict]: cannot use `out` while `writer`, which works on it, is used again below
+ --> csv_writer_borrows_its_file.py:9:11
+  |
+9 |     print(out.getvalue())
+  |           ^^^^^^^^^^^^^^
+  = help: finish with `writer` first, or make it again after this
+
+error[pinned-iterator]: this works on a value that it only borrows, so it stays in the variable it is given to
+  --> csv_writer_borrows_its_file.py:15:16
+   |
+15 |     writers = [csv.writer(out)]
+   |                ^^^^^^^^^^^^^^^
+   = help: call its methods here, or hand on what it works on and make it again there
+
+2 errors

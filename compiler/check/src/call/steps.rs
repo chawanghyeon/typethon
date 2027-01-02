@@ -6,6 +6,7 @@ use crate::Checked;
 use crate::call::args::Arguments;
 use crate::context::FnCx;
 use declare::func::infer::Binding;
+use declare::func::iterators::NEXT;
 use declare::func::lent::inside;
 use declare::func::nested::Nested;
 use declare::name::names::{classes, functions};
@@ -38,6 +39,21 @@ impl FnCx<'_, '_> {
             return self.send(lends, made, Vec::new(), exprs[given].span);
         }
         self.items_for(given, wanted, self.world.takes_order(unit, annotation))
+    }
+
+    pub(super) fn object_steps(
+        &mut self,
+        made: ExprId,
+        may_step: bool,
+        span: Span,
+    ) -> Checked<Option<ExprId>> {
+        let itself = self.method_of(made, "__iter__").filter(|func| self.world.gives_itself(*func));
+        let Some(next) = itself.and_then(|_| self.method_of(made, NEXT)).filter(|_| may_step) else {
+            return Ok(None);
+        };
+        let args = vec![self.of(made), self.result_of(next, span)?];
+        let steps = self.world.library_for(functions::STEPS_ASKED, args)?;
+        self.send(steps, made, Vec::new(), span).map(Some)
     }
 
     fn held_steps(&self, given: ast::ExprId) -> Option<(Type, Type)> {

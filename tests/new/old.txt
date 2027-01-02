@@ -396,6 +396,7 @@ run/collections/tuple_index_errors.py
 run/collections/tuple_item_by_a_computed_index.py
 run/collections/tuple_keys.py
 run/collections/tuple_messages.py
+run/collections/tuple_of_mixed_items.py
 run/collections/tuple_slices.py
 run/collections/tuple_table_of_another_name.py
 run/collections/tuple_targets.py
@@ -814,9 +815,16 @@ run/modules/classes_after_empty_ranges.py
 run/modules/closed_file_queries.py
 run/modules/copy_keeps_times.py
 run/modules/copyfileobj_length.py
+run/modules/csv_field_limit.py
+run/modules/csv_files.py
+run/modules/csv_line_num.py
+run/modules/csv_names.py
+run/modules/csv_rows_before_a_failure.py
+run/modules/csv_strict_and_tuples.py
 run/modules/environ_as_a_value.py
 run/modules/environ_name_with_equals.py
 run/modules/file_objects.py
+run/modules/file_objects_kept.py
 run/modules/file_opened_after_loop.py
 run/modules/files_closed_entered.py
 run/modules/files_used_once.py
@@ -828,6 +836,7 @@ run/modules/groupby_key_as_read.py
 run/modules/import_named_like_another.py
 run/modules/imported_members.py
 run/modules/io_buffer_loop_stopped.py
+run/modules/io_buffers.py
 run/modules/itertools_checked_at_the_call.py
 run/modules/json_byte_order_mark.py
 run/modules/json_decoder.py
@@ -908,6 +917,7 @@ run/modules/standard_input_kept.py
 run/modules/statistics_far_from_one.py
 run/modules/statistics_of_equal_data.py
 run/modules/stdout_encoding.py
+run/modules/stringio_line_ends_kept.py
 run/modules/sys_values.py
 run/modules/tempdir_asked_twice.py
 run/modules/tempdir_moved.py
@@ -1164,6 +1174,7 @@ run/ownership/values_shared_freely.py
 run/ownership/variants_tested_again.py
 run/ownership/views_reordered.py
 run/programs/condition_wait_for.py
+run/programs/csv_rows_of_every_kind.py
 run/programs/graph_bfs.py
 run/programs/habits_bank.py
 run/programs/habits_calc.py

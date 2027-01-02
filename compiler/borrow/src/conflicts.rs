@@ -22,7 +22,7 @@ impl Loans<'_> {
         };
         let changer = live.iter().filter(|one| !base.through.contains(one)).find(|one| {
             let of = &self.body.locals[large(one.0)].kind;
-            self.program.classes.is_iterator(of)
+            self.program.classes.holds_on(of)
                 && now.get(one).is_some_and(|held| held.changed.iter().any(is_it))
         });
         let Some(changer) = changer else { return };
@@ -32,6 +32,12 @@ impl Loans<'_> {
         if changer.kind.class().is_some_and(|class| self.program.classes[class].is_manager) {
             let text = format!("cannot use `{name}` inside a `with` block that was given it to change");
             let help = "name what the block is given after `as`, and use that name inside";
+            self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
+            return;
+        }
+        if !self.program.classes.is_iterator(&changer.kind) && !by.is_empty() {
+            let text = format!("cannot use `{name}` while `{by}`, which works on it, is used again below");
+            let help = format!("finish with `{by}` first, or make it again after this");
             self.found.push(Diagnostic::new(Code::BorrowConflict, span, text).with(Fix::help(help)));
             return;
         }
@@ -69,7 +75,7 @@ impl Loans<'_> {
         if by.is_empty() {
             return None;
         }
-        if self.program.classes.is_iterator(of) {
+        if self.program.classes.holds_on(of) {
             let text = format!("cannot {how} `{name}` while iterator `{by}` borrows it");
             return Some((text, format!("finish with `{by}` first, or give it a copy")));
         }
@@ -118,7 +124,7 @@ impl Loans<'_> {
         (holder, span): (LocalId, Span),
     ) -> (String, String) {
         let of = &self.body.locals[large(holder.0)].kind;
-        if self.body.hold(holder) != Hold::Ref && !self.program.classes.is_iterator(of) {
+        if self.body.hold(holder) != Hold::Ref && !self.program.classes.holds_on(of) {
             if name.is_empty() {
                 let text = "this takes a part out of a value that ends with this statement";
                 return (text.to_owned(), "keep the value in a variable first".to_owned());

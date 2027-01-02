@@ -141,8 +141,8 @@ impl<'a> World<'a> {
         let is_iterator = !class.in_program() && matches!(&*name, "Generator" | "AsyncGenerator");
         let is_function = !class.in_program() && &*name == "Callable";
         let exprs = &self.units[class.unit].module.exprs;
-        let [is_counted, is_handle] =
-            ["counted", "handle"].map(|word| !class.in_program() && has(exprs, &class.decl.decorators, word));
+        let [is_counted, is_handle, is_holder] = ["counted", "handle", "holds"]
+            .map(|word| !class.in_program() && has(exprs, &class.decl.decorators, word));
         let shown = shown_class(&name, &args, (is_counted, is_iterator));
         if matches!(args.as_slice(), [Type::Func(_)]) {
             name = shown.clone();
@@ -155,6 +155,7 @@ impl<'a> World<'a> {
             is_open,
             is_iterator,
             is_manager: lends_raw(&args, is_iterator),
+            is_holder,
             is_function,
             is_protocol: self.is_protocol(decl),
             borrows,

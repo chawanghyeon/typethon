@@ -1,0 +1,30 @@
+[Sale(place='Seoul', total=1.5), Sale(place='Busan', total=2.0)]
+['name', 'age'] 1
+['Ann', '3,4'] 2
+None
+['a', 'bc;d']
+[]
+['é', 'x;y']
+{'a': '1', 'b': '2'} 1
+{'a': '3', 'b': '-'} 3
+['a', 'b']
+37
+plain,"say ""hi""","a,b","two
+lines"
+1,2.5,,True,x
+1,2
+3,4
+""
+
+id,name
+1,Ann
+2,Bo
+3,-
+4,Cy
+5,Di
+
+dict contains fields not in fieldnames: 'age'
+"a"|"1"
+[['a', '1']] ['excel', 'excel-tab', 'unix', 'bars']
+unknown dialect
+',' expected after '"'

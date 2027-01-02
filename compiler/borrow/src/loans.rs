@@ -249,7 +249,7 @@ impl Loans<'_> {
             held.add(&if is_lent { self.given(arg, now) } else { self.given_to(of, arg, now) });
             held.through.extend(self.stepped(arg));
         }
-        if !self.program.classes.is_iterator(of) {
+        if !self.program.classes.holds_on(of) {
             held.closes = false;
         }
         let classes = &self.program.classes;
@@ -268,7 +268,7 @@ impl Loans<'_> {
     fn stepped(&self, arg: &Operand) -> Option<LocalId> {
         let Operand::Refer(place, Mode::Change) = arg else { return None };
         let of = |local: &LocalId| &self.body.locals[large(local.0)].kind;
-        place.whole_local().filter(|local| self.program.classes.is_iterator(of(local)))
+        place.whole_local().filter(|local| self.program.classes.holds_on(of(local)))
     }
 
     fn iterator(&self, (callee, captured): (Callee, usize), args: &[Operand], now: &State) -> Held {

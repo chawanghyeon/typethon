@@ -110,7 +110,10 @@ impl Binding<'_> {
         }
     }
 
-    fn args_of(&self, world: &World, name: &Name, got: &Type) -> Vec<Type> {
+    fn args_of(&self, world: &World, name: &Name, got: &Type, count: usize) -> Vec<Type> {
+        if count == 1 && world.is_any(got) {
+            return vec![got.clone()];
+        }
         let wanted = world.class_named(self.unit, name);
         let above = got.class().map(|class| world.classes.lines_above(class)).unwrap_or_default();
         let infos = above.into_iter().map(|id| &world.infos[large(id.0)]);
@@ -138,7 +141,7 @@ impl Binding<'_> {
             }
             _ if let Some((gives, result)) = world.iterated(got) => vec![gives, Type::None, result],
             _ if let Some(func) = world.func_type(got) => return self.of_function(world, &parts, &func),
-            _ => self.args_of(world, name, got),
+            _ => self.args_of(world, name, got, parts.len()),
         };
         for (part, kind) in parts.into_iter().zip(given) {
             self.bind(world, part, &kind);

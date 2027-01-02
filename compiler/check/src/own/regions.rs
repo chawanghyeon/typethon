@@ -157,7 +157,9 @@ impl<'a> FnCx<'_, 'a> {
         self.world.classes.reaches(vec![of], |one| {
             let class = one.class().map(|id| &self.world.classes[id]);
             class.is_some_and(|class| {
-                class.is_iterator || class.ends.is_some_and(|ends| self.world.func(ends).scope.in_program())
+                class.is_iterator
+                    || class.is_holder
+                    || class.ends.is_some_and(|ends| self.world.func(ends).scope.in_program())
             })
         })
     }

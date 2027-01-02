@@ -1,0 +1,9 @@
+stopped: dict contains fields not in fieldnames: 'town'
+'name,city\nann,Oslo\nbob,\n'
+stopped: need to escape, but no escapechar set
+'1,plain\n2,also\n5,after\n'
+stopped: invalid literal for int() with base 10: 'x'
+stopped: invalid literal for int() with base 10: 'x'
+'8,4\n6,3\n8,8\n6,6\n'
+'ann,41\nbob,7\nann,Oslo\nbob,Rome\n1,a\n2,b\nx|1\ny|2\nx|1\ny|2\n'
+1,2;3,4;

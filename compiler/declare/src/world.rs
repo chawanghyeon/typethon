@@ -400,7 +400,7 @@ impl<'a> World<'a> {
                 lets_go: is_marked("lets_go"),
                 captured: func.captured,
                 is_native: !written.contains(&FuncId(small(at))),
-                yields: func.result.as_ref().is_some_and(|result| self.classes.is_iterator(result)),
+                yields: func.result.as_ref().is_some_and(|result| self.classes.holds_on(result)),
                 gives,
             });
         }

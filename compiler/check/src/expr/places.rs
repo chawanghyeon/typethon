@@ -225,7 +225,7 @@ impl FnCx<'_, '_> {
         if let Some(made) = self.module_part(of, name, span) {
             return made;
         }
-        let made = self.expr(of)?;
+        let made = self.iterating(of)?;
         self.attribute_of(made, name, span)
     }
 

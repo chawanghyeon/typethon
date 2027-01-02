@@ -195,6 +195,15 @@ impl<'a> Builder<'a> {
         Some(self.of_local(into))
     }
 
+    pub(crate) fn bind_for(&mut self, local: LocalId, value: ExprId, of: &Type, span: Span) {
+        let held = &self.locals[types::syntax::diagnostics::large(local.0)];
+        if held.hold != Hold::Ref || !held.name.is_empty() || !self.may_borrow(of) {
+            return self.bind(local, value, span);
+        }
+        let place = self.place(value).unwrap_or_else(|| self.lasting(value));
+        self.set(local, Value::Use(Operand::Refer(place, Mode::Read)), span);
+    }
+
     pub(crate) fn bind(&mut self, local: LocalId, value: ExprId, span: Span) {
         let local = self.part(local, (value, true));
         if self.locals[types::syntax::diagnostics::large(local.0)].hold != Hold::Ref {

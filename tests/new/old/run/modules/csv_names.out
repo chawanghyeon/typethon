@@ -1,0 +1,8 @@
+['id', 'name']
+['1', 'ann']
+['2', 'bob']
+['3', 'a|b']
+1 ann
+2 bob
+3 a|b
+['id|name', '1|ann', '2|bob', '3|"a|b"']

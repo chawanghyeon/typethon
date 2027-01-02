@@ -17,6 +17,8 @@ pub(crate) const GENEXPR: &str = "<genexpr>";
 const PINNED: &str =
     "an iterator can only be stored in a variable, looped over with `for` or passed to `next`";
 
+const HELD: &str = "call its methods here, or hand on what it works on and make it again there";
+
 pub(crate) struct Yields {
     pub(crate) gives: Option<Type>,
     pub(crate) result: Type,
@@ -159,10 +161,15 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn unpinned(&mut self, made: ExprId, iterates: bool, span: Span) -> Checked<ExprId> {
-        if !iterates && self.scope.in_program() && self.world.classes.is_iterator(&self.tree[made].of) {
+        let of = self.of(made);
+        if iterates || !self.scope.in_program() || !self.world.classes.holds_on(&of) {
+            return Ok(made);
+        }
+        if self.world.classes.is_iterator(&of) {
             return self.world.pinned(span, PINNED);
         }
-        Ok(made)
+        let text = "this works on a value that it only borrows, so it stays in the variable it is given to";
+        self.fail_with(Code::PinnedIterator, span, text.to_owned(), Fix::help(HELD))
     }
 
     pub(crate) fn gives(&mut self, made: ExprId, span: Span) -> Checked<StmtKind> {

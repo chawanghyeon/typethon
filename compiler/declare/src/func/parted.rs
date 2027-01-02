@@ -109,7 +109,7 @@ impl World<'_> {
         let func = self.func(function.id);
         let is_shown = !self.input.is_program && !func.name.starts_with('_') && func.scope.vars.is_empty();
         let result = &function.result;
-        let is_kept = self.classes.is_shared(result) || self.classes.is_iterator(result);
+        let is_kept = self.classes.is_shared(result) || self.classes.holds_on(result);
         let is_function = result.class().is_some_and(|class| self.classes[class].is_function);
         let is_apart = function.lends || self.as_tasks.contains(&function.id);
         func.scope.in_program() && !is_shown && !is_apart && !is_kept && !is_function

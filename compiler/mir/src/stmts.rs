@@ -22,7 +22,7 @@ impl<'a> Builder<'a> {
                 ended.into_iter().rev().for_each(|local| self.drop_local(local, stmt.span));
             }
             if let StmtKind::Set(local, id) = stmt.kind
-                && self.classes().is_iterator(&self.tree[id].of)
+                && self.classes().holds_on(&self.tree[id].of)
             {
                 let kept = self.lasting[lasting.min(self.lasting.len())..].iter();
                 let kept: Vec<LocalId> = kept.copied().filter(|one| *one != local).collect();
@@ -78,7 +78,7 @@ impl<'a> Builder<'a> {
             Type::Func(_) => true,
             one => one.class().is_some_and(|class| classes[class].is_function),
         });
-        is_function || classes.borrows(of) || classes.is_iterator(of)
+        is_function || classes.borrows(of) || classes.holds_on(of)
     }
 
     fn stmt(&mut self, stmt: &'a Stmt) {
@@ -311,7 +311,7 @@ impl<'a> Builder<'a> {
         self.unwind = outer;
         self.stmts(then);
         self.end_into(End::Goto(after), span, landing);
-        let is_iterator = |local: &&LocalId| self.classes().is_iterator(&self.locals[large(local.0)].kind);
+        let is_iterator = |local: &&LocalId| self.classes().holds_on(&self.locals[large(local.0)].kind);
         let (first, then): (Vec<LocalId>, Vec<LocalId>) = ended.iter().rev().partition(is_iterator);
         first.into_iter().chain(then).for_each(|local| self.drop_local(local, span));
         self.ended_here.extend(ended);

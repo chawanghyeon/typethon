@@ -245,6 +245,7 @@ names! {
     SEEN_TABLE = "seen_table",
     SET_OF_PACKAGE = "set_of_package",
     SET_XOR = "set_xor",
+    STEPS_ASKED = "steps_asked",
     STEPS_LENT = "steps_lent",
     STR_ADD = "str_add",
     STR_ADD_3 = "str_add_3",

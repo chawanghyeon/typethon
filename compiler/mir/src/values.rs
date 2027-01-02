@@ -117,7 +117,7 @@ impl<'a> Builder<'a> {
                 });
             }
             ExprKind::Set(local, value, then) => {
-                self.bind(*local, *value, span);
+                self.bind_for(*local, *value, &expr.of, span);
                 self.value_into(into, *then);
             }
             ExprKind::Block(stmts, value) => {

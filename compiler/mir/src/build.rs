@@ -122,7 +122,7 @@ impl<'a> Builder<'a> {
         self.enter(block);
         let returns = matches!(end, End::Return);
         let (first, rest): (Vec<usize>, Vec<usize>) =
-            (0..self.locals.len()).rev().partition(|at| self.classes().is_iterator(&self.locals[*at].kind));
+            (0..self.locals.len()).rev().partition(|at| self.classes().holds_on(&self.locals[*at].kind));
         let (mut named, hidden): (Vec<usize>, Vec<usize>) =
             rest.into_iter().partition(|at| !self.locals[*at].name.is_empty());
         if returns {

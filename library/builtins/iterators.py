@@ -117,6 +117,11 @@ def widened[S, R, T](items: own[Generator[S, R]]) -> Generator[T, None]:
         yield item
 
 
+def steps_asked[S, T](items: inout[S]) -> Generator[T, None]:
+    for item in items:
+        yield item
+
+
 def steps_lent[T, R](items: inout[Generator[T, R]]) -> Generator[T, None]:
     while items.step():
         yield items.given()

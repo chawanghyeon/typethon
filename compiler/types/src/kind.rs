@@ -230,6 +230,7 @@ pub struct Class {
     pub is_shared: bool,
     pub is_iterator: bool,
     pub is_manager: bool,
+    pub is_holder: bool,
     pub is_function: bool,
     pub is_protocol: bool,
     pub is_mixed: bool,
@@ -357,6 +358,10 @@ impl Classes {
 
     pub fn is_iterator(&self, of: &Type) -> bool {
         of.class().is_some_and(|id| self[id].is_iterator)
+    }
+
+    pub fn holds_on(&self, of: &Type) -> bool {
+        of.class().is_some_and(|id| self[id].is_iterator || self[id].is_holder)
     }
 
     pub fn points(&self, of: &Type) -> bool {

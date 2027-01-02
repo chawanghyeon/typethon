@@ -1,0 +1,23 @@
+131072
+131072 5
+['12345', 'ab', ''] 1
+error field larger than field limit (5) 2
+error field larger than field limit (5) 3
+['last', '1'] 4
+['12345', 'ab'] 1
+error field larger than field limit (5) 2
+['12"45'] 3
+error field larger than field limit (5) 4
+['12345'] 5
+error field larger than field limit (5) 6
+['last'] 7
+['123\n4'] 2
+error field larger than field limit (5) 4
+['last'] 5
+error field larger than field limit (5) 1
+error ',' expected after '"' 2
+['last'] 3
+2
+error field larger than field limit (5)
+5 200
+['1234567', 'ab'] 1
