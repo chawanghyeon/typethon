@@ -6,7 +6,7 @@ use crate::emit::Out;
 use crate::func::FuncOut;
 use crate::glue::Glue;
 
-const INLINE: [(&str, &str); 19] = [
+const INLINE: [(&str, &str); 20] = [
     ("same_text", "call i1 @same_text({ ptr, i64 } {0}, { ptr, i64 } {1})"),
     ("text_order", "call i64 @text_order({ ptr, i64 } {0}, { ptr, i64 } {1})"),
     ("raw_floor", "call double @llvm.floor.f64(double {0})"),
@@ -14,6 +14,7 @@ const INLINE: [(&str, &str); 19] = [
     ("raw_trunc", "call double @llvm.trunc.f64(double {0})"),
     ("raw_abs", "call double @llvm.fabs.f64(double {0})"),
     ("raw_pow", "call double @llvm.pow.f64(double {0}, double {1})"),
+    ("raw_sqrt", "call double @llvm.sqrt.f64(double {0})"),
     ("raw_copysign", "call double @llvm.copysign.f64(double {0}, double {1})"),
     ("raw_remainder", "frem double {0}, {1}"),
     ("raw_whole", "fptosi double {0} to i64"),

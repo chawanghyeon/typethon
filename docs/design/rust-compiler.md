@@ -138,6 +138,13 @@ difference is listed; no other expected output changes. The output of CPython is
 | 2 | done | an edit of the compiler and its build 0.64 s, a small program built 0.06 s, 1,000 lines checked 0.003 s, all tests 2.5 s, the check of a commit 1 to 3 s, build folder and cache 1.1 GB; `cargo xtask linux` passed |
 | 3 | done | measured on 2027-01-02, see "Stage 3" |
 | 4 | done | [package-calls.md](package-calls.md) lists what works. Measured on 2027-01-02: a small program built 0.11 s, 1,000 lines checked 0.03 s, a build after one edit 0.18 s, the compiler built again 1.5 to 2.5 s, the check of a commit 14 s, all tests 59.8 s with a busy machine and up to 64.7 s before, build folder and cache 2.1 GB after a cleanup. 19 of the 20 benchmarks take at most 1.03 times the older compiler by seven runs; `tree` gives 1.06, in its known spread. `cargo xtask linux` passed, with click, typer and numpy of Ubuntu |
+| 5 | under way | see "Stage 5" |
+
+### Stage 5
+
+| module | what differs from CPython |
+|---|---|
+| `math` | an integer result past 64 bits raises `OverflowError`; `gamma` and `lgamma` may differ in the last digit, because the C compiler of CPython joins a product and a sum into one step on some processors |
 
 ### Stage 3
 

@@ -42,7 +42,7 @@ impl FnCx<'_, '_> {
         }
         self.iterates = (!in_program(unit)).then_some(id);
         let is_open = self.world.takes_items(unit, annotation);
-        let mut value = if is_open { self.items_for(id, None)? } else { self.expr(id)? };
+        let mut value = if is_open { self.items_for(unit, id, None)? } else { self.expr(id)? };
         if annotation.is_some_and(|annotation| self.world.takes_wait(unit, annotation)) {
             value = self.package_waits(value)?;
         }

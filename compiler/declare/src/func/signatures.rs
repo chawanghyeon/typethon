@@ -1,4 +1,4 @@
-use resolve::{Folded, fold};
+use resolve::{Bound, Folded, fold};
 use std::sync::Arc;
 use types::syntax::diagnostics::{Code, Diagnostic, Edit, Fix};
 use types::syntax::{self as ast, ExprKind, Literal, Name, Passing};
@@ -345,7 +345,10 @@ fn default_of(world: &mut World, (unit, home): (usize, Option<usize>), id: ast::
         if let Some(value) = in_class(exprs, body, (name, before)) {
             return Some(value);
         }
-        let value = &of.found.values[of.found.value(name)?];
+        let Some(own) = of.found.value(name) else {
+            return world.constant_of(unit, name);
+        };
+        let value = &of.found.values[own];
         let stands_before = exprs[value.written].span.start < before;
         value.start.clone().filter(|_| stands_before && !value.changes)
     };
@@ -357,12 +360,32 @@ fn default_of(world: &mut World, (unit, home): (usize, Option<usize>), id: ast::
     if let Some(at) = value.filter(|at| exprs[of.found.values[*at].written].span.start < before + 1) {
         return Ok(Start::Value(of.values + at));
     }
+    if let (Err(_), ExprKind::Name(name)) = (&found, &exprs[id].kind)
+        && let Some(at) = world.value_outside(unit, name)
+    {
+        return Ok(Start::Value(at));
+    }
     found.map(Start::Literal).map_err(|error| {
         if world.errors.iter().all(|known| known.span != error.span) {
             world.errors.push(error);
         }
         Failed
     })
+}
+
+impl World<'_> {
+    fn value_outside(&self, unit: usize, name: &str) -> Option<usize> {
+        match self.bound(unit, name)? {
+            (home, Bound::Value(at)) if home != unit => Some(self.units[home].values + at),
+            _ => None,
+        }
+    }
+
+    fn constant_of(&self, unit: usize, name: &str) -> Option<Literal> {
+        let value = &self.values[self.value_outside(unit, name)?];
+        let value = &self.units[value.unit].found.values[value.at];
+        value.start.clone().filter(|_| !value.changes)
+    }
 }
 
 pub fn is_lender(func: &Func, exprs: &ast::Exprs) -> bool {

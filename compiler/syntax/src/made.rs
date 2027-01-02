@@ -200,18 +200,7 @@ impl Reader<'_> {
 
     pub(crate) fn made_default(&mut self, value: ExprId, annotation: Option<ExprId>) -> ExprId {
         let span = self.exprs[value].span;
-        let is_made = matches!(
-            &self.exprs[value].kind,
-            ExprKind::Attribute(..)
-                | ExprKind::Call(_)
-                | ExprKind::Subscript(..)
-                | ExprKind::Literal(Literal::Bytes(_))
-                | ExprKind::List(_)
-                | ExprKind::Dict(_)
-                | ExprKind::Set(_)
-                | ExprKind::Tuple(_)
-                | ExprKind::Many { .. }
-        );
+        let is_made = self.is_built(value);
         let is_function = matches!(self.exprs[value].kind, ExprKind::Name(_) | ExprKind::Lambda(_))
             && annotation.is_some_and(|id| self.is_callable(id));
         if !(is_made || is_function) || self.is_inside {
@@ -229,6 +218,23 @@ impl Reader<'_> {
         };
         self.defaults.push(Stmt { kind, span });
         self.exprs.add(ExprKind::Name(name), span)
+    }
+
+    fn is_built(&self, value: ExprId) -> bool {
+        match &self.exprs[value].kind {
+            ExprKind::Binary(_, left, right) => self.is_built(*left) || self.is_built(*right),
+            ExprKind::Unary(_, of) => self.is_built(*of),
+            ExprKind::Literal(value) => matches!(value, Literal::Bytes(_)),
+            ExprKind::Attribute(..)
+            | ExprKind::Call(_)
+            | ExprKind::Subscript(..)
+            | ExprKind::List(_)
+            | ExprKind::Dict(_)
+            | ExprKind::Set(_)
+            | ExprKind::Tuple(_)
+            | ExprKind::Many { .. } => true,
+            _ => false,
+        }
     }
 
     fn is_callable(&self, annotation: ExprId) -> bool {

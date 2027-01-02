@@ -158,14 +158,8 @@ impl FnCx<'_, '_> {
     pub(crate) fn class_at(&self, id: ast::ExprId) -> Option<usize> {
         match &self.exprs[id].kind {
             ast::ExprKind::Name(name) => self.class_value(name),
-            ast::ExprKind::Attribute(of, name) => match &self.exprs[*of].kind {
-                ast::ExprKind::Name(home) if !self.is_variable(home) => {
-                    let home = self.world.module_unit(self.scope.unit, home)?;
-                    match self.world.member(home, name)? {
-                        (unit, resolve::Bound::Class(at)) => Some(self.world.units[unit].classes + at),
-                        _ => None,
-                    }
-                }
+            ast::ExprKind::Attribute(of, name) => match self.of_module(*of, name)? {
+                (unit, resolve::Bound::Class(at)) => Some(self.world.units[unit].classes + at),
                 _ => None,
             },
             _ => None,

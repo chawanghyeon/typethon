@@ -7,6 +7,7 @@ use crate::{Checked, Failed};
 use declare::func::funcs::Func;
 use declare::func::signatures::{as_float, literal_type};
 use declare::name::near::near;
+use declare::world::in_program;
 
 type Written = Vec<(usize, ast::ExprId)>;
 
@@ -143,7 +144,7 @@ impl FnCx<'_, '_> {
             decl.params.iter().find(|one| one.name == param.name).and_then(|one| one.annotation)
         });
         if self.world.takes_items(func.scope.unit, written) {
-            return self.items_for(given, wanted);
+            return self.items_for(func.scope.unit, given, wanted);
         }
         let of = wanted.filter(|_| !self.world.func(id).scope.in_program()).cloned();
         let name = of.as_ref().and_then(Type::class).map(|class| self.world.classes[class].name.clone());
@@ -175,8 +176,14 @@ impl FnCx<'_, '_> {
         }
     }
 
-    pub(crate) fn items_for(&mut self, given: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {
-        if self.is_pure(given) && self.reads_here(given) {
+    pub(crate) fn items_for(
+        &mut self,
+        unit: usize,
+        given: ast::ExprId,
+        wanted: Option<&Type>,
+    ) -> Checked<ExprId> {
+        let is_each = matches!(self.exprs[given].kind, ast::ExprKind::Many { how: ast::Many::Each, .. });
+        if (is_each && !in_program(unit)) || (self.is_pure(given) && self.reads_here(given)) {
             return self.collected(ast::Many::List, given, wanted, self.exprs[given].span);
         }
         self.looped_for(given, wanted, ast::Many::List)
@@ -220,7 +227,7 @@ impl FnCx<'_, '_> {
     fn is_looped(&mut self, made: ExprId) -> bool {
         let is_named = ["next_spot", "__iter__"].iter().any(|name| self.method_of(made, name).is_some());
         let of = self.of(made);
-        is_named || matches!(of, Type::Str | Type::Tuple(_))
+        is_named || of == Type::Str || self.world.sides_of(&of).is_some()
     }
 
     fn skipped(&self, id: FuncId, is_sent: bool) -> (usize, usize) {

@@ -84,7 +84,9 @@ def int_pow_mod(base: int, power: int, modulus: int) -> int:
     if modulus == 0:
         raise ValueError("pow() 3rd argument cannot be 0")
     if power < 0:
-        raise ValueError("pow() with a negative power and a modulus is not supported")
+        if power == -power:
+            raise OverflowError("integer result does not fit in 64 bits")
+        return int_pow_mod(inverse(base, modulus), -power, modulus)
     size = modulus if modulus > 0 else -modulus
     result = 1 % size
     factor = base % size
@@ -95,6 +97,19 @@ def int_pow_mod(base: int, power: int, modulus: int) -> int:
         factor = times_mod(factor, factor, size)
         left >>= 1
     return result + modulus if modulus < 0 and result != 0 else result
+
+
+def inverse(base: int, modulus: int) -> int:
+    size = modulus if modulus > 0 else -modulus
+    high, low = size, base % size
+    before, made = 0, 1
+    while low != 0:
+        count = high // low
+        high, low = low, high - count * low
+        before, made = made, before - count * made
+    if high != 1:
+        raise ValueError("base is not invertible for the given modulus")
+    return before % size
 
 
 def times_mod(a: int, b: int, size: int) -> int:

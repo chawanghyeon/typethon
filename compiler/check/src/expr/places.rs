@@ -82,12 +82,16 @@ impl FnCx<'_, '_> {
                 )
             }
             Some((_, Bound::Module(_) | Bound::From(..))) => Err(Failed),
+            Some((home, Bound::Value(at))) => {
+                self.global_value(name, self.world.units[home].values + at, span)
+            }
             Some(_) => self.no_value(name, span),
         }
     }
 
     pub(crate) fn global_value(&mut self, name: &Name, at: usize, span: Span) -> Checked<ExprId> {
-        if at >= self.until {
+        let is_beside = |until: usize| self.world.values[at].unit == self.world.values[until].unit;
+        if at >= self.until && is_beside(self.until) {
             return self.read_early(name, span);
         }
         let value = &self.world.values[at];
@@ -144,6 +148,12 @@ impl FnCx<'_, '_> {
         unit.found.value(name).map(|at| unit.values + at)
     }
 
+    pub(crate) fn of_module(&self, of: ast::ExprId, name: &Name) -> Option<(usize, Bound)> {
+        let module = self.exprs[of].name().filter(|module| !self.is_variable(module))?;
+        let home = self.world.module_unit(self.scope.unit, module)?;
+        self.world.member(home, name)
+    }
+
     pub(crate) fn default(&mut self, start: &Start, span: Span) -> Checked<ExprId> {
         match start {
             Start::Literal(value) => self.literal(value, span),
@@ -187,6 +197,9 @@ impl FnCx<'_, '_> {
         {
             let empty = ast::Call { callee: of, args: Vec::new(), keywords: Vec::new() };
             return self.above(name, &empty, span);
+        }
+        if let Some((home, Bound::Value(at))) = self.of_module(of, name) {
+            return self.global_value(name, self.world.units[home].values + at, span);
         }
         let made = self.expr(of)?;
         self.attribute_of(made, name, span)

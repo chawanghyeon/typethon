@@ -25,7 +25,12 @@ impl<'a> FnCx<'_, 'a> {
                 }
                 if self.is_variable(name) { Ok(None) } else { self.aim_name(name, given, span) }
             }
-            Ast::Attribute(of, name) => self.aim_method(*of, name, span),
+            Ast::Attribute(of, name) => match self.of_module(*of, name) {
+                Some(found @ (_, Bound::Function(_) | Bound::Class(_))) => {
+                    self.aim_at((name, Some(found)), given, span)
+                }
+                _ => self.aim_method(*of, name, span),
+            },
             _ => Ok(None),
         }
     }
@@ -37,7 +42,17 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     fn aim_name(&mut self, name: &Name, given: Option<&FuncType>, span: Span) -> Checked<Option<Aim>> {
-        let target = match self.world.bound(self.scope.unit, name) {
+        let bound = self.world.bound(self.scope.unit, name);
+        self.aim_at((name, bound), given, span)
+    }
+
+    fn aim_at(
+        &mut self,
+        (name, bound): (&Name, Option<(usize, Bound)>),
+        given: Option<&FuncType>,
+        span: Span,
+    ) -> Checked<Option<Aim>> {
+        let target = match bound {
             Some((unit, Bound::Function(at))) => {
                 if self.world.is_generic(unit, self.world.units[unit].found.functions[at].0) {
                     if let Some(args) = given.and_then(|given| self.world.told_by_place((unit, at), given)) {
@@ -253,9 +268,16 @@ impl FnCx<'_, '_> {
     }
 
     fn function_shown(&mut self, id: ast::ExprId) -> Checked<Option<FuncType>> {
-        let Ast::Name(name) = &self.exprs[id].kind else { return Ok(None) };
-        let is_written = matches!(self.world.bound(self.scope.unit, name), Some((_, Bound::Function(_))));
-        if !is_written || self.is_variable(name) || self.nested_named(name).is_some() {
+        let is_written = match &self.exprs[id].kind {
+            Ast::Name(name) => {
+                let is_function =
+                    matches!(self.world.bound(self.scope.unit, name), Some((_, Bound::Function(_))));
+                is_function && !self.is_variable(name) && self.nested_named(name).is_none()
+            }
+            Ast::Attribute(of, name) => matches!(self.of_module(*of, name), Some((_, Bound::Function(_)))),
+            _ => false,
+        };
+        if !is_written {
             return Ok(None);
         }
         let Some(aim) = self.aimed_at(id, None)? else { return Ok(None) };

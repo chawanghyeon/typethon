@@ -1,0 +1,31 @@
+6 6 0 5 1099511627776
+12 12 0 42 6442450944
+1 1 120 2432902008176640000
+10 118264581564861424 1 0 7219428434016265740 1
+120 20 0 1 2432902008176640000 2432902008176640000 0
+0 0
+1 1
+2 1
+3 1
+4 2
+15 3
+16 4
+17 4
+99 9
+100 10
+1000000000000000000 1000000000
+4611686018427387904 2147483648
+9223372036854775807 3037000499
+1024 8.0 1.4142135623730951 -512.0 24 4 -1
+145586002 0 1 119 276774580
+6 3 -193 0 1024819115206086201
+ValueError: factorial() not defined for negative values
+ValueError: isqrt() argument must be nonnegative
+ValueError: n must be a non-negative integer
+ValueError: k must be a non-negative integer
+ValueError: n must be a non-negative integer
+ValueError: k must be a non-negative integer
+ValueError: factorial() not defined for negative values
+24
+ValueError: pow() 3rd argument cannot be 0
+1

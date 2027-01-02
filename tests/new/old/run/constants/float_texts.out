@@ -1,0 +1,5 @@
+-inf inf -inf nan 0.5 [-inf, 0.0, inf]
+Range(low=-inf, high=inf, step=inf) Range(low=0.0, high=inf, step=inf) Pair(left=1.0, right=inf) inf
+inf -2.0 3.0 1.0
+True False True False
+could not convert string to float: 'x'
