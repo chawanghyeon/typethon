@@ -116,6 +116,7 @@ run/classes/iterator_base.py
 run/classes/iterator_inheritance.py
 run/classes/iterator_objects.py
 run/classes/iterator_receivers.py
+run/classes/keys_of_ordered_objects.py
 run/classes/list_of_open_class.py
 run/classes/long_chains_dropped.py
 run/classes/made_object_called.py
@@ -197,6 +198,9 @@ run/classes/str_enums.py
 run/classes/swap_beside_a_setter.py
 run/classes/temporary_fields.py
 run/classes/text_methods_of_a_member.py
+run/classes/total_ordering.py
+run/classes/total_ordering_below_a_base.py
+run/classes/total_ordering_generic.py
 run/classes/type_name.py
 run/classes/type_names.py
 run/classes/typed_dict.py
@@ -585,6 +589,7 @@ run/functions/async_worker_pool.py
 run/functions/builtin_keywords.py
 run/functions/builtin_names_as_variables.py
 run/functions/builtins_called_by_the_compiler.py
+run/functions/cached_by_tuples.py
 run/functions/call_parts_in_order.py
 run/functions/callable_checks.py
 run/functions/callables_with_contracts.py
@@ -657,6 +662,7 @@ run/functions/packed_arguments_in_order.py
 run/functions/params_from_calls.py
 run/functions/params_from_calls_body_uses.py
 run/functions/params_from_calls_chain.py
+run/functions/partial_value_named_like_a_parameter.py
 run/functions/passed_closures_change_captures.py
 run/functions/positional_only.py
 run/functions/print_keywords.py
@@ -703,9 +709,12 @@ run/modules/groupby_key_as_read.py
 run/modules/itertools_checked_at_the_call.py
 run/modules/library_bisect_any_items.py
 run/modules/library_copy.py
+run/modules/library_functools_operator.py
 run/modules/library_heapq_any_items.py
 run/modules/library_heapq_bisect.py
 run/modules/library_itertools_more.py
+run/modules/library_lru_cache.py
+run/modules/library_partial_variables.py
 run/modules/library_product_of_call.py
 run/modules/library_product_repeat_once.py
 run/modules/library_statistics_string_textwrap.py
@@ -716,6 +725,7 @@ run/modules/module_alias_asyncio.py
 run/modules/module_constants.py
 run/modules/python_header.py
 run/modules/quoted_annotations.py
+run/modules/reduce_of_none.py
 run/modules/statistics_of_equal_data.py
 run/modules/typing_names.py
 run/modules/value_before_same_named_method.py

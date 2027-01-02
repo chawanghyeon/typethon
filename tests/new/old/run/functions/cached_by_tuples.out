@@ -1,0 +1,11 @@
+424
+split a,b,c None
+split a,b,c 2
+split a b None
+split a,b,c None
+('a', 'b', 'c') ('a', 'b', 'c') ('a', 'b') ('a', 'b') ('a', 'b', 'c')
+spot (2, 3) x
+spot (2, 3) None
+('xx', 1.5) ('xx', 1.5) None None
+digest 2
+195 195

@@ -113,6 +113,14 @@ pub fn resolve<'a>(file: &mut File<'a>) -> Resolved<'a> {
     let mut found = reader.found;
     entry::guard(file, &mut found);
     exports(file, &found);
+    if !file.module.span.in_program() {
+        let is_part = |class: &&(&Class, Span)| {
+            class.0.name.split_once("__").is_some_and(|(whole, _)| found.exported.contains(whole))
+        };
+        let parts: Vec<Name> =
+            found.classes.iter().filter(is_part).map(|(one, _)| one.name.clone()).collect();
+        found.exported.extend(parts);
+    }
     found
 }
 

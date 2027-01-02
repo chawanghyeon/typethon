@@ -183,6 +183,10 @@ impl<'a> FnCx<'_, 'a> {
         match &self.tree[test].kind {
             ExprKind::Literal(Literal::Bool(answer)) => Some(*answer),
             ExprKind::Unary(Unary::Not, of) => self.answer(*of).map(|answer| !answer),
+            ExprKind::And(one, other) if !self.scope.in_program() => match self.answer(*one)? {
+                true => self.answer(*other),
+                false => Some(false),
+            },
             _ => None,
         }
     }

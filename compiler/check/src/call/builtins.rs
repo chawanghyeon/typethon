@@ -68,8 +68,28 @@ impl FnCx<'_, '_> {
             (Builtin::Pow, [_, _, _]) => self
                 .numbers("pow", &call.args)
                 .and_then(|args| self.library(functions::INT_POW_MOD, args, span)),
-            _ => return None,
+            _ => return self.by_library(known, &call.args, span),
         })
+    }
+
+    fn by_library(&mut self, known: Builtin, args: &[ast::ExprId], span: Span) -> Option<Checked<ExprId>> {
+        match (known, args) {
+            (Builtin::Shares, [items]) => Some(self.shares_items(*items, span)),
+            (Builtin::Lacks, [text, help]) => Some(self.lacks(*text, *help, span)),
+            _ => None,
+        }
+    }
+
+    fn shares_items(&mut self, items: ast::ExprId, span: Span) -> Checked<ExprId> {
+        let made = self.expr(items)?;
+        let Type::Raw(of) = self.of(made) else { return Err(Failed) };
+        Ok(self.truth_of(self.world.classes.is_shared(&of), span))
+    }
+
+    fn lacks(&mut self, text: ast::ExprId, help: ast::ExprId, span: Span) -> Checked<ExprId> {
+        let text = self.literal_text(text).unwrap_or_default().to_owned();
+        let help = self.literal_text(help).unwrap_or_default().to_owned();
+        self.fail_with(Code::UnsupportedSyntax, span, text, Fix::help(help))
     }
 
     fn decoded(

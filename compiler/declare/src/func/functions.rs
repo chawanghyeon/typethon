@@ -15,6 +15,7 @@ pub const CALLS: &str = "__call__";
 #[derive(Clone)]
 pub enum Target {
     Function(FuncId),
+    Bound(FuncId, usize, Vec<usize>),
     Class(usize),
     Builtin(Builtin, Name),
     Method(Name),

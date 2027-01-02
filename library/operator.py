@@ -2,6 +2,7 @@ __all__ = [
     "abs",
     "add",
     "and_",
+    "attrgetter",
     "concat",
     "contains",
     "eq",
@@ -9,6 +10,7 @@ __all__ = [
     "ge",
     "gt",
     "invert",
+    "itemgetter",
     "le",
     "lshift",
     "lt",
@@ -130,3 +132,51 @@ def concat[A](a: A, b: A, /):
 
 def contains[A, B](a: A, b: B, /) -> bool:
     return b in a
+
+
+def itemgetter(first, /):
+    return lambda item: item[first]
+
+
+def itemgetter__2(first, second, /):
+    return lambda item: (item[first], item[second])
+
+
+def itemgetter__3(first, second, third, /):
+    return lambda item: (item[first], item[second], item[third])
+
+
+def itemgetter__4(first, second, third, fourth, /):
+    return lambda item: (item[first], item[second], item[third], item[fourth])
+
+
+def itemgetter__5(first, second, third, fourth, fifth, /):
+    return lambda item: (item[first], item[second], item[third], item[fourth], item[fifth])
+
+
+def itemgetter__6(first, second, third, fourth, fifth, sixth, /):
+    return lambda item: (item[first], item[second], item[third], item[fourth], item[fifth], item[sixth])
+
+
+def attrgetter(first, /):
+    return lambda item: getattr(item, first)
+
+
+def attrgetter__2(first, second, /):
+    return lambda item: (getattr(item, first), getattr(item, second))
+
+
+def attrgetter__3(first, second, third, /):
+    return lambda item: (getattr(item, first), getattr(item, second), getattr(item, third))
+
+
+def attrgetter__4(first, second, third, fourth, /):
+    return lambda item: (getattr(item, first), getattr(item, second), getattr(item, third), getattr(item, fourth))
+
+
+def attrgetter__5(first, second, third, fourth, fifth, /):
+    return lambda item: (getattr(item, first), getattr(item, second), getattr(item, third), getattr(item, fourth), getattr(item, fifth))
+
+
+def attrgetter__6(first, second, third, fourth, fifth, sixth, /):
+    return lambda item: (getattr(item, first), getattr(item, second), getattr(item, third), getattr(item, fourth), getattr(item, fifth), getattr(item, sixth))

@@ -51,6 +51,7 @@ pub enum ExprKind {
     Is(ExprId, Vec<Type>),
     IsClass(ExprId, ClassId),
     Copy(ExprId),
+    Take(ExprId),
     Refer(ExprId, Mode),
     Lend(ExprId),
 }

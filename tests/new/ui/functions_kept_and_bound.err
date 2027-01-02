@@ -1,0 +1,49 @@
+error[unsupported-syntax]: `cache` decorates only a plain function of the top level, as its one decorator
+ --> functions_kept_and_bound.py:6:6
+  |
+6 |     @cache
+  |      ^^^^^
+  = help: write a plain `def` at the top of the file, without `async`, for the part whose results it keeps
+
+error[unsupported-syntax]: `lru_cache` drops a result while the program may still hold it, so it keeps results that never change
+  --> functions_kept_and_bound.py:11:2
+   |
+11 | @lru_cache(maxsize=4)
+   |  ^^^^^^^^^^^^^^^^^^^^
+   = help: decorate the function with `@cache`, which keeps every result, or return a tuple or a text
+
+error[unsupported-syntax]: `cache` decorates only a plain function of the top level, as its one decorator
+  --> functions_kept_and_bound.py:16:2
+   |
+16 | @cache
+   |  ^^^^^
+   = help: write a plain `def` at the top of the file, without `async`, for the part whose results it keeps
+
+error[lent-function]: `itemgetter` is kept as a value only where its type is written
+  --> functions_kept_and_bound.py:27:11
+   |
+27 |     get = itemgetter(0)
+   |           ^^^^^^^^^^^^^
+   = help: write `Callable[[...], ...]` as the type of the place that takes it
+
+error[invalid-arguments]: `b` stands after `a`, which is bound by its name, so CPython takes it by name only
+  --> functions_kept_and_bound.py:29:11
+   |
+29 |     print(partial(add, a=1)(2, 3))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write a lambda or a `def` that gives each argument its place
+
+error[invalid-arguments]: `add` has no parameter `d` left to bind
+  --> functions_kept_and_bound.py:30:24
+   |
+30 |     print(partial(add, d=1))
+   |                        ^^^
+
+error[lent-function]: a builtin or a class takes no bound keyword here
+  --> functions_kept_and_bound.py:31:11
+   |
+31 |     print(partial(round, ndigits=1)(2.25))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write a lambda or a `def` that calls it with the keyword
+
+7 errors

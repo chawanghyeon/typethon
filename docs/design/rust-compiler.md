@@ -149,6 +149,8 @@ difference is listed; no other expected output changes. The output of CPython is
 | `heapq` | `merge` reads one item at a time from two inputs, and the whole of each from more, or with `key=` or `reverse=` |
 | `statistics` | `mean`, `median`, `quantiles` and the variances of ints have the type `int \| float`; `geometric_mean`, `harmonic_mean`, `correlation`, `NormalDist` and weights are missing |
 | `string` | `Formatter` is refused |
+| `functools` | `cache` and `lru_cache` decorate a typed function of the top level; an argument given by position and the same one given by name are one key; `lru_cache` keeps only results that never change, and `cache` lends one that can; `typed=`, `cached_property` and `singledispatch` are missing; a `partial` of a builtin or a class binds by position only |
+| `operator` | `itemgetter` and `attrgetter` take up to six names or positions, and stand where the type of the function is known, as in `key=` |
 | all | where versions of CPython differ, as `textwrap` with a width of one letter and `quantiles` of one point, a library does what the newest does |
 
 ### Stage 3

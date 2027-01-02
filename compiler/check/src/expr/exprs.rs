@@ -52,14 +52,25 @@ impl FnCx<'_, '_> {
                 self.either(values, matches!(expr.kind, Ast::And(_)), span)
             }
             Ast::Choice { test, then, other } => self.choice(*test, (*then, *other), wanted, span),
-            Ast::Call(call) => {
-                self.no_changed_object(id, call)?;
-                self.call(call, wanted, span)
-            }
+            Ast::Call(call) => self.made_or_called(id, call, wanted),
             Ast::Attribute(of, name) => self.attribute(*of, name, span),
             Ast::Subscript(of, at) => self.subscript(*of, *at, span),
             _ => self.larger(id, wanted),
         }
+    }
+
+    fn made_or_called(
+        &mut self,
+        id: ast::ExprId,
+        call: &ast::Call,
+        wanted: Option<&Type>,
+    ) -> Checked<ExprId> {
+        let span = self.exprs[id].span;
+        if let Some(made) = self.made_alone(id, span)? {
+            return Ok(made);
+        }
+        self.no_changed_object(id, call)?;
+        self.call(call, wanted, span)
     }
 
     fn larger(&mut self, id: ast::ExprId, wanted: Option<&Type>) -> Checked<ExprId> {

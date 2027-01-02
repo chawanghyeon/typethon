@@ -1,0 +1,16 @@
+23416728348467685 CacheInfo(hits=78, misses=81, maxsize=None, currsize=81)
+size a () False
+size b (1, 2) False
+size c () True
+size d () False
+size b (1, 2) False
+1 4 2 1 1 4
+CacheInfo(hits=1, misses=5, maxsize=3, currsize=3)
+size a () False
+1 CacheInfo(hits=0, misses=1, maxsize=3, currsize=1)
+aa aa CacheInfo(hits=0, misses=2, maxsize=0, currsize=0)
+rows 3
+rows 4
+[0, 1, 2] [0, 1, 2, 3] [0, 1, 2] 1
+24 >12
+reduce() of empty iterable with no initial value

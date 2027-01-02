@@ -15,7 +15,7 @@ impl FnCx<'_, '_> {
         }
         let name = call.args.get(1).and_then(|id| self.literal_text(*id));
         match (how, name, call.args.as_slice()) {
-            ("getattr", Some(name), [of, _]) => self.attribute(*of, &Name::from(name), span).map(Some),
+            ("getattr", Some(name), [of, _]) => self.along(*of, &name, span).map(Some),
             ("getattr", Some(name), [of, _, other]) if name == NOTES => self.notes(*of, *other, span),
             ("hasattr", Some(name), [of, _]) if name == NOTES => {
                 let made = self.expr(*of)?;
@@ -29,6 +29,15 @@ impl FnCx<'_, '_> {
                 self.fail_with(Code::UnsupportedSyntax, span, text, fix)
             }
         }
+    }
+
+    fn along(&mut self, of: ast::ExprId, path: &str, span: Span) -> Checked<ExprId> {
+        let mut parts = path.split('.').map(Name::from);
+        let mut made = self.attribute(of, &parts.next().unwrap_or_default(), span)?;
+        for part in parts {
+            made = self.attribute_of(made, &part, span)?;
+        }
+        Ok(made)
     }
 
     fn has_notes(&mut self, error: ExprId, span: Span) -> Checked<ExprId> {

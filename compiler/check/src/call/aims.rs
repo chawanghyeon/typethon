@@ -31,6 +31,10 @@ impl<'a> FnCx<'_, 'a> {
                 }
                 _ => self.aim_method(*of, name, span),
             },
+            Ast::Call(_) => match self.binder(id) {
+                Some(maker) => self.aim_made(maker, given, span),
+                None => Ok(None),
+            },
             _ => Ok(None),
         }
     }
@@ -103,10 +107,7 @@ impl<'a> FnCx<'_, 'a> {
 
     fn aim_unbound(&mut self, id: ClassId, name: &Name) -> Option<Aim> {
         let func = self.world.method(id, name)?;
-        let known = self.world.func(func);
-        let exprs = &self.world.units[known.scope.unit].module.exprs;
-        let is_free = known.has(exprs, "staticmethod") || known.has(exprs, "classmethod");
-        let target = if is_free { Target::Function(func) } else { Target::Method(name.clone()) };
+        let target = if self.is_free(func) { Target::Function(func) } else { Target::Method(name.clone()) };
         Some(Aim { target, front: Vec::new() })
     }
 
@@ -133,14 +134,14 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(super) fn shown_type(&mut self, aim: &Aim, span: Span) -> Checked<Option<FuncType>> {
-        let Target::Function(func) = aim.target else {
+        let Some(func) = self.function_aimed(aim) else {
             return Ok(None);
         };
         let result = self.result_of(func, span)?;
-        let params = self.world.func(func).params.clone().ok_or(Failed)?;
-        let own = params
+        let own = self
+            .left_params(aim)
+            .ok_or(Failed)?
             .into_iter()
-            .skip(aim.front.len())
             .filter(|param| param.default.is_none() && !is_gathered(param));
         Ok(Some(FuncType { params: own.map(|param| (param.mode, param.kind)).collect(), result }))
     }
@@ -202,11 +203,10 @@ impl<'a> FnCx<'_, 'a> {
         let Some(got) = self.shown_type(aim, span)? else {
             return Ok(());
         };
-        let Target::Function(func) = aim.target else {
+        let (Target::Function(func) | Target::Bound(func, ..)) = aim.target else {
             return Ok(());
         };
-        let own = self.world.func(func).params.clone().unwrap_or_default();
-        let own = &own[aim.front.len()..];
+        let own = self.left_params(aim).unwrap_or_default();
         let shown = self.world.text(self.scope.unit, id).to_owned();
         if let Some(only) = own.iter().find(|p| p.passing == ast::Passing::Keyword && p.default.is_none()) {
             let text = format!(
@@ -216,7 +216,7 @@ impl<'a> FnCx<'_, 'a> {
             let fix = Fix::help("a `Callable[...]` passes each argument by position");
             return self.fail_with(Code::LentFunction, span, text, fix);
         }
-        if self.fits_func(own, &got, wanted) {
+        if self.fits_func(&own, &got, wanted) {
             return Ok(());
         }
         if self.world.func(func).is_broken {

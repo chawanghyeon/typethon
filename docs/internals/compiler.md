@@ -116,6 +116,7 @@ writes. `program.rs` runs the checks of a program in order.
 | `variants.rs` | which version of a library function a call picks, by its keywords or the count of its arguments |
 | `steps.rs` | an iterator given as `Iterable[T]`: a copy of the function that takes the iterator itself, so each item is made when the function asks for it, as a Rust function over `impl IntoIterator` is compiled per type |
 | `functions.rs`, `nested.rs`, `adapters.rs`, `method_read.rs` | function values, nested functions and what they capture |
+| `bound.rs` | a call of a library function that gives a function: one marked `@binds`, as `partial`, holds its first arguments beside the function it is given, and one whose body is `return lambda item: ...`, as `itemgetter`, is compiled for the literals and types of the call, as Rust compiles a closure per type |
 | `python.rs`, `shells.rs`, `families.rs`, `raised.rs` | what a module gives Python: the function that Python calls, the `def` with the written signature around one that a package is given, classes with their subclasses, and exceptions both ways |
 | `signatures.rs`, `near.rs` | the error for a type left out, and for an unknown name |
 

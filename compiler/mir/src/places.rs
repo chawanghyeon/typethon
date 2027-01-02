@@ -414,6 +414,9 @@ impl<'a> Builder<'a> {
         if let ExprKind::Refer(of, mode) = expr.kind {
             return Operand::Refer(self.place_or_temp(of), mode);
         }
+        if let ExprKind::Take(of) = expr.kind {
+            return Operand::Move(self.place_or_temp(of));
+        }
         if let Some(place) = self.place(id) {
             let shared = self.classes().is_shared(&expr.of);
             return if shared {

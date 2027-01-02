@@ -150,6 +150,7 @@ impl FnCx<'_, '_> {
             Ast::Lambda(_) => true,
             Ast::Name(name) => !self.is_variable(name),
             Ast::Attribute(..) => true,
+            Ast::Call(_) => self.binder(given).is_some(),
             _ => false,
         };
         let exprs = &self.world.units[unit].module.exprs;

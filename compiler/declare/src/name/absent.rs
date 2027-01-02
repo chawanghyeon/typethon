@@ -187,6 +187,32 @@ impl World<'_> {
                 self.not_applied(id);
             }
         }
+        let mut typed = Vec::new();
+        typed_decorators(&self.units[PROGRAM].module.body, &mut typed);
+        typed.into_iter().for_each(|id| self.not_around(id));
+    }
+
+    fn class_around(&self, id: ast::ExprId) -> Option<Name> {
+        let exprs = &self.units[PROGRAM].module.exprs;
+        let callee = match &exprs[id].kind {
+            Ast::Call(call) => call.callee,
+            _ => id,
+        };
+        let (unit, bound) = match &exprs[callee].kind {
+            Ast::Name(name) => self.bound(PROGRAM, name)?,
+            Ast::Attribute(of, name) => self.member(self.module_unit(PROGRAM, exprs[*of].name()?)?, name)?,
+            _ => return None,
+        };
+        let Bound::Class(at) = bound else { return None };
+        (unit != PROGRAM).then(|| self.class_decls[self.units[unit].classes + at].decl.name.clone())
+    }
+
+    fn not_around(&mut self, id: ast::ExprId) {
+        let Some(name) = self.class_around(id) else { return };
+        let span = self.units[PROGRAM].module.exprs[id].span;
+        let text = format!("`{name}` decorates only a plain function of the top level, as its one decorator");
+        let help = "write a plain `def` at the top of the file, without `async`, for the part whose results it keeps";
+        self.error_with(Code::UnsupportedSyntax, span, text, Fix::help(help));
     }
 
     fn not_outside(&mut self, id: ast::ExprId) {
@@ -232,6 +258,16 @@ fn decorators_of(body: &[ast::Stmt], all: &mut Vec<ast::ExprId>) {
                 all.extend(&one.decorators);
                 decorators_of(&one.body, all);
             }
+            _ => {}
+        }
+    }
+}
+
+fn typed_decorators(body: &[ast::Stmt], all: &mut Vec<ast::ExprId>) {
+    for stmt in body {
+        match &stmt.kind {
+            Written::Function(one) if one.result.is_some() => all.extend(&one.decorators),
+            Written::Class(one) => typed_decorators(&one.body, all),
             _ => {}
         }
     }

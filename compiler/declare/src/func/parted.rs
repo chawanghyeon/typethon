@@ -83,6 +83,7 @@ impl Trace<'_> {
             | ExprKind::Member(of)
             | ExprKind::Into(of)
             | ExprKind::Lend(of)
+            | ExprKind::Take(of)
             | ExprKind::Refer(of, _)
             | ExprKind::Set(_, _, of)
             | ExprKind::Block(_, of) => self.value(*of),

@@ -30,9 +30,11 @@ pub enum Builtin {
     Divmod,
     Members,
     Member,
+    Shares,
+    Lacks,
 }
 
-pub const NAMED: [(&str, Builtin); 34] = [
+pub const NAMED: [(&str, Builtin); 36] = [
     ("print", Builtin::Print),
     ("range", Builtin::Range),
     ("int", Builtin::Int),
@@ -67,6 +69,8 @@ pub const NAMED: [(&str, Builtin); 34] = [
     ("raw_typed", Builtin::Typed),
     ("raw_members", Builtin::Members),
     ("raw_member", Builtin::Member),
+    ("raw_shares", Builtin::Shares),
+    ("raw_lacks", Builtin::Lacks),
 ];
 
 pub fn builtin(name: &str) -> Option<Builtin> {

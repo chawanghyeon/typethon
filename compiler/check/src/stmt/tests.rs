@@ -185,11 +185,24 @@ impl FnCx<'_, '_> {
         self.fail_with(Code::OptionalValue, self.exprs[asked].span, text, fix)
     }
 
+    fn told_none(&self, made: ExprId) -> Option<bool> {
+        let of = self.of(made);
+        let may_be = of.members().contains(&Type::None) || self.held_none(made);
+        (!self.scope.in_program() && (of == Type::None || !may_be)).then_some(of == Type::None)
+    }
+
+    fn is_put(&self, made: ExprId) -> bool {
+        self.spot(made).is_some_and(|spot| self.put.contains(&spot))
+    }
+
     fn none_test(&mut self, id: ast::ExprId, is: bool, span: Span) -> Checked<Tested> {
         let made = self.expr(id)?;
         let made = self.any_behind(made);
         let made = self.opened_any(made);
         let of = self.of(made);
+        if let Some(answer) = self.told_none(made) {
+            return Ok((self.truth_of(is == answer, span), Sides::default()));
+        }
         if !of.members().contains(&Type::None) {
             if self.held_none(made) {
                 let test = self.is_member(made, vec![Type::None], span);
@@ -199,8 +212,7 @@ impl FnCx<'_, '_> {
             let text = format!("this value is {of} and never None");
             return self.fail_none_test(id, text, !is);
         }
-        let is_put = || self.spot(made).is_some_and(|spot| self.put.contains(&spot));
-        if of == Type::None && span.in_program() && !self.held_none(made) && !is_put() {
+        if of == Type::None && !self.held_none(made) && !self.is_put(made) {
             return self.fail_none_test(id, "this value is always None".to_owned(), is);
         }
         let test = self.is_member(made, vec![Type::None], span);

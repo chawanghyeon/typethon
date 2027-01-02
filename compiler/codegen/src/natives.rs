@@ -173,7 +173,6 @@ impl FuncOut<'_, '_> {
             "raw_slot" => (raw, "@thrown".to_owned()),
             "raw_none" => (raw, "null".to_owned()),
             "raw_ranked" => (Type::Int, ranked(of).to_string()),
-            "raw_shares" => (Type::Bool, self.out.kinds.classes.is_shared(of).to_string()),
             _ => return None,
         })
     }

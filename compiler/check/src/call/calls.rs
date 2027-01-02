@@ -124,6 +124,11 @@ impl FnCx<'_, '_> {
         if let Some(class) = self.class_written(call.callee) {
             return self.construct_class(class, (call, Vec::new()), span);
         }
+        if let Some(maker) = self.binder(call.callee)
+            && let Some(made) = self.maker_called(maker, call, span)?
+        {
+            return Ok(made);
+        }
         let made = self.expr(call.callee)?;
         if let Some(done) = self.called_value(made, call, span)? {
             return Ok(done);

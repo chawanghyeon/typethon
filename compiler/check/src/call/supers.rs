@@ -184,6 +184,7 @@ impl FnCx<'_, '_> {
         for (at, field) in self.world.classes[base].fields.clone().into_iter().enumerate() {
             let from = self.add(ExprKind::Field(read, at), field.kind.clone(), span);
             if let Some(at) = names.iter().position(|name| *name == field.name) {
+                let from = self.add(ExprKind::Take(from), field.kind.clone(), span);
                 let into = self.add(ExprKind::Field(own, at), field.kind, span);
                 out.push(types::StmtKind::Store(into, from));
             }

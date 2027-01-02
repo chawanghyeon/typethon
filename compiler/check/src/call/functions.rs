@@ -28,7 +28,8 @@ impl<'a> FnCx<'_, 'a> {
         lends: bool,
     ) -> Checked<Option<ExprId>> {
         let exprs = self.exprs;
-        if !matches!(exprs[id].kind, Ast::Lambda(_) | Ast::Name(_) | Ast::Attribute(..)) {
+        let is_written = matches!(exprs[id].kind, Ast::Lambda(_) | Ast::Name(_) | Ast::Attribute(..));
+        if !is_written && self.binder(id).is_none() {
             return Ok(None);
         }
         let Some((of, func)) =
@@ -45,8 +46,11 @@ impl<'a> FnCx<'_, 'a> {
         let lends = lends && (!self.scope.in_program() || *wanted == of);
         let (fields, parts, pointed) = self.parts_held(&aim, id, lends)?;
         self.keeps_unchanged(&aim, &func, (id, lends))?;
-        let name = self.world.text(self.scope.unit, id).into();
-        let name = if matches!(exprs[id].kind, Ast::Lambda(_)) { LAMBDA.into() } else { name };
+        let name = match &exprs[id].kind {
+            Ast::Lambda(_) => LAMBDA.into(),
+            Ast::Call(call) => self.world.text(self.scope.unit, call.callee).into(),
+            _ => self.world.text(self.scope.unit, id).into(),
+        };
         let class = self.world.closure(
             &of,
             fields,
@@ -77,23 +81,32 @@ impl<'a> FnCx<'_, 'a> {
         let count = Field { name: "$holders".into(), kind: Type::Int };
         let (mut fields, mut parts, mut pointed) = (vec![count], vec![self.literal_int(0, span)], Vec::new());
         for (at, (value, mode)) in aim.front.iter().enumerate() {
-            let kind = self.of(*value);
-            let is_shared = self.world.classes.is_shared(&kind);
-            let is_held = is_shared && !self.world.classes.is_closure(&kind);
-            let points = lends && !(is_held && *mode == Mode::Read);
-            if !lends && is_shared {
-                self.stays(id, *value, *mode)?;
-            }
-            let held = if points { Type::Raw(kind.into()) } else { kind };
-            parts.push(if points {
-                self.add(ExprKind::Refer(*value, *mode), held.clone(), span)
-            } else {
-                *value
-            });
-            fields.push(Field { name: format!("c{at}").into(), kind: held });
+            let (part, points) = self.front_part(id, (*value, *mode), lends)?;
+            fields.push(Field { name: format!("c{at}").into(), kind: self.of(part) });
+            parts.push(part);
             pointed.push(points);
         }
         Ok((fields, parts, pointed))
+    }
+
+    fn front_part(
+        &mut self,
+        id: ast::ExprId,
+        (value, mode): (ExprId, Mode),
+        lends: bool,
+    ) -> Checked<(ExprId, bool)> {
+        let span = self.exprs[id].span;
+        let kind = self.of(value);
+        let is_shared = self.world.classes.is_shared(&kind);
+        let is_held = is_shared && !self.world.classes.is_closure(&kind);
+        if lends && !(is_held && mode == Mode::Read) {
+            return Ok((self.add(ExprKind::Refer(value, mode), Type::Raw(kind.into()), span), true));
+        }
+        if !lends && is_shared {
+            self.stays(id, value, mode)?;
+        }
+        let is_copied = is_shared && mode == Mode::Read && !self.reads_later(id);
+        Ok((if is_copied { self.add(ExprKind::Copy(value), kind, span) } else { value }, false))
     }
 
     fn stays(&mut self, id: ast::ExprId, value: ExprId, mode: Mode) -> Checked<()> {
@@ -111,7 +124,7 @@ impl<'a> FnCx<'_, 'a> {
             );
             return self.fail_with(Code::SharedReference, span, text, Fix::help(help));
         }
-        if mode == Mode::Read && self.is_set_again(&name, span) {
+        if mode == Mode::Read && self.reads_later(id) && self.is_set_again(&name, span) {
             let text = format!(
                 "`{name}` is assigned again, in a loop or by another function, and CPython's function would read its latest value, while `{shown}` keeps the value `{name}` has when it is made"
             );
@@ -119,6 +132,15 @@ impl<'a> FnCx<'_, 'a> {
             return self.fail_with(Code::SharedReference, span, text, help);
         }
         Ok(())
+    }
+
+    fn reads_later(&self, id: ast::ExprId) -> bool {
+        match &self.exprs[id].kind {
+            Ast::Lambda(_) => true,
+            Ast::Name(name) => self.nested_named(name).is_some(),
+            Ast::Call(call) => call.args.first().is_some_and(|of| self.reads_later(*of)),
+            _ => false,
+        }
     }
 
     pub(crate) fn is_named_after(&self, name: &Name, end: u32) -> bool {
@@ -142,42 +164,45 @@ impl<'a> FnCx<'_, 'a> {
         found
     }
 
-    pub(crate) fn aimed(&mut self, target: &Target, mut args: Vec<ExprId>, span: Span) -> Checked<ExprId> {
+    pub(crate) fn aimed(&mut self, target: &Target, args: Vec<ExprId>, span: Span) -> Checked<ExprId> {
         match target {
             Target::Function(func) => {
                 let result = self.result_of(*func, span)?;
                 let args = self.completed(*func, args, span)?;
                 Ok(self.called((*func, false), args, result, span))
             }
+            Target::Bound(func, count, places) => self.called_bound((*func, *count, places), args, span),
             Target::Class(decl) => self.made_from(*decl, args, span),
             Target::Builtin(known, name) => self.builtin_aimed((*known, name), args, span),
-            Target::Method(name) => {
-                if args.is_empty() {
-                    return self.miscounted(name, 0, span);
-                }
-                let own = args.remove(0);
-                let of = self.of(own);
-                if let Some(func) = of.class().and_then(|class| self.world.method(class, name)) {
-                    args.insert(0, own);
-                    let mut args = self.completed(func, args, span)?;
-                    let own = args.remove(0);
-                    return self.send(func, own, args, span);
-                }
-                args.insert(0, own);
-                let known = [format!("{of}_{name}__{}", args.len() - 1), format!("{of}_{name}")];
-                for known in known {
-                    if self.world.has_library(&known) {
-                        let func = self.world.library_called(&known, Vec::new())?;
-                        let args = self.completed(func, args, span)?;
-                        let result = self.result_of(func, span)?;
-                        return Ok(self.called((func, false), args, result, span));
-                    }
-                }
-                self.no_method(&of, name, span)
-            }
+            Target::Method(name) => self.method_aimed(name, args, span),
             Target::Package => self.pythons_called(args, span),
             Target::Start(_) | Target::Field(..) => Err(Failed),
         }
+    }
+
+    fn method_aimed(&mut self, name: &Name, mut args: Vec<ExprId>, span: Span) -> Checked<ExprId> {
+        if args.is_empty() {
+            return self.miscounted(name, 0, span);
+        }
+        let own = args.remove(0);
+        let of = self.of(own);
+        if let Some(func) = of.class().and_then(|class| self.world.method(class, name)) {
+            args.insert(0, own);
+            let mut args = self.completed(func, args, span)?;
+            let own = args.remove(0);
+            return self.send(func, own, args, span);
+        }
+        args.insert(0, own);
+        let known = [format!("{of}_{name}__{}", args.len() - 1), format!("{of}_{name}")];
+        for known in known {
+            if self.world.has_library(&known) {
+                let func = self.world.library_called(&known, Vec::new())?;
+                let args = self.completed(func, args, span)?;
+                let result = self.result_of(func, span)?;
+                return Ok(self.called((func, false), args, result, span));
+            }
+        }
+        self.no_method(&of, name, span)
     }
 
     fn builtin_aimed(
@@ -201,42 +226,59 @@ impl<'a> FnCx<'_, 'a> {
 
     fn completed(&mut self, func: FuncId, args: Vec<ExprId>, span: Span) -> Checked<Vec<ExprId>> {
         let params = self.world.func(func).params.clone().ok_or(Failed)?;
-        let is_method = self.world.func(func).home.is_some();
         let count = args.len();
         let mut given = args.into_iter();
+        let mut slots = Vec::new();
+        for param in &params {
+            slots.push(match param.passing {
+                ast::Passing::Rest => {
+                    let steps = given.by_ref().map(Step::of).collect();
+                    Some(self.packed_steps(param, steps, span)?)
+                }
+                _ if is_by_name(param) => None,
+                _ => given.next(),
+            });
+        }
+        if given.next().is_some() {
+            let name = self.world.func(func).name.clone();
+            return self.miscounted(&name, count, span);
+        }
+        self.slots_filled(func, slots, span)
+    }
+
+    pub(super) fn slots_filled(
+        &mut self,
+        func: FuncId,
+        slots: Vec<Option<ExprId>>,
+        span: Span,
+    ) -> Checked<Vec<ExprId>> {
+        let params = self.world.func(func).params.clone().ok_or(Failed)?;
+        let is_method = self.world.func(func).home.is_some();
+        let count = slots.iter().flatten().count();
         let mut out = Vec::new();
-        for (at, param) in params.iter().enumerate() {
-            if param.passing == ast::Passing::Rest {
-                let steps = given.by_ref().map(Step::of).collect();
-                out.push(self.packed_steps(param, steps, span)?);
-                continue;
-            }
-            let next = if is_by_name(param) { None } else { given.next() };
-            let value = match (next, &param.default) {
+        for (at, (param, slot)) in params.iter().zip(slots).enumerate() {
+            let value = match (slot, &param.default) {
                 (Some(value), _) => value,
                 (None, Some(default)) => self.default(default, span)?,
+                (None, None) if param.passing == ast::Passing::Rest => {
+                    self.packed_steps(param, Vec::new(), span)?
+                }
                 (None, None) => {
                     let name = self.world.func(func).name.clone();
                     return self.miscounted(&name, count, span);
                 }
             };
-            if at == 0 && is_method {
+            if (at == 0 && is_method) || param.passing == ast::Passing::Rest {
                 out.push(value);
                 continue;
             }
             let got = self.of(value);
-            match self.fitted(value, &param.kind) {
-                Some(value) => out.push(value),
-                None => {
-                    let name = self.world.func(func).name.clone();
-                    let text = format!("argument {} of `{name}` must be {}, got {got}", at + 1, param.kind);
-                    return self.fail(Code::InvalidArgumentType, span, text);
-                }
-            }
-        }
-        if given.next().is_some() {
-            let name = self.world.func(func).name.clone();
-            return self.miscounted(&name, count, span);
+            let Some(value) = self.fitted(value, &param.kind) else {
+                let name = self.world.func(func).name.clone();
+                let text = format!("argument {} of `{name}` must be {}, got {got}", at + 1, param.kind);
+                return self.fail(Code::InvalidArgumentType, span, text);
+            };
+            out.push(value);
         }
         Ok(out)
     }
@@ -284,6 +326,9 @@ impl<'a> FnCx<'_, 'a> {
     }
 
     pub(crate) fn name_read(&mut self, id: ast::ExprId, name: &Name, span: Span) -> Checked<ExprId> {
+        if let Some(value) = self.told_literal(name) {
+            return self.literal(&value, span);
+        }
         match self.function_alone(id, name, span)? {
             Some(made) => Ok(made),
             None => self.name(name, span),

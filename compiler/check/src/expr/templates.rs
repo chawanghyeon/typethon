@@ -61,6 +61,10 @@ impl FnCx<'_, '_> {
     pub(crate) fn literal_text(&self, id: ast::ExprId) -> Option<String> {
         match &self.exprs[id].kind {
             Ast::Literal(Literal::Str(text)) => Some(text.to_string()),
+            Ast::Name(name) => match self.told_literal(name) {
+                Some(Literal::Str(text)) => Some(text.to_string()),
+                _ => None,
+            },
             _ => None,
         }
     }

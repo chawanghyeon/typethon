@@ -49,6 +49,7 @@ pub enum Key {
     Method { owner: ClassId, home: usize, at: usize, args: Vec<Type> },
     Derived(Derive, Type),
     Nested { owner: FuncId, at: u32, kinds: Vec<Type> },
+    Given { file: u32, at: u32, kinds: Vec<Type> },
     Adapter { owner: FuncId, class: ClassId },
     Stepped { owner: FuncId, at: usize, kind: Type },
 }
@@ -82,6 +83,7 @@ pub struct Func<'a> {
     pub passed: Vec<Vec<Type>>,
     pub around: Vec<Nested<'a>>,
     pub captured: usize,
+    pub told: Vec<(Name, ast::Literal)>,
     pub is_met: bool,
     pub is_told: bool,
     pub is_broken: bool,
@@ -110,6 +112,7 @@ impl<'a> Func<'a> {
             passed: Vec::new(),
             around: Vec::new(),
             captured: 0,
+            told: Vec::new(),
             is_met: false,
             is_told: false,
             is_broken: false,
@@ -220,6 +223,7 @@ impl<'a> World<'a> {
             Key::Function { unit, args, .. } => format!("{unit} {}", listed(args)),
             Key::Method { owner, args, .. } => format!("{}.{}", self.classes[*owner].name, listed(args)),
             Key::Derived(how, of) => format!("{how:?} {of}"),
+            Key::Given { file, at, kinds } => format!("{name}.{file}.{at}.{}", listed(kinds)),
             Key::Nested { owner: around, kinds, .. } => format!("{}.{}", owner(around), listed(kinds)),
             Key::Stepped { owner: around, at, kind } => format!("{} {at} {kind}", owner(around)),
             Key::Adapter { owner: around, class } => {

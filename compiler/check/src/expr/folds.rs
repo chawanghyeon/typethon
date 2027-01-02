@@ -1,6 +1,6 @@
 use types::syntax::diagnostics::{Code, Fix, Span};
 use types::syntax::{self as ast, Binary, ExprKind as Ast, Literal, Many};
-use types::{ExprId, ExprKind, Stmt, StmtKind, Type};
+use types::{ExprId, ExprKind, FuncType, Mode, Stmt, StmtKind, Type};
 
 use crate::context::FnCx;
 use crate::expr::displays::Step;
@@ -355,7 +355,9 @@ impl FnCx<'_, '_> {
         {
             return self.send(method, values[0], values[1..].to_vec(), span);
         }
-        if let Some(aim) = self.aimed_at(func, None)? {
+        let params = values.iter().map(|one| (Mode::Read, self.of(*one))).collect();
+        let given = self.binder(func).map(|_| FuncType { params, result: Type::Unknown });
+        if let Some(aim) = self.aimed_at(func, given.as_ref())? {
             let mut args: Vec<ExprId> = aim.front.iter().map(|(one, _)| self.early(*one, source)).collect();
             args.extend(values);
             return self.aimed(&aim.target, args, span);

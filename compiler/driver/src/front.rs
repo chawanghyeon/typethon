@@ -107,6 +107,7 @@ fn read(home: &Home, sources: &mut Sources, kind: Kind) -> Result<Read, Vec<Diag
         let has = |name: &str| home.home_of(name).is_some_and(|home| *home == *name);
         module.packages_loaded(|name| check::is_package(name) && !has(name));
     }
+    module.stand_around(&modules);
     Ok(Read { kind, module, modules })
 }
 

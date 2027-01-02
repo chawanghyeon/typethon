@@ -57,9 +57,9 @@ impl FnCx<'_, '_> {
         ONE_BY_ONE.into_iter().find(|name| self.world.args_as(of, name).is_some())
     }
 
-    fn function_aimed(&mut self, aim: &Aim) -> Option<FuncId> {
+    pub(super) fn function_aimed(&mut self, aim: &Aim) -> Option<FuncId> {
         match &aim.target {
-            Target::Function(id) => Some(*id),
+            Target::Function(id) | Target::Bound(id, ..) => Some(*id),
             Target::Method(name) => {
                 let class = self.of(aim.front.first()?.0).class()?;
                 self.world.method(class, name)

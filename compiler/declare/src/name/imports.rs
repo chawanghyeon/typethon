@@ -178,7 +178,7 @@ impl World<'_> {
             let fix = Fix::safe(format!("write `from {own} import {name}`"), Vec::new());
             return (Code::UnresolvedImport, text, Some(fix));
         }
-        let is_shown = |name: &&Name| !HIDDEN.contains(&&***name);
+        let is_shown = |name: &&Name| !HIDDEN.contains(&&***name) && !name.contains("__");
         let listed: Vec<String> = names.iter().filter(is_shown).map(|name| format!("`{name}`")).collect();
         let text = format!("typethon has no `{module}.{name}`; `{module}` provides {}", listed.join(", "));
         (Code::UnresolvedImport, text, None)
