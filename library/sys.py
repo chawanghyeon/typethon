@@ -106,6 +106,8 @@ def stderr() -> TextIO:
 
 
 def exit(status: int | str | None = None, /) -> NoReturn:
+    if status is None:
+        raise SystemExit
     raise SystemExit(status)
 
 

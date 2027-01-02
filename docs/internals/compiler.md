@@ -49,6 +49,9 @@ other one may name what typethon lacks. The values come from the `__facts__` of 
 literal, `platform@macos` only on that system. The imports under `if TYPE_CHECKING:` stand in its place, and a `try` that only
 imports what typethon has loses its `except ImportError`. Rust decides the same by `#[cfg]`, before names are resolved.
 
+A module of `library/` whose name starts with `_` is shared by others, as `_days.py` (dates as numbers of days), `_clock.py` (the
+clocks and zones of the system) and `_strptime.py` are by `time`.
+
 A function of a module of `library/` with `@property` at the top level is called where its name is read, as `sys.stdout`.
 
 ## `compiler/declare`

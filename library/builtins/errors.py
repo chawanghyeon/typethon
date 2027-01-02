@@ -405,10 +405,14 @@ class SystemExit(BaseException):
 
 
 def exit(code: int | str | None = None) -> NoReturn:
+    if code is None:
+        raise SystemExit
     raise SystemExit(code)
 
 
 def quit(code: int | str | None = None) -> NoReturn:
+    if code is None:
+        raise SystemExit
     raise SystemExit(code)
 
 

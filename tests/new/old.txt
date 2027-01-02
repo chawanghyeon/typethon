@@ -560,6 +560,7 @@ run/exceptions/return_closes_iterators.py
 run/exceptions/second_names.py
 run/exceptions/stop_iteration_value.py
 run/exceptions/super_str.py
+run/exceptions/system_exit.py
 run/exceptions/system_exit_code.py
 run/exceptions/tested_fields.py
 run/exceptions/timeout_is_os_error.py
@@ -622,6 +623,7 @@ run/functions/async_timeout.py
 run/functions/async_timeout_object.py
 run/functions/async_timeout_zero.py
 run/functions/async_values.py
+run/functions/async_wait_for_due_together.py
 run/functions/async_wait_for_gathered.py
 run/functions/async_wait_for_no_time.py
 run/functions/async_wait_for_tasks.py
@@ -775,6 +777,7 @@ run/modules/library_string_template_names.py
 run/modules/library_textwrap_options.py
 run/modules/module_alias_asyncio.py
 run/modules/module_constants.py
+run/modules/module_name_at_top_level.py
 run/modules/python_header.py
 run/modules/quoted_annotations.py
 run/modules/random_choices_checked_first.py
@@ -790,6 +793,7 @@ run/modules/reduce_of_none.py
 run/modules/statistics_of_equal_data.py
 run/modules/stdout_encoding.py
 run/modules/sys_values.py
+run/modules/time_clocks.py
 run/modules/typing_names.py
 run/modules/value_before_same_named_method.py
 run/modules/values_like_library_ones.py

@@ -1,0 +1,25 @@
+error[unresolved-import]: typethon has no `time.clock_gettime`: write `time.time()`, `time.monotonic()` or `time.process_time()`, one for each clock
+ --> time_refused.py:1:1
+  |
+1 | from time import clock_gettime, struct_time
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-assignment]: property `tm_year` has no setter
+ --> time_refused.py:7:5
+  |
+7 |     t.tm_year = 3
+  |     ^^^^^^^^^
+
+error[unresolved-attribute]: `struct_time` has no field `fields`
+ --> time_refused.py:8:11
+  |
+8 |     print(t.fields, time.sleep("a"))
+  |           ^^^^^^^^
+
+error[invalid-argument-type]: argument 1 of `sleep` must be int | float, got str
+ --> time_refused.py:8:32
+  |
+8 |     print(t.fields, time.sleep("a"))
+  |                                ^^^
+
+4 errors

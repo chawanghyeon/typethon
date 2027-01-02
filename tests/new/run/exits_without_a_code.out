@@ -1,0 +1,5 @@
+[''] SystemExit() None ()
+['3'] SystemExit(3) 3 (3,)
+['gone'] SystemExit('gone') gone ('gone',)
+[''] SystemExit() None
+[''] SystemExit() None
