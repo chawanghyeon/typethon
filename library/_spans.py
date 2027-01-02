@@ -5,6 +5,7 @@ from typethon import Raw, inout
 __all__ = ["DAY", "made_span", "number_in", "python_class", "span_of", "timedelta"]
 
 DAY = 86400000000
+FEW = 1000000000
 MOST_DAYS = 999999999
 SPARE = 4
 
@@ -63,27 +64,46 @@ class Sum:
         self.left += part - whole
 
     def add_any(self: inout[Self], given: int | float, each: int) -> None:
-        if isinstance(given, int):
-            if each >= DAY:
-                self.add_days(given, each // DAY)
+        if isinstance(given, int) and given > -FEW and given < FEW:
+            if each < DAY:
+                self.micros += given * each
             else:
-                self.add(given, DAY // each)
-            return
-        count = exact(given)
+                self.days += given * (each // DAY)
+        else:
+            self.add_rest(given, each)
+
+    @rare
+    @inner
+    def add_rest(self: inout[Self], given: int | float, each: int) -> None:
+        if isinstance(given, int):
+            self.add_whole(given, each)
+        else:
+            self.add_float(given, each)
+
+    def add_whole(self: inout[Self], count: int, each: int) -> None:
         if each >= DAY:
             self.add_days(count, each // DAY)
         else:
             self.add(count, DAY // each)
+
+    def add_float(self: inout[Self], given: float, each: int) -> None:
+        count = exact(given)
+        self.add_whole(count, each)
         if float(count) != given:
             self.add_part(given - float(count), each)
 
+    @rare
+    @inner
+    def round_left(self: inout[Self]) -> None:
+        whole = round(self.left)
+        if abs(self.left - float(whole)) == 0.5:
+            odd = self.micros % 2
+            whole = 2 * round((self.left + float(odd)) * 0.5) - odd
+        self.micros += whole
+
     def done(self: inout[Self]) -> tuple[int, int]:
         if self.left != 0.0:
-            whole = round(self.left)
-            if abs(self.left - float(whole)) == 0.5:
-                odd = self.micros % 2
-                whole = 2 * round((self.left + float(odd)) * 0.5) - odd
-            self.micros += whole
+            self.round_left()
         days = self.days + self.micros // DAY
         must_fit(days)
         return days, self.micros % DAY

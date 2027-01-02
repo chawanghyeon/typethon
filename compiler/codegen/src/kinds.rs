@@ -9,6 +9,7 @@ use crate::marks::Marks;
 use crate::tables::Tables;
 
 pub(crate) const TEXT: &str = "{ ptr, i64 }";
+const FEW: usize = 4;
 pub(crate) const PAIR: &str = "{ ptr, ptr }";
 const PLAIN: u64 = 5;
 const NUMBERS: u64 = 4000;
@@ -88,6 +89,15 @@ impl<'a> Kinds<'a> {
             _ => return self.held_parts(of),
         };
         plain.to_owned()
+    }
+
+    pub(crate) fn few_fields(&self, of: &Type) -> Vec<String> {
+        let (Type::Class(id, _) | Type::Bare(id, _)) = of else { return Vec::new() };
+        let class = &self.classes[*id];
+        let is_split = !matches!(of, Type::Class(..) if class.is_open)
+            && class.fields.len() <= FEW
+            && class.fields.iter().all(|field| field.kind.is_register());
+        if is_split { class.fields.iter().map(|field| self.held(&field.kind)).collect() } else { Vec::new() }
     }
 
     fn held_parts(&self, of: &Type) -> String {

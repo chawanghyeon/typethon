@@ -43,6 +43,16 @@ class list[T]:
         self.size += 1
 
     @inner
+    def make_room(self: inout[Self], room: int) -> None:
+        self.items = raw_new(room)
+        self.room = room
+
+    @inner
+    def place(self: inout[Self], at: int, item: own[T]) -> None:
+        raw_put(self.items, at, item)
+        self.size = at + 1
+
+    @inner
     def spots(self) -> int:
         return self.size
 
@@ -551,6 +561,8 @@ def slice_place(at: int, step: int, size: int) -> int:
 
 
 def slice_count(start: int, stop: int, step: int) -> int:
+    if step == 1:
+        return max(stop - start, 0)
     if step > 0:
         return (stop - start - 1) // step + 1 if start < stop else 0
     return (start - stop - 1) // -step + 1 if stop < start else 0

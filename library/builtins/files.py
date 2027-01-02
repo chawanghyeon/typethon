@@ -687,7 +687,8 @@ class TextIO:
             end = whole_part(data, codec, joins)
         self.__chunk = data.cut(0, end)
         self.__tail = data.cut(end, len(data) - end)
-        text = self.__chunk.decoded_as(codec, self.__errors, len(self.__tail) > 0)
+        is_ascii = codec == 0 and self.__chunk.isascii()
+        text = self.__chunk.held if is_ascii else self.__chunk.decoded_as(codec, self.__errors, len(self.__tail) > 0)
         self.__is_plain = not is_wide(codec) and raw_text_bytes(text) == end and self.__errors == "strict"
         if newline is None and "\r" in text:
             text = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -713,7 +714,7 @@ class TextIO:
         self.__at = end
         if start == 0 and end == raw_text_bytes(self.__text):
             return self.__text
-        return bytes_text(self.__text, start, end)
+        return text_cut(self.__text, start, end)
 
     def read(self: inout[Self], size: int | None = -1) -> str:
         self.__can_read()
@@ -761,6 +762,10 @@ class TextIO:
     def readline(self: inout[Self], size: int | None = -1) -> str:
         self.__can_read()
         newline = self.__newline
+        is_whole = newline is None and (size is None or size < 0) and not self.__cell.at().is_standard
+        stop = newline_end(self.__text, self.__at, "\n") if is_whole else -1
+        if stop > 0:
+            return self.__taken(stop)
         line = self.__letters(-1 if size is None or size < 0 else size, "\n" if newline is None else newline)
         self.__give_back()
         return line
@@ -877,6 +882,15 @@ def letters_in(text: str, start: int, end: int) -> int:
         if raw_text_byte(text, at) & 192 != 128:
             count += 1
     return count
+
+
+def text_cut(text: str, start: int, end: int) -> str:
+    size = end - start
+    if size <= 0 or raw_text_letters(text) != raw_text_bytes(text):
+        return bytes_text(text, start, end)
+    made = raw_text_new(size)
+    raw_text_fill(made, 0, text, start, size)
+    return raw_text_end(made, size, size)
 
 
 def newline_end(text: str, start: int, newline: str) -> int:

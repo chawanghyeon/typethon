@@ -2,7 +2,7 @@ import sys
 from collections.abc import Callable, Generator
 from typing import Self
 
-from _contexts import State, copied_context, running_context, switched
+from _contexts import State, copied_context, has_context, switched
 from traceback import format_exception
 from typethon import borrow, inout, own
 
@@ -61,8 +61,8 @@ CANCELLED = 3
 
 FUTURE = 0
 TASK = 1
-GATHER = 2
-LIMIT = 3
+LIMIT = 2
+GATHER = 3
 GROUP = 4
 
 READS = 1
@@ -137,11 +137,17 @@ class Link:
             unlinked(self.core)
 
 
-def unlinked(core: Raw[Core]) -> None:
+@rare
+def unheard(core: Raw[Core]) -> None:
     error = raw_at(core, 0).error
-    if error is not None and raw_at(core, 0).is_unseen:
+    if error is not None:
         sys.stdout.flush()
         sys.stderr.write(f"Task exception was never retrieved\n{''.join(format_exception(error))}")
+
+
+def unlinked(core: Raw[Core]) -> None:
+    if raw_at(core, 0).is_unseen:
+        unheard(core)
     raw_drop(core, 0)
     raw_free(core)
 
@@ -152,6 +158,8 @@ class Crowd:
         self.parts: list[Link] = []
         self.errors: list[BaseException] = []
         self.until: Link | None = None
+        self.news: list[Link] = []
+        self.heard: int = 0
 
 
 class Core:
@@ -227,7 +235,7 @@ class Loop:
         self.count: int = 0
         self.current: Link | None = None
         self.exit: Link | None = None
-        self.ready: list[tuple[Link, Link | None]] = []
+        self.ready: list[Link] = []
         self.live: list[Link] = []
         self.timers: list[tuple[float, int, Link]] = []
         self.queue: int = -1
@@ -383,16 +391,25 @@ def settled(link: Link) -> None:
         raise CancelledError()
 
 
-def soon(link: Link, source: Link | None = None) -> None:
+def soon(link: Link) -> None:
     global LOOP
-    LOOP.ready.append((link, source))
+    LOOP.ready.append(link)
 
 
 def tell(link: Link, waiter: Link) -> None:
-    if raw_at(waiter.core, 0).kind == TASK:
-        soon(waiter)
-    else:
-        soon(waiter, link)
+    if raw_at(waiter.core, 0).kind >= GATHER:
+        crowd(waiter).news.append(link)
+    soon(waiter)
+
+
+def next_news(link: Link) -> Link:
+    whole = crowd(link)
+    part = whole.news[whole.heard]
+    whole.heard += 1
+    if whole.heard == len(whole.news):
+        whole.news = []
+        whole.heard = 0
+    return part
 
 
 def listen(link: Link, waiter: Link) -> None:
@@ -501,8 +518,6 @@ def told(outer: Link, part: Link) -> None:
     whole = raw_at(outer.core, 0)
     if whole.state != WAITING:
         return
-    if whole.kind == FUTURE:
-        return settle(outer, DONE)
     if whole.kind == GROUP:
         return left_group(outer, part)
     whole.left -= 1
@@ -579,6 +594,33 @@ def waited(link: Link) -> Generator[None, None, None]:
     settled(link)
 
 
+def ran(link: Link) -> int:
+    global LOOP
+    core = raw_at(link.core, 0)
+    try:
+        if core.job is not None and core.job.step():
+            return DONE
+    except CancelledError as error:
+        core.error = error
+        return CANCELLED
+    except BaseException as error:
+        if isinstance(error, (SystemExit, KeyboardInterrupt)):
+            LOOP.exit = link
+        core.error = error
+        core.is_unseen = True
+        return FAILED
+    return WAITING
+
+
+@rare
+def ran_apart(link: Link) -> int:
+    core = raw_at(link.core, 0)
+    before = switched(core.context)
+    state = ran(link)
+    core.context = switched(before)
+    return state
+
+
 def stepped(link: Link) -> None:
     global LOOP
     core = raw_at(link.core, 0)
@@ -595,24 +637,11 @@ def stepped(link: Link) -> None:
     core.is_started = True
     LOOP.current = link
     LOOP.throws = core.throws
-    state = WAITING
-    is_apart = core.context is not None or running_context() is not None
-    before = switched(core.context) if is_apart else None
-    try:
-        if core.job is not None and core.job.step():
-            state = DONE
-    except CancelledError as error:
-        core.error = error
-        state = CANCELLED
-    except BaseException as error:
-        if isinstance(error, (SystemExit, KeyboardInterrupt)):
-            LOOP.exit = link
-        core.error = error
-        core.is_unseen = True
-        state = FAILED
+    is_apart = core.context is not None or has_context()
+    state = ran_apart(link) if is_apart else ran(link)
     LOOP.current = None
-    if is_apart or running_context() is not None:
-        core.context = switched(before)
+    if not is_apart and has_context():
+        core.context = switched(None)
     if state == DONE and core.is_asked:
         state = CANCELLED
     if state != WAITING:
@@ -747,13 +776,14 @@ def turn(is_waiting: bool) -> None:
             soon(next_timer(LOOP.timers))
     ready, LOOP.ready = LOOP.ready, []
     LOOP.ready.reserve(len(ready))
-    for entry in ready:
-        if entry[1] is not None:
-            told(entry[0], entry[1])
-        elif raw_at(entry[0].core, 0).kind == TASK:
-            stepped(entry[0])
+    for link in ready:
+        kind = raw_at(link.core, 0).kind
+        if kind == TASK:
+            stepped(link)
+        elif kind >= GATHER:
+            told(link, next_news(link))
         else:
-            fired(entry[0])
+            fired(link)
 
 
 def create_task[T](coro: own[Generator[None, None, T]], *, name: str | None = None) -> Task[T]:

@@ -340,7 +340,8 @@ def range_at(start: int, at: int, step: int) -> int:
 
 
 def int_to_bytes(value: int, length: int = 1, byteorder: str = "big", signed: bool = False) -> bytes:
-    if byteorder != "big" and byteorder != "little":
+    is_big = byteorder == "big"
+    if not is_big and byteorder != "little":
         raise ValueError("byteorder must be either 'little' or 'big'")
     if length < 0:
         raise ValueError("length argument must be non-negative")
@@ -355,7 +356,7 @@ def int_to_bytes(value: int, length: int = 1, byteorder: str = "big", signed: bo
         return bytes()
     made = raw_text_new(length)
     for at in range(length):
-        place = length - 1 - at if byteorder == "big" else at
+        place = length - 1 - at if is_big else at
         raw_text_put(made, place, value >> min(at * 8, 63) & 255)
     return bytes(raw_text_end(made, length, length))
 

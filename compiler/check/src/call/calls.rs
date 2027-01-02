@@ -481,6 +481,8 @@ impl FnCx<'_, '_> {
                 _ => self.add(ExprKind::Member(value), param.kind.clone(), span),
             });
         }
+        let left = params.iter().skip(made.len()).map(|one| self.default_for(one, span));
+        made.extend(left.collect::<Checked<Vec<_>>>()?);
         Ok(self.called((func, is_virtual), made, result, span))
     }
 

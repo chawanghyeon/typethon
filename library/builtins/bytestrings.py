@@ -79,7 +79,13 @@ class bytes:
     def cut(self, start: int, count: int, step: int = 1) -> bytes:
         if count == raw_text_bytes(self.held) and step == 1:
             return self
-        return bytes(bytes_cut(self.held, start, count, step))
+        if count <= 0:
+            return bytes()
+        if step != 1:
+            return bytes(bytes_cut(self.held, start, count, step))
+        made = raw_text_new(count)
+        raw_text_fill(made, 0, self.held, start, count)
+        return bytes(raw_text_end(made, count, count))
 
     def __contains__(self, part: int | bytes) -> bool:
         return self.find(part) >= 0

@@ -100,6 +100,17 @@ impl<'o, 'a> FuncOut<'o, 'a> {
     }
 
     pub(crate) fn moved(&mut self, to: &str, from: &str, of: &Type) {
+        let fields = self.out.kinds.few_fields(of);
+        if !fields.is_empty() {
+            let held = self.out.kinds.held(of);
+            for (at, field) in fields.iter().enumerate() {
+                let here = self.line(&format!("getelementptr {held}, ptr {from}, i32 0, i32 {at}"));
+                let value = self.line(&format!("load {field}, ptr {here}"));
+                let there = self.line(&format!("getelementptr {held}, ptr {to}, i32 0, i32 {at}"));
+                self.add(&format!("store {field} {value}, ptr {there}"));
+            }
+            return;
+        }
         let bytes = self.out.kinds.bytes(of);
         self.add(&format!("call void @llvm.memcpy.p0.p0.i64(ptr {to}, ptr {from}, i64 {bytes}, i1 false)"));
     }

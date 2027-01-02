@@ -9,6 +9,7 @@ __all__ = [
     "State",
     "changed_context",
     "copied_context",
+    "has_context",
     "next_number",
     "on_switch",
     "running_context",
@@ -57,6 +58,10 @@ def next_number() -> int:
     global RUNNING
     RUNNING.count += 1
     return RUNNING.count
+
+
+def has_context() -> bool:
+    return RUNNING.state is not None
 
 
 def running_context() -> Cell[State] | None:

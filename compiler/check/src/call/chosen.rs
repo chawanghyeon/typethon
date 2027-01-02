@@ -29,6 +29,12 @@ impl FnCx<'_, '_> {
         Ok(chosen)
     }
 
+    pub(super) fn letter_written(&self, value: ExprId) -> Option<i64> {
+        let ExprKind::Literal(Literal::Str(text)) = &self.tree[value].kind else { return None };
+        let mut letters = text.chars();
+        letters.next().filter(|_| letters.next().is_none()).map(|letter| i64::from(u32::from(letter)))
+    }
+
     fn methods_from(&self, class: ClassId, start: &str) -> Vec<Name> {
         let lineage = self.world.lineage(self.world.infos[large(class.0)].decl);
         let mut found: Vec<Name> =

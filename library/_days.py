@@ -33,15 +33,14 @@ def ordinal_of(year: int, month: int, day: int) -> int:
 
 
 def date_of(ordinal: int) -> tuple[int, int, int]:
-    days = ordinal + 305
-    era = days // 146097
-    in_era = days % 146097
-    of_era = (in_era - in_era // 1460 + in_era // 36524 - in_era // 146096) // 365
-    in_year = in_era - (365 * of_era + of_era // 4 - of_era // 100)
-    from_march = (5 * in_year + 2) // 153
-    day = in_year - (153 * from_march + 2) // 5 + 1
-    month = from_march + 3 if from_march < 10 else from_march - 9
-    return era * 400 + of_era + (1 if month < 3 else 0), month, day
+    spots = 4 * (ordinal + 305) + 3
+    century = spots // 146097
+    scaled = 2939745 * (spots % 146097 | 3)
+    in_year = (scaled & 4294967295) // 11758980
+    months = 2141 * in_year + 197913
+    year = century * 100 + (scaled >> 32)
+    month, day = months >> 16, (months & 65535) // 2141 + 1
+    return (year + 1, month - 12, day) if in_year > 305 else (year, month, day)
 
 
 def week_day(ordinal: int) -> int:

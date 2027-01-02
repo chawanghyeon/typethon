@@ -23,7 +23,9 @@ KEPT = -9223372036854775807
 NAIVE = 0
 UNNAMED = 1
 FIRST_ZONE = 2
-FORMATTED = "YGFC"
+PERCENT = 37
+SHORT_DAYS = "MonTueWedThuFriSatSun"
+SHORT_MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
 
 NAMES: list[str] = []
 NAMED: dict[str, int] = {}
@@ -101,6 +103,18 @@ def put_year(out: inout[TextMaker], year: int) -> None:
     put_two(out, year % 100)
 
 
+def put_byte(out: inout[TextMaker], byte: int) -> None:
+    out.add_byte(byte)
+    if byte & 192 == 128:
+        out.letters -= 1
+
+
+def put_short(out: inout[TextMaker], names: str, number: int) -> None:
+    at = number * 3
+    out.add_two(raw_text_byte(names, at), raw_text_byte(names, at + 1))
+    out.add_byte(raw_text_byte(names, at + 2))
+
+
 def put_date(out: inout[TextMaker], ordinal: int) -> None:
     year, month, day = date_of(ordinal)
     put_year(out, year)
@@ -167,44 +181,83 @@ class Shown(NamedTuple):
         if offset is not None:
             offset_text(out, offset, between)
 
-    def put(self, out: inout[TextMaker], letter: str) -> bool:
-        if letter == "f":
+    def put(self, out: inout[TextMaker], letter: int, parts: tuple[int, int, int]) -> bool:
+        seconds = self.micros // SECOND
+        if letter == ord("H"):
+            put_two(out, seconds // 3600)
+        elif letter == ord("M"):
+            put_two(out, seconds // 60 % 60)
+        elif letter == ord("S"):
+            put_two(out, seconds % 60)
+        elif letter == ord("I"):
+            put_two(out, (seconds // 3600 + 11) % 12 + 1)
+        elif letter == ord("p"):
+            out.add("AM" if seconds < 43200 else "PM")
+        elif letter == ord("f"):
             out.add(f"{self.micros % SECOND:06d}")
-        elif letter == "z":
+        elif letter == ord("z"):
             self.put_offset(out, "")
-        elif letter == "Z":
+        elif letter == ord("Z"):
             out.add((self.name or "").replace("%", "%%"))
-        elif letter in FORMATTED and self.ordinal < 364878:
-            year = iso_of(self.ordinal).year if letter == "G" else date_of(self.ordinal)[0]
-            if letter == "C":
-                put_two(out, year // 100)
-            elif letter == "F":
-                put_date(out, self.ordinal)
-            else:
-                put_year(out, year)
+        elif letter == ord("F"):
+            put_date(out, self.ordinal)
+        elif letter == ord("G"):
+            put_year(out, iso_of(self.ordinal).year)
+        elif letter == ord("a"):
+            put_short(out, SHORT_DAYS, week_day(self.ordinal))
+        elif letter == ord("A"):
+            out.add(DAYS[week_day(self.ordinal)])
+        else:
+            return self.put_day(out, letter, parts)
+        return True
+
+    def put_day(self, out: inout[TextMaker], letter: int, parts: tuple[int, int, int]) -> bool:
+        year, month, day = parts
+        if letter == ord("d"):
+            put_two(out, day)
+        elif letter == ord("m"):
+            put_two(out, month)
+        elif letter == ord("Y"):
+            put_year(out, year)
+        elif letter == ord("y"):
+            put_two(out, year % 100)
+        elif letter == ord("C"):
+            put_two(out, year // 100)
+        elif letter == ord("b"):
+            put_short(out, SHORT_MONTHS, month - 1)
+        elif letter == ord("B"):
+            out.add(MONTHS[month - 1])
+        elif letter == ord("j"):
+            of_year = self.ordinal - days_before(year)
+            out.add_byte(48 + of_year // 100)
+            put_two(out, of_year % 100)
         else:
             return False
         return True
 
     def text(self, format: str) -> str:
         out = TextMaker()
-        at, size = 0, len(format)
+        at, size = 0, raw_text_bytes(format)
+        parts = date_of(self.ordinal)
         while at < size:
-            letter = format[at]
+            letter = raw_text_byte(format, at)
             at += 1
-            if letter != "%" or at >= size:
-                out.add(letter)
+            if letter != PERCENT or at >= size:
+                put_byte(out, letter)
                 continue
-            letter = format[at]
+            letter = raw_text_byte(format, at)
             at += 1
-            if letter == ":" and at < size and format[at] == "z":
+            if letter == ord(":") and at < size and raw_text_byte(format, at) == ord("z"):
                 self.put_offset(out, ":")
                 at += 1
-            elif not self.put(out, letter):
-                out.add("%")
-                out.add(letter)
+            elif not self.put(out, letter, parts):
+                out.add_byte(PERCENT)
+                put_byte(out, letter)
+        made = out.done()
+        if "%" not in made:
+            return made
         fields = fields_of(self.ordinal, self.micros // SECOND, -1)
-        return formatted(out.whole(), fields, self.name or "", (self.offset or 0) // SECOND)
+        return formatted(made, fields, self.name or "", (self.offset or 0) // SECOND)
 
 
 def must_be_year(second: int) -> None:

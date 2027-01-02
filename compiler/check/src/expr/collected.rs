@@ -1,11 +1,11 @@
 use declare::name::names::methods;
 use types::syntax::diagnostics::Span;
 use types::syntax::{self as ast, ExprKind as Ast, Many};
-use types::{ExprId, Type};
+use types::{ExprId, StmtKind, Type};
 
 use super::displays::Step;
-use crate::Checked;
 use crate::context::FnCx;
+use crate::{Checked, Failed};
 
 impl FnCx<'_, '_> {
     pub(crate) fn collected(
@@ -31,6 +31,29 @@ impl FnCx<'_, '_> {
             self.steps_over(items, span)?
         };
         self.gathered(how, step, wanted, span)
+    }
+
+    pub(super) fn reserved(&self, how: Many, ready: &[(Step, Vec<ExprId>, bool)]) -> Option<usize> {
+        let is_plain = |(step, given, is_whole): &(Step, Vec<ExprId>, bool)| {
+            step.around.is_empty() && !is_whole && given.len() == 1
+        };
+        let is_fixed = how == Many::List && !ready.is_empty() && ready.iter().all(is_plain);
+        is_fixed.then_some(ready.len())
+    }
+
+    pub(super) fn reserves(&mut self, list: ExprId, count: usize, span: Span) -> Checked<StmtKind> {
+        let count = self.literal_int(i64::try_from(count).map_err(|_| Failed)?, span);
+        self.part_of(list, methods::MAKE_ROOM, vec![count], span).map(StmtKind::Expr)
+    }
+
+    pub(super) fn put_at(
+        &mut self,
+        list: ExprId,
+        (at, mut given): (usize, Vec<ExprId>),
+        span: Span,
+    ) -> Checked<StmtKind> {
+        given.insert(0, self.literal_int(i64::try_from(at).map_err(|_| Failed)?, span));
+        self.part_of(list, methods::PLACE, given, span).map(StmtKind::Expr)
     }
 
     fn table_from(

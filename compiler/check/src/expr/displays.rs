@@ -440,14 +440,21 @@ impl FnCx<'_, '_> {
         }
         let mut body = vec![StmtKind::Set(local, made)];
         body.extend(self.made_before_moves(&mut ready));
-        for (mut step, given, is_whole) in ready {
+        let count = self.reserved(how, &ready);
+        body.extend(count.map(|count| self.reserves(out, count, span)).transpose()?);
+        for (at, (mut step, given, is_whole)) in ready.into_iter().enumerate() {
             if is_whole {
                 body.extend(step.starts());
                 body.extend(given.into_iter().map(StmtKind::Expr));
                 continue;
             }
-            let add = self.world.method(class, adds).ok_or(Failed)?;
-            let added = StmtKind::Expr(self.send(add, out, given, span)?);
+            let added = match count {
+                Some(_) => self.put_at(out, (at, given), span)?,
+                None => {
+                    let add = self.world.method(class, adds).ok_or(Failed)?;
+                    StmtKind::Expr(self.send(add, out, given, span)?)
+                }
+            };
             body.extend(wrapped(step.around, vec![added], span));
         }
         let body = body.into_iter().map(|kind| Stmt { kind, span }).collect();

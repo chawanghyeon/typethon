@@ -167,6 +167,9 @@ impl FnCx<'_, '_> {
             Builtin::Named(functions::ORD_STR) if self.method_of(value, methods::ONLY_BYTE).is_some() => {
                 self.part_of(value, methods::ONLY_BYTE, Vec::new(), span)
             }
+            Builtin::Named(functions::ORD_STR) if let Some(number) = self.letter_written(value) => {
+                Ok(self.literal_int(number, span))
+            }
             Builtin::Named(func) => self.of_library(func, name, value, span),
             Builtin::Len => self.length(value, span),
             Builtin::Str => self.shown_text(value, span),

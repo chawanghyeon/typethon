@@ -95,6 +95,13 @@ class TextMaker:
         self.size += 1
         self.letters += 1
 
+    def add_two(self: inout[Self], first: int, second: int) -> None:
+        self.reserve(2)
+        raw_text_put(self.text, self.size, first)
+        raw_text_put(self.text, self.size + 1, second)
+        self.size += 2
+        self.letters += 2
+
     def done(self: inout[Self]) -> str:
         if self.size == 0:
             return ""

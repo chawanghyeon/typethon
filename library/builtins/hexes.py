@@ -112,14 +112,15 @@ def float_of_fromhex(text: str) -> float:
 
 def int_of_from_bytes(bytes: bytes | bytearray, byteorder: str = "big", signed: bool = False) -> int:
     data = bytes_seen(bytes)
-    if byteorder != "big" and byteorder != "little":
+    is_big = byteorder == "big"
+    if not is_big and byteorder != "little":
         raise ValueError("byteorder must be either 'little' or 'big'")
     size = len(data)
     if size == 0:
         return 0
-    top = data[0] if byteorder == "big" else data[size - 1]
-    is_below = signed and top >= 128
-    number = -1 if is_below else 0
-    for at in range(size):
-        number = number * 256 + data[at if byteorder == "big" else size - 1 - at]
+    at, by = (0, 1) if is_big else (size - 1, -1)
+    number = -1 if signed and raw_text_byte(data.held, at) >= 128 else 0
+    for _ in range(size):
+        number = number * 256 + raw_text_byte(data.held, at)
+        at += by
     return number

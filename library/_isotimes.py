@@ -29,8 +29,10 @@ def is_digit(byte: int) -> bool:
 
 def number_in(text: str, at: int, count: int) -> int:
     made = 0
+    if at + count > raw_text_bytes(text):
+        raise ValueError("Invalid isoformat string")
     for one in range(at, at + count):
-        byte = byte_in(text, one)
+        byte = raw_text_byte(text, one)
         if not is_digit(byte):
             raise ValueError("Invalid isoformat string")
         made = made * 10 + byte - 48
@@ -151,8 +153,7 @@ def read_time(text: str, start: int, whole: str) -> IsoTime:
 
 
 def put_two(out: inout[TextMaker], number: int) -> None:
-    out.add_byte(48 + number // 10)
-    out.add_byte(48 + number % 10)
+    out.add_two(48 + number // 10, 48 + number % 10)
 
 
 def put_parts(out: inout[TextMaker], seconds: int, micros: int, timespec: str) -> None:
